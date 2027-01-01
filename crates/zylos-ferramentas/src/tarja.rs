@@ -285,6 +285,13 @@ fn procurar(bytes: &[u8], pedido: &Pedido, tesseract: &str) -> Result<Busca, Str
         if a.x1 <= a.x0 || a.y1 <= a.y0 {
             return Err("cada área precisa de x0 < x1 e y0 < y1".to_string());
         }
+        let folha = pdf.pagina(a.pagina - 1)?;
+        if a.x1 <= 0.0 || a.y1 <= 0.0 || a.x0 >= folha.largura || a.y0 >= folha.altura {
+            return Err(format!(
+                "uma das áreas está fora da página {}, que tem {:.0} × {:.0} pontos",
+                a.pagina, folha.largura, folha.altura
+            ));
+        }
         let lugar = Caixa {
             x0: a.x0,
             y0: a.y0,
@@ -438,10 +445,14 @@ fn relato(pedido: &Pedido, b: &Busca, destino: &str) -> Saida {
     paginas.sort_unstable();
     paginas.dedup();
     let mut texto = format!(
-        "Gravado em {destino}, com tarja na(s) página(s) {}. Reabri a cópia e nenhum dos termos \
-         sobrou no arquivo.",
+        "Gravado em {destino}, com tarja na(s) página(s) {}.",
         numeros(&paginas)
     );
+    if !pedido.termos.is_empty() {
+        texto.push_str(
+            " Reabri a cópia e nenhum dos termos sobrou no texto nem nos dados do arquivo.",
+        );
+    }
     for (termo, vezes) in pedido.termos.iter().zip(&b.vezes) {
         match vezes {
             0 => texto.push_str(&format!("\n- {termo:?}: não apareceu nas páginas")),
@@ -449,13 +460,21 @@ fn relato(pedido: &Pedido, b: &Busca, destino: &str) -> Saida {
             n => texto.push_str(&format!("\n- {termo:?}: {n} vezes")),
         }
     }
-    let de_imagem: Vec<usize> = b.lidas.iter().chain(&b.sem_leitura).copied().collect();
-    if !de_imagem.is_empty() {
+    if !b.lidas.is_empty() {
         texto.push_str(&format!(
             "\nOlhe a(s) página(s) {}: têm imagem, e o OCR pode errar ou não ver letra de mão.",
-            numeros(&de_imagem)
+            numeros(&b.lidas)
         ));
     }
+    if !b.sem_leitura.is_empty() {
+        texto.push_str(&format!(
+            "\nAVISE A PESSOA na resposta: NÃO conferi a imagem da(s) página(s) {}, porque não \
+             consegui lê-la; o que se quer apagar pode continuar à vista nela.",
+            numeros(&b.sem_leitura)
+        ));
+    }
+    let mut de_imagem = [&b.lidas[..], &b.sem_leitura].concat();
+    de_imagem.sort_unstable();
     Saida::texto(texto).com_dados(json!({
         "arquivo": destino,
         "tarjas": b.marcas.len(),
@@ -510,6 +529,7 @@ mod testes {
             texto.contains("Fulano") && texto.contains("não apareceu"),
             "{texto}"
         );
+        assert!(texto.contains("NÃO conferi a imagem"), "{texto}");
         let pronto = std::fs::read(d.path().join("a-tarjado.pdf")).unwrap();
         let pdf = Pdf::abrir(pronto).unwrap();
         assert_eq!(pdf.sobras(&[NOME, "123.456.789-09"]).unwrap(), [""; 0]);
@@ -591,6 +611,10 @@ mod testes {
             (
                 json!({"arquivo": "a.pdf", "areas": [{"pagina": 9, "x0": 0, "y0": 0, "x1": 9, "y1": 9}]}),
                 "página 9 não existe",
+            ),
+            (
+                json!({"arquivo": "a.pdf", "areas": [{"pagina": 1, "x0": 5000, "y0": 0, "x1": 5100, "y1": 9}]}),
+                "fora da página 1",
             ),
             (
                 json!({"arquivo": "a.pdf", "termos": ["Fulano"], "aceitar_imagem_sem_leitura": true}),

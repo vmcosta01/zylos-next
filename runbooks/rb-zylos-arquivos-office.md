@@ -51,6 +51,7 @@ O último comando também aceita `word_pdf`, `apresentacao`, `antigos` e `photos
 | Sintoma | Causa provável | Conserto |
 | --- | --- | --- |
 | "têm imagem que não consegui ler" na tarja | falta o `tesseract` | instale o `tesseract`; ou confira as páginas e peça de novo com `aceitar_imagem_sem_leitura` |
+| "uma das áreas está fora da página" na tarja | as medidas não são desta página | nada foi gravado; use pontos de 1/72 de polegada desde o canto de cima, dentro do tamanho que a mensagem diz |
 | "o termo ainda aparece em" na tarja | o termo sobrou no lugar citado | a cópia não foi gravada; peça a área desse lugar em `areas` |
 | "nenhum dos termos aparece nas páginas" | o nome está escrito de outro jeito, ou é letra de mão | use outro termo ou marque a área |
 | O PDF do Word tem mais ou menos páginas que o original | fonte trocada (o resultado diz qual) | instale a fonte e refaça |
