@@ -48,7 +48,7 @@ pub struct Citacao {
 
 const LEI_POR_EXTENSO: &str = r"Lei(?:\s+Complementar)?\s+d[aeo]s?\s+[A-ZÀ-Ú][A-Za-zÀ-ú]{2,}(?:\s+(?:d[aeo]s?|e|as|aos?)?\s*[A-ZÀ-Ú]?[A-Za-zÀ-ú]{2,}){0,5}";
 
-const NORMA_RESTO: &str = r"|Lei(?:\s+Complementar)?\s+(?:Maria\s+da\s+Penha|de\s+Drogas|de\s+Execu[çc][ãa]o\s+Penal|do\s+Inquilinato|de\s+Licita[çc][õo]es|de\s+Improbidade|n?[.ºo°]?\s*[\d.]+(?:/\d{2,4})?)|C[óo]digo(?:\s+[A-Za-zÀ-ú]{2,}){1,4}|Constitui[çc][ãa]o(?:[ \t]+do[ \t]+Estado[ \t]+d[oea]s?(?:[ \t]+[A-Za-zÀ-ú]{2,}){1,4}|[ \t]+Federal|[ \t]+Estadual|[ \t]+da[ \t]+Rep[úu]blica(?:[ \t]+Federativa[ \t]+do[ \t]+Brasil)?|[ \t]+d[oea]s?(?:[ \t]+[A-Za-zÀ-ú]{2,}){1,4})?|Resolu[çc][ãa]o(?:\s+Normativa)?(?:\s+[A-ZÀ-Ú][A-Za-zÀ-ú]*){1,3}\s*n?[.ºo°]?\s*\d[\d.]*(?:/\d{2,4})?|Lei\s+Org[âa]nica\s+do\s+Distrito\s+Federal|Estatuto(?:\s+[A-Za-zÀ-ú]{2,}){1,4}|Consolida[çc][ãa]o\s+das\s+Leis\s+do\s+Trabalho|Marco\s+Civil(?:\s+da\s+Internet)?|Regulamento(?:\s+[A-Za-zÀ-ú]{2,}){1,4}|Reforma\s+(?:Trabalhista|Tribut[áa]ria|da\s+Previd[êe]ncia)|Pacote\s+Anticrime|(?:Decreto(?:-Lei)?|Dec\.|DL|Medida\s+Provis[óo]ria|MP|Emenda\s+Constitucional|EC)\s+(?:n?[.ºo°]{0,2}\s*)?\d[\d.]*(?:-\d+)?(?:/\d{2,4})?|Carta\s+(?:Magna|Pol[íi]tica|Constitucional|Federal|da\s+Rep[úu]blica)|Magna\s+Carta|Lei\s+Maior|CF(?:/88)?|CC(?:/\d{2,4})?|CPPM|CPM|CPC(?:/\d{2,4})?|CPP|CP|CTN|CLT|CDC|LGPD|LINDB|ECA|LOAS|LRF|LAI|LEP|LC\s*(?:n[.ºo°]{0,2}\s*)?\d[\d.]*(?:/\d{2,4})?)";
+const NORMA_RESTO: &str = r"|Lei(?:\s+Complementar)?\s+(?:Maria\s+da\s+Penha|de\s+Drogas|de\s+Execu[çc][ãa]o\s+Penal|do\s+Inquilinato|de\s+Licita[çc][õo]es|de\s+Improbidade|n?[.ºo°]?\s*[\d.]+(?:/\d{2,4})?)|C[óo]digo(?:\s+[A-Za-zÀ-ú]{2,}){1,4}|Constitui[çc][ãa]o(?:[ \t]+do[ \t]+Estado[ \t]+d[oea]s?(?:[ \t]+[A-Za-zÀ-ú]{2,}){1,4}|[ \t]+Federal|[ \t]+Estadual|[ \t]+da[ \t]+Rep[úu]blica(?:[ \t]+Federativa[ \t]+do[ \t]+Brasil)?|[ \t]+d[oea]s?(?:[ \t]+[A-Za-zÀ-ú]{2,}){1,4})?|Resolu[çc][ãa]o(?:\s+Normativa)?(?:\s+[A-ZÀ-Ú][A-Za-zÀ-ú]*){1,3}\s*n?[.ºo°]?\s*\d[\d.]*(?:/\d{2,4})?|Lei\s+Org[âa]nica\s+do\s+Distrito\s+Federal|Estatuto(?:\s+[A-Za-zÀ-ú]{2,}){1,4}|Consolida[çc][ãa]o\s+das\s+Leis\s+do\s+Trabalho|Marco\s+Civil(?:\s+da\s+Internet)?|Regulamento(?:\s+[A-Za-zÀ-ú]{2,}){1,4}|Reforma\s+(?:Trabalhista|Tribut[áa]ria|da\s+Previd[êe]ncia)|Pacote\s+Anticrime|(?:Decreto(?:-Lei)?|Dec\.|DL|Medida\s+Provis[óo]ria|MP|Emenda\s+Constitucional|EC)\s+(?:n?[.ºo°]{0,2}\s*)?\d[\d.]*(?:-\d+)?(?:/\d{2,4})?|Carta\s+(?:Magna|Pol[íi]tica|Constitucional|Federal|da\s+Rep[úu]blica)|Magna\s+Carta|Lei\s+Maior|Texto\s+Constitucional|(?-i:C\.F\.)(?:/(?:19)?88)?|CRFB(?:/(?:19)?88)?|CF(?:/(?:19)?88)?|CB/(?:19)?88|CC(?:/\d{2,4})?|CPPM|CPM|N?CPC(?:/\d{2,4})?|CPP|CP|CTN|CLT|CDC|LGPD|LINDB|ECA|LOAS|LRF|LAI|LEP|LC\s*(?:n[.ºo°]{0,2}\s*)?\d[\d.]*(?:/\d{2,4})?)";
 
 /// "Lei nº 8.078, de 11 de setembro de 1990" e "Código Civil de 1916" (o nome já levou o "de").
 const DATA: &str = r"(?:(?:,?\s+de\s+\d{1,2}[ºo°]?\s+de\s+\p{L}+)?\s+de)?\s+\d{4}\b";
@@ -59,6 +59,9 @@ const OUTRO_NOME: &str = r"(?:\s*\([^()\r\n]{1,80}\))??";
 /// O que liga a norma ao artigo: "CDC, art. 6º", "CF (art. 226)", "CPC - art. 300", "CC, em seu
 /// art. 186".
 const LIGA: &str = r"(?:\s*[,(]\s*(?:(?:em\s+)?seus?\s+|nos?\s+)?|[ \t]*[-–—][ \t]*|[ \t]+)";
+
+/// As siglas que nomeiam uma norma sem o "do" na frente: "art. 6º, CPC".
+const SIGLA: &str = r"(?:C\.F\.(?:/(?:19)?88)?|(?:(?:CRFB|CF|CB)(?:/(?:19)?88)?|(?:N?CPC|CC)(?:/\d{2,4})?|CPPM|CPM|CPP|CP|CTN|CLT|CDC|LGPD|LINDB|ECA|LOAS|LRF|LAI|LEP)\b)";
 
 const NUM: &str = r"\d+(?:\.\d+)?(?:[ºo°])?(?:-[A-Za-z])?";
 
@@ -72,7 +75,7 @@ const PARTE: &str = concat!(
     r"|§\s*(?:\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?|[úu]nico\b)",
     r"|[Pp]ar[áa]grafos?\s+(?:\d+\s*[ºo°]?(?:\s*-[A-Z]\b|[A-NP-Z]\b)?|\p{L}+)",
     r"|(?:[Ii]ncisos?\s+)?\b[IVXLC]+(?:-[A-Z])?\b|(?:[Ii]nciso|[Ii]tem)\s+[\p{L}\d]+|\b[ivxl]{2,}\b",
-    r#"|[Aa]l[íi]neas?\s+["“'‘]?[a-z]\b["”'’]?\)?|["“'‘][a-z]["”'’]|\b[a-z]\)|\b[Cc]aput\b)"#,
+    r#"|[Aa]l[íi]neas?\s+["“'‘]?[a-zA-Z]\b["”'’]?\)?|["“'‘][a-zA-Z]["”'’]|\b[a-z]\)|\b[Cc]aput\b)"#,
 );
 
 const NUM_EXTENSO: &str = r"(?:primeir|segund|terceir|quart|quint|sext|setim|s[ée]tim|oitav|non|decim|d[ée]cim)[oa]s?|um|dois|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|cem|cento";
@@ -92,6 +95,10 @@ struct Padroes {
     mais_um_artigo: Regex,
     de_outra_norma: Regex,
     norma_no_meio: Regex,
+    sigla_depois: Regex,
+    sigla_seguida_de_artigo: Regex,
+    sigla_em_seguida: Regex,
+    artigo_transcrito: Regex,
 }
 
 fn padroes() -> Option<&'static Padroes> {
@@ -99,6 +106,7 @@ fn padroes() -> Option<&'static Padroes> {
     P.get_or_init(|| {
         let norma = format!("(?:{LEI_POR_EXTENSO}{NORMA_RESTO}");
         let lista = format!(r"{NUM}(?:\s*,\s*{NUM})*(?:\s*e\s*{NUM})?");
+        let lista_e = lista.replace(r"\s*e\s*", r"\s*[eE]\s*");
         let partes = format!(r"{PARTE}(?:(?:\s*,\s*(?:e\s+)?|\s+(?:e|d[oa])\s+){PARTE})*");
         Some(Padroes {
             a: Regex::new(&format!(
@@ -137,6 +145,16 @@ fn padroes() -> Option<&'static Padroes> {
             de_outra_norma: Regex::new(
                 r"^\s*,?\s*(?i:d[oa]s?|d(?:aquel|est|ess)[ae]s?)\s+(?:\p{Lu}|(?i:lei|decreto|c[óo]digo|estatuto|regimento|regulamento|resolu[çc][ãa]o|portaria|contrato|edital|mesm|referid|citad)\b)",
             )
+            .ok()?,
+            sigla_depois: Regex::new(&format!(
+                r"\b(?i:art(?:igo)?s?\b\.?)\s*({lista_e})((?:\s*,?\s*{partes})?)\s*,?\s+({SIGLA})"
+            ))
+            .ok()?,
+            sigla_seguida_de_artigo: Regex::new(&format!(r"(?i)^{LIGA}art")).ok()?,
+            sigla_em_seguida: Regex::new(&format!(r"^\s*,?\s+{SIGLA}")).ok()?,
+            artigo_transcrito: Regex::new(&format!(
+                r#"^(?i:art\.?)\s*({NUM})(?:\s*[-–—]|\.|\s)\s*["“]?\p{{Lu}}"#
+            ))
             .ok()?,
             norma_no_meio: Regex::new(
                 r"\b(?i:d[oa]s?)\s+\p{Lu}[^,;]*(?:,|\s(?i:e))\s+\d[\d.]*[ºo°]?(?:-[A-Z])?\s*$",
@@ -221,6 +239,7 @@ pub fn extrair_citacoes(texto: &str) -> Vec<Citacao> {
     };
     let mut cits = Vec::new();
     let mut spans_a = Vec::new();
+    let (mut spans_b, mut sem_dono) = (Vec::new(), Vec::new());
     let artigo = |inicio, fim, norma: &str, (n, dispositivo): (String, String)| Citacao {
         texto: primeiros(texto[inicio..fim].trim(), 120),
         tipo: Tipo::Artigo,
@@ -279,6 +298,15 @@ pub fn extrair_citacoes(texto: &str) -> Vec<Citacao> {
             if p.de_outra_norma.is_match(&texto[resto..]) {
                 break;
             }
+            // "CLT (art. 10, CPC)": não dá para saber de qual das duas ele é.
+            if let Some(sigla) = p.sigla_em_seguida.find(&texto[resto..]) {
+                let depois = &texto[resto + sigla.end()..];
+                if !p.sigla_seguida_de_artigo.is_match(depois) {
+                    sem_dono.push((inicio, fim));
+                    break;
+                }
+            }
+            spans_b.push((inicio, fim));
             for d in dispositivos(p, texto, (inicio, fim), lista, "") {
                 cits.push(artigo(inicio, fim, norma.as_str(), d));
             }
@@ -297,6 +325,26 @@ pub fn extrair_citacoes(texto: &str) -> Vec<Citacao> {
             if sobrepoe(inicio, fim, &spans_a) {
                 break;
             }
+        }
+    }
+    // "art. 487, I, CPC": a norma vem depois, sem o "do".
+    for c in p.sigla_depois.captures_iter(texto) {
+        let (Some(todo), Some(lista), Some(dentro), Some(norma)) =
+            (c.get(0), c.get(1), c.get(2), c.get(3))
+        else {
+            continue;
+        };
+        let (inicio, fim) = (todo.start(), todo.end());
+        // "art. 10, CPC, art. 300": a sigla pode ser do artigo seguinte.
+        let ja_coberta = [&spans_a, &spans_b, &sem_dono]
+            .iter()
+            .any(|s| sobrepoe(inicio, fim, s));
+        if p.sigla_seguida_de_artigo.is_match(&texto[fim..]) || ja_coberta {
+            continue;
+        }
+        spans_a.push((inicio, fim));
+        for d in dispositivos(p, texto, (inicio, fim), lista.as_str(), dentro.as_str()) {
+            cits.push(artigo(inicio, fim, norma.as_str(), d));
         }
     }
     for c in p.sumula.captures_iter(texto) {
@@ -339,8 +387,29 @@ pub fn extrair_citacoes(texto: &str) -> Vec<Citacao> {
     cits
 }
 
+/// Se ali começa a cópia de um artigo que o texto também cita com a norma.
+fn transcrito(p: &Padroes, texto: &str, inicio: usize, citacoes: &[Citacao]) -> bool {
+    let linha = texto[..inicio].rsplit('\n').next().unwrap_or_default();
+    let abre = linha.trim_end().ends_with(['"', '“', '‘', '\'']);
+    if !abre && linha.contains(char::is_alphanumeric) {
+        return false;
+    }
+    let so_numero = |n: &str| n.replace(['.', 'º', 'o', '°'], "").to_uppercase();
+    p.artigo_transcrito
+        .captures(&texto[inicio..])
+        .is_some_and(|c| {
+            let numero = so_numero(&c[1]);
+            citacoes.iter().any(|c| {
+                c.tipo == Tipo::Artigo
+                    && c.artigo.as_deref().map(so_numero).as_ref() == Some(&numero)
+            })
+        })
+}
+
 /// Menções com cara de citação ("art. 5", "artigo quinto", "Súmula 7") que nenhuma citação
-/// cobre: o verificador não as leu. Devolve o trecho de cada uma (até 90 caracteres).
+/// cobre: o verificador não as leu. Devolve o trecho de cada uma (até 90 caracteres). O artigo
+/// transcrito ("Art. 279. É nulo o processo") sai da conta quando o texto também o cita com a
+/// norma: aí ele já foi conferido.
 pub fn mencoes_nao_classificadas(texto: &str, citacoes: &[Citacao]) -> Vec<String> {
     let Some(p) = padroes() else {
         return Vec::new();
@@ -352,6 +421,7 @@ pub fn mencoes_nao_classificadas(texto: &str, citacoes: &[Citacao]) -> Vec<Strin
                 .iter()
                 .any(|c| m.start() >= c.inicio && m.start() < c.fim)
         })
+        .filter(|m| !transcrito(p, texto, m.start(), citacoes))
         .map(|m| {
             primeiros(&texto[m.start()..], 90)
                 .split_whitespace()
@@ -471,6 +541,63 @@ mod tests {
                 "{texto}"
             );
         }
+    }
+
+    /// 295: a sigla depois da vírgula, sem "do", e outros nomes do CPC e da Constituição.
+    #[test]
+    fn a_sigla_vem_depois_sem_o_do() {
+        for (texto, norma, dispositivo) in [
+            ("cooperação (art. 6º, CPC).", "CPC", "art. 6º"),
+            ("extingo, art. 487, I, CPC.", "CPC", "art. 487, I"),
+            ("ART. 487, I, CPC/2015", "CPC/2015", "art. 487, I"),
+            ("art. 186 CC", "CC", "art. 186"),
+            ("art. 300 do NCPC", "NCPC", "art. 300"),
+            ("art. 5º, LV, C.F.", "C.F.", "art. 5º, LV"),
+            ("art. 5º, LV, da CB/88", "CB/88", "art. 5º, LV"),
+            ("art. 5º da CRFB/1988", "CRFB/1988", "art. 5º"),
+            (
+                "art. 5º, LV, do texto constitucional",
+                "texto constitucional",
+                "art. 5º, LV",
+            ),
+            (
+                "art. 564, III, \"C\", DO CPP",
+                "CPP",
+                "art. 564, III, \"C\"",
+            ),
+        ] {
+            assert_eq!(
+                pares(texto),
+                [(norma.into(), dispositivo.into())],
+                "{texto}"
+            );
+            let id = crate::normas::resolver_alias(norma);
+            assert!(id.is_some(), "{norma}");
+        }
+        assert_eq!(
+            pares("arts. 9º e 10, CPC").len(),
+            2,
+            "a lista inteira é do CPC"
+        );
+        // A sigla pode ser do artigo seguinte ou de outra norma: fica para a pessoa.
+        assert_eq!(
+            pares("art. 10, CPC, art. 300"),
+            [("CPC".into(), "art. 300".into())]
+        );
+        assert!(pares("a CLT (art. 10, CPC)").is_empty());
+        assert!(pares("art. 10 do Regimento Interno, CPC").is_empty());
+        // "c.f." minúsculo é "confira".
+        assert!(pares("c.f. art. 10").is_empty());
+    }
+
+    #[test]
+    fn artigo_transcrito_so_sai_da_conta_se_foi_citado() {
+        let lei = "\"Art. 279. É nulo o processo quando o membro não for intimado.\"";
+        let orfas = |t: &str| mencoes_nao_classificadas(t, &extrair_citacoes(t)).len();
+        assert_eq!(orfas(&format!("Diz o art. 279 do CPC:\n{lei}")), 0);
+        assert_eq!(orfas(lei), 1);
+        assert_eq!(orfas(&format!("Diz o art. 278 do CPC:\n{lei}")), 1);
+        assert_eq!(orfas("O art. 279 do CPC vale. Já o Art. 279. É nulo"), 1);
     }
 
     /// O artigo de uma norma que não conhecemos não vai para a norma vizinha: fica como não lido.

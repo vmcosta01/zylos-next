@@ -556,7 +556,8 @@ impl Gastos {
             .iter()
             .filter(|l| l.mes == mes && cargo.is_none_or(|c| l.cargo == c))
             .map(|l| l.usd)
-            .sum()
+            // A soma vazia de `f64` é -0.0, e a tela mostrava "US$ -0.0000".
+            .fold(0.0, |soma, usd| soma + usd)
     }
 
     /// `{total, por_cargo}` do mês.
@@ -886,6 +887,8 @@ chefe = "editor"
         let e = redacao();
         let mut g = Gastos::default();
         assert_eq!(e.pode_gastar(&g, "redator", "2026-11").unwrap(), Some(2.0));
+        // Sem gasto é 0, e não -0: a tela mostrava "US$ -0.0000".
+        assert!(g.total("2026-11", None).is_sign_positive());
         g.lancar("2026-11", "redator", 2.5, Some(1));
         assert!(e
             .pode_gastar(&g, "redator", "2026-11")

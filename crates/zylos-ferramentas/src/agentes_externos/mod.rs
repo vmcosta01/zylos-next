@@ -22,6 +22,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+mod copia_leitura;
 pub mod envelope;
 pub mod fotografia;
 mod sessoes;
@@ -222,6 +223,10 @@ pub trait AgenteExterno: Send + Sync {
     /// Nome para pessoas (`Claude Code`).
     fn titulo(&self) -> &str;
     async fn disponivel(&self) -> Disponibilidade;
+    /// Em só leitura, este agente pode gravar sem perguntar: recebe uma cópia da pasta (292).
+    fn le_numa_copia(&self) -> bool {
+        false
+    }
     /// Roda a tarefa. Cada passo vai para `eventos` assim que chega; o resultado junta tudo.
     async fn executar(
         &self,
@@ -677,6 +682,13 @@ async fn git_ou_erro(
     }
 }
 
+async fn fotografar(pasta: &Path) -> fotografia::Fotografia {
+    let pasta = pasta.to_path_buf();
+    tokio::task::spawn_blocking(move || fotografia::Fotografia::tirar(&pasta, fotografia::MAX_NOS))
+        .await
+        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova())
+}
+
 fn cortar(t: &str, max: usize) -> String {
     crate::corte::inicio(t, max, |n| {
         format!("\n[cortado: {n} caracteres; o diff inteiro está guardado]")
@@ -869,8 +881,21 @@ impl Ferramenta for DelegarCodigo {
             )));
         }
 
+        // F39.38: a guarda vale até o fim da chamada.
+        let _sessao_retomada = match &retomar {
+            Some(s) => Some(sessoes::ocupar(agente.nome(), s).ok_or_else(|| {
+                ErroFerramenta::falhou(format!(
+                    "a sessão {s} do {} já está sendo usada por outra conversa; espere ela \
+                     terminar ou comece uma sessão nova (sem `retomar`)",
+                    agente.titulo()
+                ))
+            })?),
+            None => None,
+        };
+
         // Com edição: cópia de trabalho do repositório.
         let id = novo_id(agente.nome());
+        let mut copia: Option<copia_leitura::CopiaLeitura> = None;
         let mut arvore: Option<(Arvore, PathBuf, String)> = None;
         let pasta_agente = if permissoes.edita() {
             let repo = repositorio(&pasta, &raiz, ctx).await?.ok_or_else(|| {
@@ -919,6 +944,19 @@ impl Ferramenta for DelegarCodigo {
             let destino = caminho.join(dentro);
             arvore = Some((guarda, dir, rel_repo));
             destino
+        } else if agente.le_numa_copia() {
+            let feita = copia_leitura::CopiaLeitura::criar(
+                &self.pasta_delegacoes,
+                agente.nome(),
+                retomar.as_deref(),
+                &raiz,
+                &pasta,
+                ctx,
+            )
+            .await?;
+            let caminho = feita.pasta.clone();
+            copia = Some(feita);
+            caminho
         } else {
             pasta.clone()
         };
@@ -945,6 +983,9 @@ impl Ferramenta for DelegarCodigo {
                 tarefa = envelope::juntar(&contexto, &tarefa);
             }
         }
+        if let Some(c) = &copia {
+            tarefa = c.para_a_copia(&tarefa);
+        }
         let pedido = PedidoAgente {
             tarefa,
             pasta: pasta_agente,
@@ -953,24 +994,18 @@ impl Ferramenta for DelegarCodigo {
             modelo: opcao(&a, "modelo")?,
             retomar,
         };
-        // F39.38: a guarda vale até o fim da chamada.
-        let _sessao_retomada = match &pedido.retomar {
-            Some(s) => Some(sessoes::ocupar(agente.nome(), s).ok_or_else(|| {
-                ErroFerramenta::falhou(format!(
-                    "a sessão {s} do {} já está sendo usada por outra conversa; espere ela \
-                     terminar ou comece uma sessão nova (sem `retomar`)",
-                    agente.titulo()
-                ))
-            })?),
+        // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta. Em só
+        // leitura é a pasta de verdade; a cópia tem a dela.
+        let pasta_foto = if permissoes.edita() {
+            pedido.pasta.clone()
+        } else {
+            pasta.clone()
+        };
+        let antes = fotografar(&pasta_foto).await;
+        let copia_antes = match &copia {
+            Some(c) => Some(fotografar(&c.pasta).await),
             None => None,
         };
-        // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
-        let pasta_foto = pedido.pasta.clone();
-        let antes = tokio::task::spawn_blocking(move || {
-            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
-        })
-        .await
-        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
         // Também viram progresso ao vivo no chat (a cópia do canal some quando o agente
@@ -999,15 +1034,10 @@ impl Ferramenta for DelegarCodigo {
         });
         let r = agente.executar(&pedido, tx, ctx.cancelar.clone()).await;
         let _ = registro.await;
-        let pasta_foto = pedido.pasta.clone();
-        let depois = tokio::task::spawn_blocking(move || {
-            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
-        })
-        .await
-        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
+        let depois = fotografar(&pasta_foto).await;
         // Só com a prova de que nada foi tocado a tarefa pode ir a outro provedor.
         let nada_tocado = antes.nada_tocado(&depois);
-        let res = match r {
+        let mut res = match r {
             Ok(r) => r,
             Err(e) if e == "cancelada" => return Err(ErroFerramenta::Cancelada),
             Err(e) => {
@@ -1020,6 +1050,16 @@ impl Ferramenta for DelegarCodigo {
             }
         };
         let mexidos = antes.diferencas(&depois);
+        let mut mexidos_na_copia = Vec::new();
+        if let (Some(c), Some(antes)) = (&copia, copia_antes) {
+            mexidos_na_copia = antes.diferencas(&fotografar(&c.pasta).await);
+            res.resposta = c.para_a_real(&res.resposta);
+            res.erro = res.erro.map(|e| c.para_a_real(&e));
+            if let Some(s) = &res.sessao {
+                c.anotar_sessao(&self.pasta_delegacoes, agente.nome(), s);
+            }
+        }
+        drop(copia);
 
         let mut dados = json!({
             "agente": agente.nome(),
@@ -1037,6 +1077,9 @@ impl Ferramenta for DelegarCodigo {
         if !permissoes.edita() && !mexidos.is_empty() {
             dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());
         }
+        if !mexidos_na_copia.is_empty() {
+            dados["mexeu_na_copia"] = json!(mexidos_na_copia.iter().take(50).collect::<Vec<_>>());
+        }
         let mut texto = String::new();
         if let Some(e) = &res.erro {
             texto.push_str(&format!("{} não concluiu: {e}\n\n", agente.titulo()));
@@ -1050,6 +1093,13 @@ impl Ferramenta for DelegarCodigo {
             texto.push_str(&format!(
                 "\n\nAtenção: em só leitura, {} arquivo(s) mudaram na pasta (63.1).",
                 mexidos.len()
+            ));
+        }
+        if !mexidos_na_copia.is_empty() {
+            texto.push_str(&format!(
+                "\n\nAtenção: a tarefa era só leitura, e o agente mudou {} arquivo(s) sem pedir. \
+                 Foi numa cópia, que já saiu: nada disso está na pasta.",
+                mexidos_na_copia.len()
             ));
         }
         if let Some(s) = &res.sessao {

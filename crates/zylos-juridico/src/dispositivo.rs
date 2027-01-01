@@ -15,6 +15,8 @@ pub enum Parte {
     Texto { citado: String, inteiro: String },
     /// O artigo não tem essa parte.
     NaoExiste(String),
+    /// O caput não tem o inciso ou a alínea citada, mas um parágrafo tem: a parte citada e onde ela está.
+    EmOutroLugar { citada: String, onde: String },
     /// A parte, ou o artigo inteiro ("texto"), foi revogada, vetada ou perdeu a vigência.
     SemVigor(String),
     /// A citação tem algo que não sabemos ler, ou o artigo fala dessa parte num lugar em que não a
@@ -56,8 +58,9 @@ static NIVEIS: LazyLock<Option<Regex>> = LazyLock::new(|| {
         r"|(?:§|(?i:\bpar[áa]grafo))\s*(?P<par>\d+)\s*[ºo°]?(?:\s*-(?P<letra>[A-Z])\b|(?P<ponto>[A-NP-Z])\b)?",
         r"|(?i:\binciso\s+(?P<minusculo>[ivxlc]+))\b",
         r"|(?:(?i:\bincisos?)\s+)?\b(?P<inciso>[IVXLC]+(?:-[A-Z])?)\b",
-        r#"|(?i:\bal[íi]neas?)\s+["“'‘]?(?P<alinea>[a-z])\b["”'’]?\)?"#,
-        r#"|["“'‘](?P<aspas>[a-z])["”'’]|\b(?P<fecha>[a-z])\)|,\s*(?P<solta>[a-z])\s*(?:,|$)"#,
+        r#"|(?i:\bal[íi]neas?)\s+["“'‘]?(?P<alinea>[a-zA-Z])\b["”'’]?\)?"#,
+        // Maiúscula também, menos as que entre aspas podem ser inciso: "I", "V", "X" e "L".
+        r#"|["“'‘](?P<aspas>[a-zA-HJKM-UWYZ])["”'’]|\b(?P<fecha>[a-z])\)|,\s*(?P<solta>[a-z])\s*(?:,|$)"#,
     ))
 });
 /// O que sobra sem ser lido e muda o endereço.
@@ -182,7 +185,15 @@ pub fn parte_citada(citacao: &str, norma: &str, artigo: &str) -> Parte {
             Achado::Falta if niveis.iter().any(|n| matches!(n, Nivel::IncisoSomado(_))) => {
                 return Parte::NaoLida
             }
-            Achado::Falta => return Parte::NaoExiste(alvo.nome()),
+            Achado::Falta => {
+                return match alvo.num_paragrafo(&linhas) {
+                    Some(onde) => Parte::EmOutroLugar {
+                        citada: alvo.nome(),
+                        onde: onde.nome(),
+                    },
+                    None => Parte::NaoExiste(alvo.nome()),
+                }
+            }
         };
         inteiro.extend(contexto(&linhas, &alvo));
         inteiro.push(texto.clone());
@@ -381,7 +392,7 @@ fn ler_niveis(texto: &str) -> Option<(Vec<Nivel>, String)> {
                 Nivel::Inciso(inciso)
             }
         } else if let Some(alinea) = alinea {
-            Nivel::Alinea(alinea)
+            Nivel::Alinea(alinea.to_lowercase())
         } else {
             Nivel::Paragrafo(numero_do_paragrafo(&c)?)
         });
@@ -466,6 +477,18 @@ impl Endereco {
         } else {
             partes.join(", ")
         }
+    }
+
+    /// O mesmo inciso ou alínea dentro de um parágrafo, quando a citação não disse o parágrafo: o
+    /// inciso VI do art. 2º da Lei 9.784 é do parágrafo único.
+    fn num_paragrafo<'a>(&self, linhas: &'a [(Endereco, String)]) -> Option<&'a Endereco> {
+        if self.paragrafo.is_some() || *self == Endereco::default() {
+            return None;
+        }
+        linhas
+            .iter()
+            .map(|(e, _)| e)
+            .find(|e| e.paragrafo.is_some() && e.inciso == self.inciso && e.alinea == self.alinea)
     }
 
     /// Se o artigo traz o rótulo desta parte num lugar que não soubemos separar.
@@ -818,6 +841,34 @@ mod testes {
     }
 
     /// 282: no texto atual do acervo, dezenas de incisos da Constituição vêm sem o traço.
+    /// 295: o inciso VI do art. 2º da Lei 9.784 é do parágrafo único; a alínea pode vir maiúscula.
+    #[test]
+    fn inciso_do_paragrafo_e_alinea_maiuscula() {
+        let art_2 = "Art. 2º A Administração obedecerá aos princípios da legalidade.\n\nParágrafo único. Serão observados os critérios de:\n\nI - atuação conforme a lei;\n\nII - atendimento a fins gerais;";
+        assert_eq!(
+            parte_citada("art. 2°, inciso II", "", art_2),
+            Parte::EmOutroLugar {
+                citada: "inciso II".into(),
+                onde: "parágrafo único, inciso II".into()
+            }
+        );
+        let falta = |c: &str| matches!(parte_citada(c, "", art_2), Parte::NaoExiste(_));
+        assert!(falta("art. 2º, inciso IX"));
+        assert!(falta("art. 2º, § 3º, II"));
+        let art_564 = "Art. 564. A nulidade ocorrerá:\n\nIII - por falta de:\n\na) a denúncia;\n\nb) o exame;\n\nc) a nomeação de defensor;";
+        for citacao in [
+            "art. 564, III, \"C\"",
+            "art. 564, III, alínea C",
+            "art. 564, III, c",
+        ] {
+            assert_eq!(
+                citado(citacao, "", art_564),
+                "c) a nomeação de defensor;",
+                "{citacao}"
+            );
+        }
+    }
+
     #[test]
     fn inciso_sem_traco() {
         let art_93 = "**Art. 93.** Lei complementar disporá sobre o Estatuto da Magistratura, observados os seguintes princípios:\n\nI - ingresso na carreira, mediante concurso, obedecendo-se ao inciso II e às normas;\n\nII promoção de entrância para entrância, atendidas as seguintes normas:\n\na) é obrigatória a promoção do juiz;\n\nb) a promoção pressupõe dois anos;\n\nIII o acesso aos tribunais;\n\nIV (Revogado);";

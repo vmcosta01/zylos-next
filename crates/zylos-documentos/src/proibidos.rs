@@ -1,11 +1,12 @@
 //! F45.7: lista de termos proibidos (keep-out) conferida em textos. O repositório é público:
 //! a lista do CI guarda só impressões SHA-256; a lista local pode ter o termo em claro.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use sha2::{Digest, Sha256};
 
-/// Termos mais longos que isto são ignorados (e as sequências conferidas param aqui).
+/// A impressão não diz quantas palavras o termo tem: as conferidas param aqui. O termo em claro
+/// pode ter qualquer tamanho.
 const MAX_PALAVRAS: usize = 6;
 
 fn sem_acento(c: char) -> char {
@@ -50,6 +51,8 @@ fn e_impressao(linha: &str) -> bool {
 #[derive(Debug, Default)]
 pub struct Lista {
     termos: HashMap<String, Option<String>>,
+    /// Quantas palavras seguidas conferir.
+    tamanhos: BTreeSet<usize>,
 }
 
 /// Um termo da lista achado numa linha do texto.
@@ -72,12 +75,14 @@ impl Lista {
             }
             if e_impressao(linha) {
                 lista.termos.insert(linha.to_ascii_lowercase(), None);
+                lista.tamanhos.extend(1..=MAX_PALAVRAS);
                 continue;
             }
             let palavras = normalizar(linha).len();
-            if palavras == 0 || palavras > MAX_PALAVRAS {
+            if palavras == 0 {
                 continue;
             }
+            lista.tamanhos.insert(palavras);
             lista
                 .termos
                 .insert(impressao(linha), Some(linha.to_string()));
@@ -89,16 +94,18 @@ impl Lista {
         self.termos.is_empty()
     }
 
-    /// Cada sequência de 1 a 6 palavras seguidas de cada linha, comparada pela impressão.
+    /// Cada sequência de palavras seguidas de cada linha, comparada pela impressão.
     pub fn conferir(&self, texto: &str) -> Vec<Achado> {
         let mut achados = Vec::new();
         for (i, linha) in texto.lines().enumerate() {
             let palavras = normalizar(linha);
             let mut vistas = Vec::new();
             for inicio in 0..palavras.len() {
-                let fim_maximo = (inicio + MAX_PALAVRAS).min(palavras.len());
-                for fim in inicio + 1..=fim_maximo {
-                    let marca = impressao(&palavras[inicio..fim].join(" "));
+                for tamanho in &self.tamanhos {
+                    let Some(trecho) = palavras.get(inicio..inicio + tamanho) else {
+                        break;
+                    };
+                    let marca = impressao(&trecho.join(" "));
                     let Some(termo) = self.termos.get(&marca) else {
                         continue;
                     };
@@ -145,8 +152,17 @@ mod testes {
     }
 
     #[test]
-    fn comentario_linha_vazia_e_termo_longo_ficam_de_fora() {
-        let lista = Lista::ler("# segredo\n\n   \num dois tres quatro cinco seis sete\n");
-        assert!(lista.vazia());
+    fn comentario_e_linha_vazia_ficam_de_fora() {
+        assert!(Lista::ler("# segredo\n\n   \n").vazia());
+    }
+
+    /// 293: a frase longa era descartada sem aviso, e a pessoa achava que ela valia.
+    #[test]
+    fn termo_longo_em_claro_tambem_vale() {
+        let lista = Lista::ler("ana\num dois três quatro cinco seis sete\n");
+        let achados = lista.conferir("a Ana\ndisse: Um, dois, tres, quatro cinco seis SETE oito");
+        let linhas: Vec<usize> = achados.iter().map(|a| a.linha).collect();
+        assert_eq!(linhas, [1, 2]);
+        assert!(lista.conferir("um dois três quatro cinco seis").is_empty());
     }
 }

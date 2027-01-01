@@ -39,6 +39,16 @@ pub fn sem_codigo(md: &str) -> String {
     saida
 }
 
+/// O destino sem o título: `a.md "título"` e `<meu arquivo.md> "título"`.
+fn destino(bruto: &str) -> Option<String> {
+    let bruto = bruto.trim();
+    let dest = match bruto.strip_prefix('<').and_then(|r| r.split_once('>')) {
+        Some((entre_sinais, _)) => entre_sinais,
+        None => bruto.split_whitespace().next()?,
+    };
+    (!dest.is_empty()).then(|| dest.to_string())
+}
+
 /// Destinos dos links `[texto](destino)` e `[ref]: destino` de um markdown.
 pub fn destinos(md: &str) -> Vec<String> {
     let texto = sem_codigo(md);
@@ -50,6 +60,12 @@ pub fn destinos(md: &str) -> Vec<String> {
             let ini = i + 2;
             let mut fim = ini;
             let mut nivel = 0usize;
+            // `[x](<meu (arquivo).md>)`: entre os sinais, o parêntese é do nome.
+            let sinais = &texto[ini..];
+            if sinais.starts_with('<') {
+                let linha = sinais.lines().next().unwrap_or_default();
+                fim += linha.find('>').unwrap_or(0);
+            }
             while fim < b.len() && b[fim] != b'\n' {
                 match b[fim] {
                     b'(' => nivel += 1,
@@ -60,13 +76,7 @@ pub fn destinos(md: &str) -> Vec<String> {
                 fim += 1;
             }
             if fim < b.len() && b[fim] == b')' {
-                let bruto = texto[ini..fim].trim();
-                // `[x](destino "título")`
-                let dest = bruto.split_whitespace().next().unwrap_or("");
-                let dest = dest.trim_start_matches('<').trim_end_matches('>');
-                if !dest.is_empty() {
-                    v.push(dest.to_string());
-                }
+                v.extend(destino(&texto[ini..fim]));
             }
             i = fim.max(i + 1);
             continue;
@@ -78,9 +88,7 @@ pub fn destinos(md: &str) -> Vec<String> {
         if let Some(resto) = t.strip_prefix('[') {
             if let Some((rotulo, depois)) = resto.split_once("]:") {
                 if !rotulo.is_empty() && !rotulo.starts_with('^') {
-                    if let Some(d) = depois.split_whitespace().next() {
-                        v.push(d.trim_start_matches('<').trim_end_matches('>').to_string());
-                    }
+                    v.extend(destino(depois));
                 }
             }
         }
@@ -353,6 +361,16 @@ mod testes {
     #[test]
     fn parenteses_no_destino() {
         assert_eq!(destinos("[a](x_(1).md)"), vec!["x_(1).md"]);
+    }
+
+    #[test]
+    fn destino_entre_sinais_pode_ter_espaco() {
+        let md =
+            "[a](<meu arquivo.md>) [b](<x (1.md> \"t\") [c](<b.md>)\n[r]: <outro nome.md> 't'\n";
+        assert_eq!(
+            destinos(md),
+            ["meu arquivo.md", "x (1.md", "b.md", "outro nome.md"]
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 
-use crate::gateway_http::{delete_json, get_json, post_json};
+use crate::gateway_http::{delete_json, get_json, post_json, post_json_http};
 use crate::ui_error::user_message;
 
 const BASE: &str = "/api/v1/hermes/desktop/relay";
@@ -355,7 +355,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
     let decidir = move |id: String, acao: &'static str| {
         enviando.set(Some(id.clone()));
         spawn_local(async move {
-            match post_json::<_, serde_json::Value>(
+            match post_json_http::<_, serde_json::Value>(
                 &format!("{BASE}/devices/{id}/{acao}"),
                 &serde_json::json!({}),
             )
@@ -366,8 +366,8 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                 } else {
                     "Pedido recusado".into()
                 })),
-                Err(e) if e.contains("409") => aviso.set(Some("O pedido venceu".into())),
-                Err(e) => show_err(e),
+                Err(e) if e.status == Some(409) => aviso.set(Some("O pedido venceu".into())),
+                Err(e) => show_err(e.into()),
             }
             enviando.set(None);
             reload();
