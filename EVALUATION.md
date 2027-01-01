@@ -150,7 +150,8 @@ documentos < 2 ms p99).
 ## 5. Agente com modelo real (saúde noturna, F13.7 ✅)
 
 `.github/workflows/noturno.yml`: madrugada (BRT; no PC só começa entre 23h e 7h), runner próprio `zylos-noturno`, roda os exemplos de `examples/` contra
-modelos reais com teto de custo `ZYLOS_TETO_CUSTO_USD` (preço pessimista de 15/75 USD por Mtok). O resultado vai como
+modelos reais com teto de custo `ZYLOS_TETO_CUSTO_USD` (preço pessimista de 15/75 USD por Mtok). Os modelos se
+revezam: uma noite Sonnet, Opus e Sonnet por texto, a outra Astra e Fable. O resultado vai como
 artefato e comentário no issue "Saúde noturna". Fonte: TRACKRECORD 13.7:
 
 - Run 46554690461 (2026-12-01): 3 de 8 jobs verdes. Os 8 modelos fizeram 10/10 no exemplo 09. As falhas foram o teto de
