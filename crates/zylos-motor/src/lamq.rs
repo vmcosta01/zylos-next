@@ -344,8 +344,12 @@ mod simd {
 /// FWHT de Sylvester sem normalização no laço (passo h = 1, 2, 4, ...).
 pub fn rodar(x: &mut [f32], sinais: &[f32]) {
     let n = x.len();
-    debug_assert!(n.is_power_of_two());
-    debug_assert_eq!(sinais.len(), n);
+    assert!(n.is_power_of_two(), "rodar: {n} não é potência de 2");
+    assert_eq!(
+        sinais.len(),
+        n,
+        "rodar: sinais e vetor de tamanhos diferentes"
+    );
     for i in 0..n {
         x[i] *= sinais[i];
     }
@@ -542,36 +546,6 @@ fn ler_i32(mapa: &Mmap, cab: &Cabecalho, nome: &str) -> Result<Vec<i32>, ErroLam
         .collect())
 }
 
-fn ler_f16(mapa: &Mmap, cab: &Cabecalho, nome: &str) -> Result<Vec<f32>, ErroLamq> {
-    let entrada = cab
-        .get(nome)
-        .ok_or_else(|| ErroLamq::TensorAusente(nome.to_string()))?;
-    if entrada.dtype != "F16" {
-        return Err(ErroLamq::TensorInvalido(format!(
-            "{nome}: dtype esperado F16, encontrado {}",
-            entrada.dtype
-        )));
-    }
-    let bytes = fatia(mapa, cab, nome)?;
-    let esperado: usize = entrada
-        .shape
-        .iter()
-        .try_fold(1usize, |a, &d| a.checked_mul(d))
-        .ok_or_else(|| ErroLamq::TensorInvalido(format!("{nome}: shape estoura usize")))?;
-    if bytes.len() != esperado * 2 {
-        return Err(ErroLamq::TensorInvalido(format!(
-            "{nome}: {} bytes para {esperado} elementos F16",
-            bytes.len()
-        )));
-    }
-    Ok(bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| f16_para_f32(u16::from_le_bytes(*c)))
-        .collect())
-}
-
 fn ler_f32(mapa: &Mmap, cab: &Cabecalho, nome: &str) -> Result<Vec<f32>, ErroLamq> {
     let entrada = cab
         .get(nome)
@@ -608,6 +582,11 @@ pub struct CamadaLamq {
     cabecalho: Cabecalho,
     sinais_gu: Vec<f32>,
     quantos: usize,
+    /// Formato e slot de cada especialista, lados gu e dn (lidos uma vez ao abrir).
+    fmt_gu: Vec<u8>,
+    fmt_dn: Vec<u8>,
+    slot_gu: Vec<i32>,
+    slot_dn: Vec<i32>,
 }
 
 impl CamadaLamq {
@@ -617,13 +596,31 @@ impl CamadaLamq {
         let cabecalho = ler_cabecalho(&mapa)?;
         let sinais = ler_i8(&mapa, &cabecalho, "exp.gu.s_in")?;
         let sinais_gu: Vec<f32> = sinais.iter().map(|&s| s as f32).collect();
-        let fmt = ler_u8(&mapa, &cabecalho, "exp.gu.fmt")?;
-        let quantos = fmt.len();
+        let fmt_gu = ler_u8(&mapa, &cabecalho, "exp.gu.fmt")?;
+        let fmt_dn = ler_u8(&mapa, &cabecalho, "exp.dn.fmt")?;
+        let slot_gu = ler_i32(&mapa, &cabecalho, "exp.gu.slot")?;
+        let slot_dn = ler_i32(&mapa, &cabecalho, "exp.dn.slot")?;
+        let quantos = fmt_gu.len();
+        if [fmt_dn.len(), slot_gu.len(), slot_dn.len()] != [quantos; 3] {
+            return Err(ErroLamq::TensorInvalido(
+                "exp.*.fmt e exp.*.slot com tamanhos diferentes".to_string(),
+            ));
+        }
+        if !sinais_gu.len().is_power_of_two() {
+            return Err(ErroLamq::TensorInvalido(format!(
+                "exp.gu.s_in com {} sinais (precisa ser potência de 2)",
+                sinais_gu.len()
+            )));
+        }
         Ok(CamadaLamq {
             mapa,
             cabecalho,
             sinais_gu,
             quantos,
+            fmt_gu,
+            fmt_dn,
+            slot_gu,
+            slot_dn,
         })
     }
 
@@ -647,12 +644,12 @@ impl CamadaLamq {
                 self.quantos
             )));
         }
-        let fmt_gu = ler_u8(&self.mapa, &self.cabecalho, "exp.gu.fmt")?[e];
-        let fmt_dn = ler_u8(&self.mapa, &self.cabecalho, "exp.dn.fmt")?[e];
+        let fmt_gu = self.fmt_gu[e];
+        let fmt_dn = self.fmt_dn[e];
         let formato_gu = Trellis::de_id(fmt_gu).ok_or(ErroLamq::FormatoNaoSuportado(fmt_gu))?;
         let formato_dn = Trellis::de_id(fmt_dn).ok_or(ErroLamq::FormatoNaoSuportado(fmt_dn))?;
-        let slot_gu = ler_i32(&self.mapa, &self.cabecalho, "exp.gu.slot")?[e];
-        let slot_dn = ler_i32(&self.mapa, &self.cabecalho, "exp.dn.slot")?[e];
+        let slot_gu = self.slot_gu[e];
+        let slot_dn = self.slot_dn[e];
         if slot_gu < 0 || slot_dn < 0 {
             return Err(ErroLamq::TensorInvalido(format!(
                 "slot negativo para o especialista {e}"
@@ -674,6 +671,24 @@ impl CamadaLamq {
         let gu = self.ler_matriz("gu", formato_gu, slot_gu, e)?;
         let dn = self.ler_matriz("dn", formato_dn, slot_dn, e)?;
         let sinais_dn = self.ler_sinais_dn(formato_dn, slot_dn)?;
+        // As formas têm de casar: gu = [2I, H], dn = [H, I], sinais de H e de I, I potência de 2.
+        let i = gu.linhas / 2;
+        if gu.linhas % 2 != 0
+            || gu.colunas != self.sinais_gu.len()
+            || dn.linhas != gu.colunas
+            || dn.colunas != i
+            || sinais_dn.len() != i
+            || !i.is_power_of_two()
+        {
+            return Err(ErroLamq::TensorInvalido(format!(
+                "especialista {e}: formas gu {}x{}, dn {}x{}, {} sinais dn",
+                gu.linhas,
+                gu.colunas,
+                dn.linhas,
+                dn.colunas,
+                sinais_dn.len()
+            )));
+        }
         Ok(EspecialistaLamq { gu, dn, sinais_dn })
     }
 
@@ -722,15 +737,32 @@ impl CamadaLamq {
         if eids.get(slot).copied() != Some(e as i32) {
             return Err(ErroLamq::EidsDivergentes);
         }
-        let escalas_todas = ler_f16(&self.mapa, &self.cabecalho, &escalas_nome)?;
-        if escalas_todas.len() != n_fmt * linhas {
+        let bytes_escalas = fatia(&self.mapa, &self.cabecalho, &escalas_nome)?;
+        let entrada_escalas = &self.cabecalho[&escalas_nome];
+        if entrada_escalas.dtype != "F16"
+            || Some(bytes_escalas.len()) != n_fmt.checked_mul(linhas).and_then(|v| v.checked_mul(2))
+        {
             return Err(ErroLamq::TensorInvalido(format!(
-                "{escalas_nome}: {} escalas para {n_fmt} x {linhas}",
-                escalas_todas.len()
+                "{escalas_nome}: esperado F16 [{n_fmt}, {linhas}]"
             )));
         }
-        let escalas = escalas_todas[slot * linhas..(slot + 1) * linhas].to_vec();
+        let escalas: Vec<f32> = bytes_escalas[slot * linhas * 2..(slot + 1) * linhas * 2]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| f16_para_f32(u16::from_le_bytes(*c)))
+            .collect();
         let bytes = fatia(&self.mapa, &self.cabecalho, &codes_nome)?;
+        let por_slot = linhas
+            .checked_mul(palavras_por_linha)
+            .and_then(|v| v.checked_mul(4))
+            .ok_or_else(|| ErroLamq::TensorInvalido(format!("{codes_nome}: forma estoura")))?;
+        if Some(bytes.len()) != n_fmt.checked_mul(por_slot) {
+            return Err(ErroLamq::TensorInvalido(format!(
+                "{codes_nome}: {} bytes para a forma do cabeçalho",
+                bytes.len()
+            )));
+        }
         let inicio = slot * linhas * palavras_por_linha * 4;
         let fim = inicio + linhas * palavras_por_linha * 4;
         if fim > bytes.len() {
