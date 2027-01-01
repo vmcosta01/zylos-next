@@ -463,7 +463,7 @@ async fn caso_3_segredo_de_justica_so_aparece_depois_de_liberado() {
 
 #[tokio::test]
 async fn o_mapa_liga_o_que_tem_origem_e_cada_ponto_abre_a_pagina() {
-    let cena = Cena::nova();
+    let mut cena = Cena::nova();
     let n = numero(6);
     no_pje(
         cena.casa(),
@@ -515,7 +515,27 @@ async fn o_mapa_liga_o_que_tem_origem_e_cada_ponto_abre_a_pagina() {
     }
     drop(caso);
 
-    let v = cena.ler(&format!("/cerebro/ficha/mapa?processo={n}")).await;
+    // O bot com pasta própria guarda o caso nela (defeito 320): o mapa é o mesmo, e só com a pasta
+    // aprovada.
+    let mapa = format!("/cerebro/ficha/mapa?processo={n}");
+    let v = cena.ler(&mapa).await;
+    let propria = cena.casa().join("pasta-do-bot");
+    std::fs::rename(banco.parent().unwrap(), &propria).unwrap();
+    let bot = cena.casa().join("bots/autos");
+    std::fs::create_dir_all(&bot).unwrap();
+    std::fs::write(bot.join("ALMA.md"), "Lê autos.").unwrap();
+    let toml = format!(
+        "provedor = \"falso\"\nmodelo = \"m\"\n\n[espaco]\npasta = '{}'\n",
+        propria.display()
+    );
+    std::fs::write(bot.join("bot.toml"), toml).unwrap();
+    let sem_aprovar = cena.ler(&mapa).await;
+    assert_eq!(sem_aprovar["pontos"].as_array().unwrap().len(), 2);
+    let aprovadas = propria.display().to_string();
+    cena.fichario.ambiente =
+        Arc::new(move |n| (n == "ZYLOS_PASTAS_APROVADAS").then(|| aprovadas.clone()));
+    assert_eq!(cena.ler(&mapa).await, v);
+
     let pontos = v["pontos"].as_array().unwrap();
     assert_eq!(pontos.len(), 6, "{v}");
     for p in pontos.iter().filter(|p| p["tipo"] == "fato") {

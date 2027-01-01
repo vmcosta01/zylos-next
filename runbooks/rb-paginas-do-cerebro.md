@@ -102,7 +102,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 - **Onde abre**: na tela Caderno, em cima da nota que tem o número do processo no título, e na página do cliente. O botão "Processos" lista todos os que o zylos conhece, mesmo sem página.
 - **O que mostra**: o que falta fazer, os prazos (sugerido ou conferido), as publicações novas, a fase, as partes, as peças e as conversas que citam o processo. Só lê: prazo se confere no Painel do dia.
-- **De onde vem**: do que já foi lido no PJe, do Painel do dia e dos bancos de caso (`.db`) nas pastas de trabalho dos bots, direto nelas ou uma pasta abaixo. Nada é buscado no tribunal na hora.
+- **De onde vem**: do que já foi lido no PJe, do Painel do dia e dos bancos de caso (`.db`) nas pastas de trabalho dos bots, direto nelas ou uma pasta abaixo. A pasta própria de um bot (`[espaco] pasta`) também entra, se estiver em `ZYLOS_PASTAS_APROVADAS`. Nada é buscado no tribunal na hora.
 - **A fase** é a que o movimento mais novo prova; o movimento e a data aparecem ao lado. Confira no PJe antes de usar.
 - **Segredo de justiça**: sem a liberação na aba Tokens e cofre, a ficha não mostra partes, fase nem peças.
 - **Na página do cliente** entram os processos das páginas dele e os que têm parte com o mesmo nome. Estes levam o aviso "Achado pelo nome da parte", porque pode ser outra pessoa. São no máximo 20 fichas; o resto vem só com o número.
@@ -112,7 +112,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 ## Problemas
 
 - **A ficha diz "Ler o processo no PJe"**: ele só é conhecido pelo Diário. Peça a leitura a um bot.
-- **O mapa só tem peças**: nenhum bot montou o caso deste processo com `juridico.caso`, ou o caso não cita o número dele.
+- **O mapa só tem peças**: nenhum bot montou o caso deste processo com `juridico.caso`, o caso não cita o número dele, ou ficou na cópia git de uma conversa de projeto, onde o mapa não procura.
 - **A ficha está atrasada**: ela mostra a data da última leitura no PJe e avisa quando chegou movimentação depois.
 
 - **Uma anotação diz "Só neste aparelho"**: o zylos ainda não respondeu. Não limpe os dados do navegador antes disso. Ela só vai pela mesma conta que a escreveu.

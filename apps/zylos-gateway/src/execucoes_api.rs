@@ -2006,7 +2006,11 @@ fn pasta_descartavel(pasta: &std::path::Path) -> bool {
 }
 
 fn pastas_do_ambiente(variavel: &str) -> Vec<std::path::PathBuf> {
-    crate::bots_api::ambiente(variavel)
+    lista_de_pastas(crate::bots_api::ambiente(variavel))
+}
+
+pub(crate) fn lista_de_pastas(valor: Option<String>) -> Vec<std::path::PathBuf> {
+    valor
         .map(|v| {
             std::env::split_paths(&v)
                 .filter(|p| !p.as_os_str().is_empty())
@@ -2246,6 +2250,26 @@ fn pasta_do_bot(
                 m,
             ))
         })
+}
+
+/// As pastas fixas dos bots que este tenant pode rodar, sem repetir. Bot com `bot.toml` ruim ou
+/// pasta não aprovada fica de fora.
+pub(crate) fn pastas_fixas_dos_bots(
+    pasta_bots: &std::path::Path,
+    tenant: &str,
+    aprovadas: &[std::path::PathBuf],
+) -> Vec<std::path::PathBuf> {
+    if !crate::identidade::eh_tenant_da_instalacao(tenant) {
+        return Vec::new();
+    }
+    let mut pastas: Vec<_> = zylos_pensar::bots::listar(pasta_bots)
+        .iter()
+        .filter_map(|b| zylos_pensar::bots::carregar(pasta_bots, &b.nome).ok())
+        .filter_map(|b| pasta_aprovada(&b.agente.espaco.pasta?, aprovadas).ok())
+        .collect();
+    pastas.sort();
+    pastas.dedup();
+    pastas
 }
 
 /// O que um bot pode usar fora de uma execução, com as regras dele (F85.8).

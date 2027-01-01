@@ -9,7 +9,7 @@
 //! - **contradição** é mecânica: mesma chave, sobre a mesma coisa (declarações sem referência
 //!   valem para o caso inteiro), valores diferentes depois de normalizados ("R$ 1.000,00" =
 //!   "1 mil reais"). Na dúvida ela é apontada: conferir um aviso é barato, perder uma contradição
-//!   não;
+//!   não. Só não conta a mesma pessoa repetindo o que disse, com o nome ou o papel dela na frente;
 //! - a guarda valor↔trecho prova que o valor está no texto citado, não que ele é verdade nem que
 //!   o trecho o afirma ("não recebi R$ 1.000" também contém o valor);
 //! - nada se apaga: aresta desfeita ganha `invalida_em` e o motivo (histórico bitemporal), e uma
@@ -109,8 +109,16 @@ pub struct Fonte {
     pub id: String,
     #[serde(default)]
     pub descricao: Option<String>,
-    /// AAAA-MM-DD.
-    pub data: String,
+    /// AAAA-MM-DD; `None` quando o documento não traz data (defeito 321).
+    #[serde(default)]
+    pub data: Option<String>,
+}
+
+impl Fonte {
+    /// A data como o banco guarda: vazia quando o documento não traz.
+    pub fn data(&self) -> &str {
+        self.data.as_deref().unwrap_or_default().trim()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -341,6 +349,26 @@ fn nome_no_trecho(nome: &str, trecho: &str) -> bool {
     !n.is_empty() && tokens(trecho).windows(n.len()).any(|j| j == n.as_slice())
 }
 
+/// Os dois valores são o mesmo texto, e um só traz antes quem fala, ou um artigo ("A autora
+/// entregou..." e "entregou...")? É o que sobra quando uma peça transcreve outra (defeito 327). Qualquer outra
+/// palavra a mais ("não recebeu", "recebeu pela metade") pode mudar o sentido.
+fn so_nomeia_quem_fala(a: &str, b: &str, nome: &str, papel: Option<&str>) -> bool {
+    let (a, b) = (tokens(a), tokens(b));
+    let (curto, longo) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    let Some(antes) = longo.strip_suffix(curto.as_slice()) else {
+        return false;
+    };
+    let quem = match antes {
+        [artigo, resto @ ..] if matches!(artigo.as_str(), "a" | "o" | "as" | "os") => resto,
+        _ => antes,
+    };
+    !curto.is_empty()
+        && [Some(nome), papel]
+            .into_iter()
+            .flatten()
+            .any(|q| tokens(q).starts_with(quem))
+}
+
 /// Um caso aberto.
 pub struct Caso {
     db: Connection,
@@ -384,6 +412,17 @@ impl Caso {
         Ok(())
     }
 
+    /// As chaves do índice do caso, com a descrição.
+    pub fn chaves(&self) -> Result<Vec<(String, String)>, ErroCaso> {
+        let mut st = self
+            .db
+            .prepare("SELECT chave, descricao FROM chaves ORDER BY rowid")?;
+        let v = st
+            .query_map([], |l| Ok((l.get(0)?, l.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(v)
+    }
+
     fn chave_existe(&self, chave: &str) -> Result<bool, ErroCaso> {
         Ok(self
             .db
@@ -402,9 +441,12 @@ impl Caso {
     /// Ingere um lote: valida o contrato, grava o que passa (cada item na sua transação) e
     /// procura contradições novas.
     pub fn ingerir(&mut self, lote: &Lote) -> Result<Resultado, ErroCaso> {
-        if lote.fonte.id.is_empty() || !data_valida(&lote.fonte.data) {
+        let data = lote.fonte.data();
+        if lote.fonte.id.is_empty() || !(data.is_empty() || data_valida(data)) {
             return Err(ErroCaso::Contrato(
-                "fonte sem id ou com data fora do formato AAAA-MM-DD".into(),
+                "fonte sem id ou com data fora do formato AAAA-MM-DD; documento sem data vai sem o \
+                 campo data"
+                    .into(),
             ));
         }
         for d in &lote.declaracoes {
@@ -423,7 +465,7 @@ impl Caso {
                 |r| r.get(0),
             )
             .optional()?;
-        if data_gravada.is_some_and(|d| d != lote.fonte.data) {
+        if data_gravada.is_some_and(|d| !d.is_empty() && !data.is_empty() && d != data) {
             return Err(ErroCaso::Contrato(format!(
                 "a fonte '{}' já existe com outra data",
                 lote.fonte.id
@@ -432,8 +474,10 @@ impl Caso {
         let tx = self.db.transaction()?;
         tx.execute(
             "INSERT INTO fontes (id, descricao, data) VALUES (?1, ?2, ?3)
-             ON CONFLICT(id) DO NOTHING",
-            params![lote.fonte.id, lote.fonte.descricao, lote.fonte.data],
+             ON CONFLICT(id) DO UPDATE SET
+                data = CASE data WHEN '' THEN excluded.data ELSE data END,
+                descricao = COALESCE(descricao, excluded.descricao)",
+            params![lote.fonte.id, lote.fonte.descricao, data],
         )?;
         for p in &lote.pessoas {
             tx.execute(
@@ -593,17 +637,37 @@ impl Caso {
     }
 
     /// Grava uma aresta `contradiz` para cada par (mesma chave, mesma referência, valores
-    /// diferentes) que ainda não tem uma. Devolve quantas são novas.
+    /// diferentes) que ainda não tem uma. Fica de fora o par em que a mesma pessoa só repete o
+    /// que já disse ([`so_nomeia_quem_fala`]). Devolve quantas são novas.
     pub fn varrer_contradicoes(&self) -> Result<usize, ErroCaso> {
-        Ok(self.db.execute(
-            "INSERT OR IGNORE INTO arestas (tipo, origem, alvo)
-             SELECT 'contradiz', a.id, b.id FROM declaracoes a JOIN declaracoes b
+        let mut st = self.db.prepare(
+            "SELECT a.id, b.id, a.valor, b.valor, a.pessoa_id = b.pessoa_id, p.nome, p.papel
+             FROM declaracoes a JOIN declaracoes b
                ON a.chave = b.chave
               AND COALESCE(a.refere_se_a, '') = COALESCE(b.refere_se_a, '')
               AND a.valor_normalizado <> b.valor_normalizado
-              AND a.id < b.id",
-            [],
-        )?)
+              AND a.id < b.id
+             JOIN pessoas p ON p.id = a.pessoa_id
+             WHERE NOT EXISTS (SELECT 1 FROM arestas e
+                               WHERE e.tipo = 'contradiz' AND e.origem = a.id AND e.alvo = b.id)",
+        )?;
+        let pares = st
+            .query_map([], |l| {
+                let (a, b): (String, String) = (l.get(2)?, l.get(3)?);
+                let (mesma, nome): (bool, String) = (l.get(4)?, l.get(5)?);
+                let papel: Option<String> = l.get(6)?;
+                let repete = mesma && so_nomeia_quem_fala(&a, &b, &nome, papel.as_deref());
+                Ok((l.get::<_, String>(0)?, l.get::<_, String>(1)?, repete))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut novas = 0;
+        for (a, b, _) in pares.iter().filter(|(_, _, repete)| !repete) {
+            novas += self.db.execute(
+                "INSERT OR IGNORE INTO arestas (tipo, origem, alvo) VALUES ('contradiz', ?1, ?2)",
+                [a, b],
+            )?;
+        }
+        Ok(novas)
     }
 
     /// Corrige o valor de uma declaração e avisa as conclusões que se apoiavam nela.
@@ -869,6 +933,30 @@ mod tests {
         assert!(!valor_no_trecho("x", "x"));
     }
 
+    /// Defeito 321: a data obrigatória fazia o modelo inventar uma.
+    #[test]
+    fn fonte_sem_data_entra_e_a_data_pode_vir_depois() -> Result<(), ErroCaso> {
+        let mut c = caso()?;
+        let com = |data: &str| lote(&format!(r#"{{"fonte": {{"id": "f1"{data}}}}}"#));
+        let gravada = |c: &Caso| -> Result<String, ErroCaso> {
+            Ok(c.db.query_row("SELECT data FROM fontes", [], |l| l.get(0))?)
+        };
+        for sem in ["", r#", "data": null"#, r#", "data": """#] {
+            c.ingerir(&com(sem))?;
+            assert_eq!(gravada(&c)?, "");
+        }
+        assert!(c.ingerir(&com(r#", "data": "sem data""#)).is_err());
+        c.ingerir(&com(r#", "data": "2026-03-01""#))?;
+        c.ingerir(&com(r#", "descricao": "Contestação""#))?;
+        c.ingerir(&com(r#", "descricao": "Outra""#))?;
+        assert_eq!(gravada(&c)?, "2026-03-01");
+        let sql = "SELECT descricao FROM fontes";
+        let descricao: String = c.db.query_row(sql, [], |l| l.get(0))?;
+        assert_eq!(descricao, "Contestação");
+        assert!(c.ingerir(&com(r#", "data": "2026-03-02""#)).is_err());
+        Ok(())
+    }
+
     #[test]
     fn ingere_recusa_e_acha_a_contradicao() -> Result<(), ErroCaso> {
         let mut c = caso()?;
@@ -914,6 +1002,48 @@ mod tests {
         assert_ne!(outro, LOTE);
         let r = c.ingerir(&lote(&outro))?;
         assert_eq!(r.contradicoes_novas, 0);
+        Ok(())
+    }
+
+    /// Defeito 327: a petição que transcreve a inicial virava contradição.
+    #[test]
+    fn repetir_o_que_disse_nao_e_contradicao() -> Result<(), ErroCaso> {
+        let novas = |quem: &str, a: &str, b: &str| -> Result<usize, ErroCaso> {
+            let mut c = caso()?;
+            let json = serde_json::json!({
+                "fonte": {"id": "f1"},
+                "pessoas": [{"id": "ana", "nome": "Transportes Ana Ltda", "papel": "autora"},
+                            {"id": "bia", "nome": "Bia Exemplo", "papel": "ré"}],
+                "declaracoes": [
+                    {"id": "d1", "pessoa_id": "ana", "chave": "valor_do_contrato",
+                     "valor": a, "trecho": a},
+                    {"id": "d2", "pessoa_id": quem, "chave": "valor_do_contrato",
+                     "valor": b, "trecho": b}
+                ]
+            });
+            let r = c.ingerir(&lote(&json.to_string()))?;
+            assert_eq!(r.gravadas.len(), 2);
+            assert_eq!(c.varrer_contradicoes()?, 0);
+            Ok(r.contradicoes_novas)
+        };
+        let dito = "entregou as mercadorias em doze de novembro";
+        for igual in [
+            "A autora",
+            "Autora",
+            "A Transportes Ana",
+            "Transportes Ana Ltda",
+        ] {
+            let longo = format!("{igual} {dito}");
+            assert_eq!(novas("ana", dito, &longo)?, 0, "{longo}");
+            assert_eq!(novas("ana", &longo, dito)?, 0, "{longo}");
+        }
+        for outro in ["não", "A ré", "A autora não", "A autora quase"] {
+            let longo = format!("{outro} {dito}");
+            assert_eq!(novas("ana", dito, &longo)?, 1, "{longo}");
+        }
+        assert_eq!(novas("ana", dito, &format!("{dito} pela metade"))?, 1);
+        // Outra pessoa dizendo o mesmo da autora continua apontado, para alguém conferir.
+        assert_eq!(novas("bia", dito, &format!("A autora {dito}"))?, 1);
         Ok(())
     }
 
