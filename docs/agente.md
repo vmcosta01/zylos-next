@@ -1043,6 +1043,8 @@ zylos eval importar casos.jsonl --nome contas      # JSONL (entrada, esperado?, 
 zylos eval comparar <experimento-a> <experimento-b>
 ```
 
+Cada experimento guarda a régua com que foi medido (63.14): os casos, as instruções do juiz, as amostras, o modelo do juiz e quantos casos havia. Se a régua de um não bate com a do outro, ou só um deles tem régua, `eval comparar` responde "incomparável" e diz o que mudou, sem falar em melhor ou pior. Dois experimentos antigos, sem régua, são comparados como antes.
+
 ### Otimizador de prompt
 
 `POST /api/v1/otimizacoes {"bot": "a", "dataset": "...", "rodadas": 2, "variacoes": 3, "propositor": "b?", "juiz": "c?"}` melhora a `ALMA.md` do bot no dataset (F25.1e, o equivalente do smithtune). O laço separa os casos em treino e validação (60/40, semente fixa), avalia a ALMA atual no treino, mostra ao modelo propositor (por padrão o do próprio bot) os casos em que ela errou e pede variações; cada variação roda no treino e a melhor vira a atual se ganhar. No fim, a original e a melhor rodam na validação, que o otimizador não viu enquanto escolhia: `ganho_pontos` é a diferença ali, de 0 a 100. `explicacao` diz o que mudou (linhas novas e tiradas, e os casos que melhoraram ou pioraram). Cada avaliação é uma execução normal, com rastro, que troca só a ALMA.

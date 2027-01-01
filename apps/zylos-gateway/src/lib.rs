@@ -145,6 +145,7 @@ mod projeto_novo;
 pub mod projetos_api;
 pub mod promocao_nucleo;
 pub mod protocolos_api;
+pub mod prova;
 pub mod prs_api;
 pub mod prs_investigador;
 pub mod quadros_api;
@@ -968,7 +969,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(hermes_desktop)
                 .merge(hermes_skill_evolution)
                 .merge(hermes_employee)
-                .merge(bots)
+                .merge(bots.layer(axum::Extension(threads.clone())))
                 .merge(execucoes)
                 .merge(a2a)
                 .merge(goals)

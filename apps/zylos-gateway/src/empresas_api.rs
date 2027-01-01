@@ -918,11 +918,14 @@ async fn post_instalar(
         &p.modelo,
         p.modelo_barato.as_deref().filter(|m| !m.trim().is_empty()),
     ) {
-        Ok(_) => (
-            StatusCode::CREATED,
-            Json(json!({"bot": nome, "persona": id, "dataset": persona.dataset()})),
-        )
-            .into_response(),
+        Ok(_) => {
+            crate::prova::comecar(&st.cfg.pasta_bots, &nome);
+            (
+                StatusCode::CREATED,
+                Json(json!({"bot": nome, "persona": id, "dataset": persona.dataset()})),
+            )
+                .into_response()
+        }
         Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),
     }
 }
@@ -1040,6 +1043,7 @@ async fn post_contratar(
         {
             return resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m));
         }
+        crate::prova::comecar(&st.cfg.pasta_bots, &bot);
     }
     let base = p.cargo.clone().unwrap_or_else(|| persona.id.to_string());
     let mut id = base.clone();

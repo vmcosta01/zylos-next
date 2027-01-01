@@ -375,6 +375,7 @@ async fn personas_votacao_e_debate() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert!(d.path().join("bots/meu-seo/ALMA.md").exists());
+    assert!(zylos_gateway::prova::desde(&d.path().join("bots"), "meu-seo").is_some());
     let (s, _) = pedir(
         &app,
         Method::POST,

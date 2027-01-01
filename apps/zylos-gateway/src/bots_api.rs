@@ -190,6 +190,9 @@ struct BotComEstado {
     estado: &'static str,
     /// F49.20: forma e cor do robô dele.
     robo: serde_json::Value,
+    /// Prova da persona nova, quando ainda está em prova.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    em_prova: Option<crate::prova::Prova>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -545,21 +548,41 @@ fn avisa_falha(st: &BotsState, nome: &str, e: &ErroPensar) {
 }
 
 /// `GET /api/v1/bots` — os bots da pasta de bots (nome, provedor, modelo, estado; nunca a `ALMA.md`).
-async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
+async fn get_bots(
+    State(st): State<BotsState>,
+    quem: Identidade,
+    threads: Option<axum::Extension<crate::threads_api::ThreadsStore>>,
+) -> Response {
     let pasta = st.cfg.pasta_bots.clone();
     // Lê o disco fora do executor async.
     let lista = tokio::task::spawn_blocking(move || {
         let bots = zylos_pensar::bots::listar(&pasta);
         let robos = crate::robos::dos_bots(&pasta, &bots);
-        (bots, robos)
+        // Só consulta o banco para bot que tem marca de prova.
+        let provas: Vec<Option<crate::prova::Prova>> = bots
+            .iter()
+            .map(|info| {
+                let desde = crate::prova::desde(&pasta, &info.nome)?;
+                let axum::Extension(store) = threads.as_ref()?;
+                let aprovacoes = store
+                    .aprovacoes_do_bot(&quem, &info.nome, &desde)
+                    .unwrap_or_else(|e| {
+                        tracing::warn!(bot = %info.nome, erro = ?e, "não contou as aprovações da prova");
+                        0
+                    });
+                crate::prova::prova(aprovacoes)
+            })
+            .collect();
+        (bots, robos, provas)
     });
     match lista.await {
-        Ok((bots, robos)) => {
+        Ok((bots, robos, provas)) => {
             let ativos = st.ativos.lock().map(|m| m.clone()).unwrap_or_default();
             let bots: Vec<BotComEstado> = bots
                 .into_iter()
                 .zip(robos)
-                .map(|(info, robo)| {
+                .zip(provas)
+                .map(|((info, robo), em_prova)| {
                     let estado = if ativos.contains_key(&info.nome) {
                         "trabalhando"
                     } else {
@@ -569,6 +592,7 @@ async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
                         info,
                         estado,
                         robo: crate::robos::json(robo),
+                        em_prova,
                     }
                 })
                 .collect();

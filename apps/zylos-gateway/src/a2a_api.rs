@@ -297,6 +297,7 @@ async fn enviar(
                     resposta: Some(texto),
                     valor_usd: None,
                     pedido: None,
+                    automatica: true,
                 };
                 execucoes_api::decidir(st, id, d).await.map_err(|r| {
                     erro(

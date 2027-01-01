@@ -45,7 +45,7 @@ Para ver o resumo do dia:
 | `zylos-cli portao agrupar` | Agrupa execuções que falharam pelo mesmo motivo |
 | `zylos-cli eval rodar --bot <BOT> <DATASET>` | Roda um dataset contra um bot |
 | `zylos-cli eval otimizar --bot <BOT> --dataset <DATASET>` | Otimiza a `ALMA.md` de um bot num dataset |
-| `zylos-cli eval comparar <A> <B>` | Compara dois experimentos lado a lado |
+| `zylos-cli eval comparar <A> <B>` | Compara dois experimentos lado a lado; diz "incomparável" e o motivo quando a régua (casos, juiz ou amostras) não é a mesma |
 | `zylos-cli eval ver <ID>` | Mostra um experimento |
 | `zylos-cli eval juiz --juiz <BOT>` | Diz se a nota do juiz concorda com os 👍, 👎 e correções do chat |
 | `zylos-cli eval recuperacao` | Confere, sem modelo, se o trabalho anterior volta inteiro à conversa (71.11) |

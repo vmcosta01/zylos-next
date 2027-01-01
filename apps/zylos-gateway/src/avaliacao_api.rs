@@ -421,6 +421,9 @@ pub struct Experimento {
     /// As tarefas que este experimento declarou rodar (70.1).
     #[serde(default)]
     pub coorte: Option<Coorte>,
+    /// A régua da medição (63.14): só se compara com a mesma régua.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regua: Option<zylos_skills::regua::Regua>,
     pub rodadas: Vec<Rodada>,
     pub resumo: Vec<ResumoLado>,
     pub criado_em: chrono::DateTime<chrono::Utc>,
@@ -608,10 +611,14 @@ async fn criar_experimento(
     if p.lados.is_empty() || p.lados.len() > 4 {
         return ruim("de 1 a 4 lados");
     }
+    let mut motor = "sem juiz".to_string();
     let juiz: Option<Arc<dyn Juiz>> = match &p.juiz {
         None => None,
         Some(b) => match crate::execucoes_api::cerebro_do_bot(&st, &quem.tenant, b).await {
-            Ok(c) => Some(juiz_de_corrida(c, p.amostras)),
+            Ok(c) => {
+                motor = format!("{}/{}", c.provedor(), c.modelo());
+                Some(juiz_de_corrida(c, p.amostras))
+            }
             Err(e) => return ruim(format!("o bot juiz {b} não carregou: {e}")),
         },
     };
@@ -620,6 +627,11 @@ async fn criar_experimento(
         Err(e) => return ruim(e),
     };
     let total = casos.len() * p.lados.len();
+    let regua = zylos_skills::regua::Regua::de(
+        &avaliacao::avaliador(&casos, p.amostras.unwrap_or(1)),
+        &motor,
+        casos.len(),
+    );
     let mut x = Experimento {
         id: uuid::Uuid::new_v4().to_string(),
         dataset_id: d.id.clone(),
@@ -629,6 +641,7 @@ async fn criar_experimento(
         estado: "rodando".into(),
         total,
         coorte: Some(coorte),
+        regua: Some(regua),
         rodadas: Vec::new(),
         resumo: Vec::new(),
         criado_em: chrono::Utc::now(),

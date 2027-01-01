@@ -2,6 +2,7 @@
 
 use std::process::Command;
 
+use zylos_evidence_ledger::fatos::{digest, Fato};
 use zylos_evidence_ledger::{AppendRequest, EvidenceLedger, LedgerKeys};
 
 async fn exportado(n: usize) -> (String, String) {
@@ -74,6 +75,82 @@ async fn entrada_apagada_quebra_o_elo() {
     let (c, s) = rodar(&linhas.join("\n"), &k, &[]);
     assert_eq!(c, 1, "{s}");
     assert!(s.contains("chain_link") && s.contains("sequence"), "{s}");
+}
+
+/// Um livro em que cada chamada leva o digest do próprio fato, menos a `errada`, que leva
+/// outro (gravado assim, com a cadeia válida). Devolve também o fato de cada uma.
+async fn com_fatos(n: usize, errada: Option<usize>) -> (String, String, Vec<String>) {
+    let l = EvidenceLedger::open(":memory:").await.unwrap();
+    let k = LedgerKeys::generate();
+    let mut fatos = vec![];
+    for i in 0..n {
+        let mut payload = serde_json::json!({"id_chamada": format!("c{i}"), "ferramenta": "codigo.executar", "passo": i});
+        let fato = digest(&Fato {
+            tipo: "chamada_ferramenta".into(),
+            conteudo: payload.clone(),
+            certeza: None,
+        });
+        payload["fato"] = match errada {
+            Some(e) if e == i => "fato:errado".into(),
+            _ => fato.clone().into(),
+        };
+        fatos.push(fato);
+        l.append(
+            &AppendRequest {
+                evidence_type: "chamada_ferramenta".into(),
+                actor: "ana".into(),
+                description: format!("passo {i}"),
+                payload,
+                tags: vec![],
+            },
+            &k,
+        )
+        .await
+        .unwrap();
+    }
+    (l.export_jsonl().await.unwrap(), k.public_hex(), fatos)
+}
+
+#[tokio::test]
+async fn cem_chamadas_com_fato_conferem() {
+    let (j, k, fatos) = com_fatos(100, None).await;
+    let recibo = |i: usize| serde_json::json!({"id_chamada": format!("c{i}"), "ferramenta": "codigo.executar", "recibo": "r-1", "fato": fatos[i]});
+    let mut todos: Vec<_> = (0..100).map(recibo).collect();
+    todos.push(serde_json::json!({"id_chamada": "velha", "ferramenta": "x", "recibo": "r-2", "fato": null}));
+    let d = tempfile::tempdir().unwrap();
+    let arquivo = d.path().join("recibos.json");
+    let arq = arquivo.to_str().unwrap();
+    std::fs::write(&arquivo, serde_json::json!({"recibos": todos}).to_string()).unwrap();
+    let (c, s) = rodar(&j, &k, &["--recibos", arq]);
+    assert_eq!(c, 0, "{s}");
+    assert!(s.contains("100 fatos conferidos"), "{s}");
+    assert!(s.contains("100 recibos conferidos, 1 sem fato"), "{s}");
+
+    // O fato existe no livro, mas é de outra chamada.
+    let mut trocado = recibo(1);
+    trocado["id_chamada"] = "c2".into();
+    std::fs::write(
+        &arquivo,
+        serde_json::json!({"recibos": [trocado]}).to_string(),
+    )
+    .unwrap();
+    let (c, s) = rodar(&j, &k, &["--recibos", arq]);
+    assert_eq!(c, 1, "{s}");
+    assert!(
+        s.contains("recibo c2 cita um fato que não está no livro"),
+        "{s}"
+    );
+}
+
+#[tokio::test]
+async fn fato_errado_no_livro_sai_um() {
+    let (j, k, _) = com_fatos(3, Some(1)).await;
+    let (c, s) = rodar(&j, &k, &["--json"]);
+    assert_eq!(c, 1, "{s}");
+    let v: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
+    assert_eq!(v["invalidas"].as_array().unwrap().len(), 0);
+    assert_eq!(v["fatos"]["conferidos"], 2);
+    assert_eq!(v["fatos"]["divergentes"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]

@@ -722,6 +722,7 @@ impl Zylos {
                 resposta: Some(resposta),
                 valor_usd: None,
                 pedido: None,
+                automatica: false,
             });
         }
         // Aprovar pelo cliente segue a mesma regra das ferramentas diretas.
@@ -750,6 +751,7 @@ impl Zylos {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         })
     }
 

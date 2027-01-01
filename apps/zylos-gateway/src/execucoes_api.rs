@@ -716,6 +716,7 @@ impl ExecucoesState {
                         resposta: None,
                         valor_usd: None,
                         pedido: None,
+                        automatica: d.automatica,
                     };
                     if decidir(&st, &d.execucao_id, decisao).await.is_err() {
                         tracing::warn!(execucao = %d.execucao_id, "decisão da caixa não serviu");
@@ -1470,6 +1471,7 @@ async fn abrir_na_caixa(
                     resposta: None,
                     valor_usd: None,
                     pedido: None,
+                    automatica: true,
                 };
                 let _ = decidir(&st, &id, decisao).await;
             });
@@ -5974,6 +5976,7 @@ async fn get_recibos(
             "id_chamada": r.id_chamada,
             "ferramenta": r.nome,
             "recibo": r.curto(),
+            "fato": r.fato,
             "erro": r.erro,
             "em": r.em,
         })).collect::<Vec<_>>(),
@@ -6117,6 +6120,7 @@ async fn post_responder(
             resposta: Some(r.resposta),
             valor_usd: None,
             pedido: None,
+            automatica: false,
         }),
     )
     .await

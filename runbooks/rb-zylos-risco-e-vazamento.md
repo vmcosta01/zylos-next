@@ -288,8 +288,8 @@ O recibo de saída é gravado antes de cada envio. Se a máquina cair entre o re
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| F39.58 | Citação de fato por digest, conferível de fora; a peça existe, mas ainda não está ligada aos recibos | `crates/zylos-evidence-ledger/src/fatos.rs` |
-| F39.59 | Caminho e SHA-256 do binário que executou a ação; também falta ligar aos recibos | `crates/zylos-evidence-ledger/src/fatos.rs` |
+| F39.58 | Cada chamada de ferramenta no livro leva o digest do próprio fato, e o recibo dela cita o mesmo digest, assinado junto. `zylos-verificar --recibos` confere os dois de fora | `crates/zylos-evidence-ledger/src/fatos.rs` |
+| F39.59 | `codigo.executar` no executor nativo grava no livro o caminho e o SHA-256 do interpretador; se ele mudar durante a execução, o resultado é descartado. Trocar e devolver o arquivo entre as duas leituras não é percebido, e contêiner, WSL, WASM e código chamado de dentro de um programa do bot ficam sem essa prova. No Windows o arquivo é relido inteiro a cada vez | `crates/zylos-evidence-ledger/src/fatos.rs` |
 | 14.7 | Detector de injeção no resultado | `crates/zylos-egress/src/injecao.rs` |
 | 34.1 | Classificador determinístico de risco de comando por raio de explosão | `crates/zylos-risco-comando` |
 | 34.6 | Operações de leitura aprendidas para sites sem API | `zylos-rastreador/src/operacoes.rs` |

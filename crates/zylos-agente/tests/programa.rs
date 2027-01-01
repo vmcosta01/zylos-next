@@ -379,6 +379,7 @@ impl governanca::Livro for LivroMemoria {
         Ok(governanca::Evidencia {
             id: format!("ev-{}", v.len()),
             hash: format!("h{}", v.len()),
+            fato: None,
         })
     }
 }

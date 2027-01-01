@@ -501,6 +501,7 @@ async fn aprovacao_pausa_e_retoma() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -545,6 +546,7 @@ async fn chamada_com_chave_interna_do_serde_json_se_rele_igual_e_nao_roda() {
                 resposta: None,
                 valor_usd: None,
                 pedido: None,
+                automatica: false,
             },
             CancellationToken::new(),
         )
@@ -594,6 +596,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -614,6 +617,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
                 resposta: None,
                 valor_usd: None,
                 pedido: None,
+                automatica: false,
             },
             CancellationToken::new()
         )
@@ -1113,6 +1117,7 @@ async fn aprovacao_vale_para_chamada_equivalente() {
         resposta: None,
         valor_usd: None,
         pedido: None,
+        automatica: false,
     };
     a.retomar(&mut e, sim.clone(), CancellationToken::new())
         .await
@@ -1156,6 +1161,7 @@ async fn pergunta_ao_humano_pausa_e_usa_a_resposta() {
             resposta: Some("Recife".into()),
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -1200,6 +1206,7 @@ async fn pergunta_sem_resposta_segue_com_erro() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -1244,6 +1251,7 @@ async fn recuperar_nao_repete_efeito_sem_confirmar() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -1607,6 +1615,7 @@ async fn egress_bloqueio_vale_mesmo_depois_de_aprovar() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -1645,6 +1654,7 @@ async fn egress_cpf_exige_aprovacao_mesmo_com_nunca() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -1696,6 +1706,7 @@ impl governanca::Livro for LivroMemoria {
         Ok(governanca::Evidencia {
             id: format!("ev-{}", v.len()),
             hash: format!("h{}", v.len()),
+            fato: None,
         })
     }
 }
@@ -1742,6 +1753,7 @@ async fn cada_chamada_vira_evidencia_com_quem_aprovou() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -2282,6 +2294,7 @@ fn aprovar() -> Decisao {
         motivo: None,
         quem: None,
         resposta: None,
+        automatica: false,
     }
 }
 
@@ -2904,6 +2917,7 @@ async fn pessoa_nega_e_a_liberacao_do_revisor_some() {
             motivo: Some("não".into()),
             quem: Some("ana".into()),
             resposta: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -3016,6 +3030,7 @@ fn negar() -> Decisao {
         motivo: Some("não grave".into()),
         quem: Some("victor".into()),
         resposta: None,
+        automatica: false,
     }
 }
 
@@ -4685,6 +4700,7 @@ async fn resposta_a_pergunta_do_bot_vai_para_a_memoria() {
                 resposta: Some(resposta.into()),
                 valor_usd: None,
                 pedido: None,
+                automatica: false,
             },
             CancellationToken::new(),
         )
@@ -5146,6 +5162,7 @@ async fn aparelho_real_pede_aprovacao() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -5193,6 +5210,7 @@ async fn aparelho_real_pede_aprovacao() {
             resposta: Some("sim".into()),
             valor_usd: None,
             pedido: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
@@ -6508,6 +6526,7 @@ async fn senha_digitada_nao_fica_na_execucao_gravada() {
                 resposta: None,
                 valor_usd: None,
                 pedido: None,
+                automatica: false,
             },
             CancellationToken::new(),
         )
@@ -6809,6 +6828,7 @@ fn decisao(aprovar: bool, resposta: Option<&str>) -> Decisao {
         resposta: resposta.map(str::to_string),
         valor_usd: None,
         pedido: None,
+        automatica: false,
     }
 }
 

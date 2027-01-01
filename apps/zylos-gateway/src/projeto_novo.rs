@@ -73,6 +73,7 @@ pub(crate) async fn post_projeto(
         if let Err(m) = personas::instalar(persona, pasta_bots, persona.id, "padrao", "") {
             return resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m));
         }
+        crate::prova::comecar(pasta_bots, persona.id);
     }
     let nome = e.nome.clone();
     let r = gravar_empresa(&st, &quem, e, true).await;

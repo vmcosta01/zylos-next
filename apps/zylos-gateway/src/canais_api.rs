@@ -345,6 +345,7 @@ async fn receber_com_chave(
                 resposta: None,
                 valor_usd: None,
                 pedido,
+                automatica: false,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -366,6 +367,7 @@ async fn receber_com_chave(
                 resposta: Some(msg.to_string()),
                 valor_usd: None,
                 pedido,
+                automatica: false,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {

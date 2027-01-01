@@ -3050,6 +3050,7 @@ impl Agente {
                 return Ok(());
             }
         }
+        let pessoa_aprovou = decisao.aprovar;
         // CÓRTEX C2: arquivo que mudou entre o pedido e a aprovação derruba a aprovação.
         let guardadas = std::mem::take(&mut e.alvos_aprovacao);
         if decisao.aprovar {
@@ -3093,6 +3094,15 @@ impl Agente {
         }
         let pendentes = std::mem::take(&mut e.pendentes);
         let avisos = std::mem::take(&mut e.motivos_aprovacao);
+        if !decisao.automatica {
+            for c in &pendentes {
+                if let Some((caso, opcao)) =
+                    juiz::desfecho_da_pessoa(&e.passos, &c.id, pessoa_aprovou)
+                {
+                    zylos_decisor::sombra::anotar(&caso, opcao, "pessoa");
+                }
+            }
+        }
         // F32.2: a pessoa decidiu sobre todas as pendentes, inclusive as que o revisor tinha
         // liberado; a liberação do revisor não sobrevive à decisão (negar vale para todas).
         e.liberadas_revisor.clear();
@@ -5292,10 +5302,19 @@ impl Agente {
                 argumentos: c.argumentos.clone(),
                 motivo_declarado: d.motivo.clone(),
             };
-            let v = tokio::select! {
-                _ = cancelar.cancelled() => juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+            let (v, caso) = tokio::select! {
+                _ = cancelar.cancelled() => (
+                    juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+                    None,
+                ),
                 v = tokio::time::timeout(juiz::TEMPO_JUIZ, j.julgar(&pedido)) => {
-                    v.unwrap_or_else(|_| juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()))
+                    match v {
+                        Ok(v) => {
+                            let caso = juiz::observar_na_sombra(&pedido, &v);
+                            (v, caso)
+                        }
+                        Err(_) => (juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()), None),
+                    }
                 }
             };
             let i = e.novo_passo(
@@ -5309,6 +5328,9 @@ impl Agente {
                     "motivo_declarado": d.motivo,
                 }),
             );
+            if let Some(caso) = caso {
+                e.passos[i].detalhe["caso_decisor"] = json!(caso);
+            }
             e.fechar_passo(i);
             match v {
                 juiz::Veredito::Negar(m) => {
@@ -6805,7 +6827,9 @@ impl Agente {
                 bot: &e.bot,
                 custo_execucao_usd: e.gasto.custo_usd,
             };
+            let mut fato_livro: Option<String> = None;
             if let Some(r) = self.governanca.depois(&c, &feito, &ctx_gov).await {
+                fato_livro = r.as_ref().ok().and_then(|ev| ev.fato.clone());
                 e.passos[i].detalhe["evidencia"] = match r {
                     Ok(ev) => serde_json::to_value(&ev).unwrap_or(Value::Null),
                     Err(m) => json!({ "erro": m }),
@@ -6857,7 +6881,11 @@ impl Agente {
             }
             if let Some(k) = &self.recibos {
                 // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
-                let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                let mut r =
+                    recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                if let Some(fato) = fato_livro {
+                    r = recibos::com_fato(k, &e.id, r, fato);
+                }
                 e.passos[i].detalhe["recibo"] = json!(r.curto());
                 partes.push(recibos::parte(&r));
                 e.recibos.insert(c.id.clone(), r);
