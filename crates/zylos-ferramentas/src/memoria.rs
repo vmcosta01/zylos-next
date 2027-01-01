@@ -76,6 +76,22 @@ fn texto_visivel(n: &ContextNode) -> String {
     mascarar_texto(texto_de(n))
 }
 
+/// A marca que a resposta usa para citar uma lembrança.
+fn marca(n: &ContextNode, texto: &str) -> String {
+    zylos_rag::contexto::marca(&["memoria", &n.id.to_string(), texto])
+}
+
+/// A lembrança como fonte citável: `mostrado` é o que o modelo leu dela.
+fn fonte(n: &ContextNode, marca: &str, mostrado: &str) -> Value {
+    json!({
+        "marca": marca,
+        "colecao": "memória",
+        "documento": "lembrança do bot",
+        "data": n.created_at,
+        "trecho": mascarar_texto(mostrado),
+    })
+}
+
 /// Texto de memória com senhas e chaves mascaradas (para quem mostra memórias fora daqui).
 pub fn mascarar_texto(texto: &str) -> String {
     varredura::mascarar(texto, &Segredos::novo()).0
@@ -574,15 +590,17 @@ impl Ferramenta for Buscar {
                 }
             }
         }
-        let linhas: Vec<String> = achados
-            .iter()
-            .map(|n| {
-                let mudou = forca::descrever_historico(&n.content)
-                    .map(|h| format!(" [{}]", mascarar_texto(&h)))
-                    .unwrap_or_default();
-                format!("- {} {}{mudou}", texto_visivel(n), rodape(n, agora))
-            })
-            .collect();
+        let mut linhas = Vec::new();
+        let mut fontes = Vec::new();
+        for n in &achados {
+            let texto = texto_visivel(n);
+            let m = marca(n, &texto);
+            let mudou = forca::descrever_historico(&n.content)
+                .map(|h| format!(" [{}]", mascarar_texto(&h)))
+                .unwrap_or_default();
+            linhas.push(format!("- [{m}] {texto} {}{mudou}", rodape(n, agora)));
+            fontes.push(fonte(n, &m, &format!("{texto}{mudou}")));
+        }
         let itens: Vec<Value> = achados
             .iter()
             .map(|n| {
@@ -590,9 +608,11 @@ impl Ferramenta for Buscar {
                     .into_iter()
                     .map(|v| json!({"texto": mascarar_texto(&v.texto), "provas": v.provas, "origem": v.origem, "ate": v.ate}))
                     .collect();
+                let texto = texto_visivel(n);
                 let mut v = json!({
                     "id": n.id.as_str(),
-                    "texto": texto_visivel(n),
+                    "marca": marca(n, &texto),
+                    "texto": texto,
                     "criada_em": n.created_at,
                     "etiquetas": n.tags,
                     "forca": forca::forca(&n.content, &n.created_at, agora),
@@ -606,7 +626,8 @@ impl Ferramenta for Buscar {
                 v
             })
             .collect();
-        Ok(Saida::texto(linhas.join("\n")).com_dados(json!({ "itens": itens })))
+        Ok(Saida::texto(linhas.join("\n"))
+            .com_dados(json!({ "itens": itens, "marcas": "opcional", "fontes": fontes })))
     }
 }
 
@@ -701,6 +722,7 @@ impl Ferramenta for Liberar {
             .unwrap_or_default();
         let mut linhas = Vec::new();
         let mut itens = Vec::new();
+        let mut fontes = Vec::new();
         for id_txt in ids {
             let Ok(id) = id_txt.parse::<NodeId>() else {
                 continue;
@@ -708,7 +730,9 @@ impl Ferramenta for Liberar {
             // Só memória do próprio bot (e tenant).
             if let Some(n) = self.grafo.get_node(id).await.map_err(falha)? {
                 if n.scope == MemoryScope::Agent && n.owner_id == dono(ctx) {
-                    linhas.push(format!("- {} (id {})", texto_de(&n), n.id));
+                    let m = marca(&n, texto_de(&n));
+                    linhas.push(format!("- [{m}] {} (id {})", texto_de(&n), n.id));
+                    fontes.push(fonte(&n, &m, texto_de(&n)));
                     itens.push(json!({"id": n.id.as_str(), "texto": texto_de(&n), "criada_em": n.created_at, "etiquetas": n.tags}));
                 }
             }
@@ -721,7 +745,9 @@ impl Ferramenta for Liberar {
             crate::MEMORIA_LIBERADA,
             linhas.join("\n")
         ))
-        .com_dados(json!({ "itens": itens, "liberado": true })))
+        .com_dados(json!({
+            "itens": itens, "liberado": true, "marcas": "opcional", "fontes": fontes
+        })))
     }
 }
 
@@ -763,7 +789,7 @@ pub fn ferramentas_com(
         Arc::new(Buscar {
             perfil: Perfil::novo(
                 BUSCAR,
-"Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia.",
+"Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia. Cada fato vem com uma marca (`[c-1a2b3c]`): se a resposta usar o fato, ponha a marca no fim da frase; nunca invente marca.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -934,19 +960,21 @@ fn como_era(
     });
     achados.truncate(limite);
     let dia = em.format("%Y-%m-%d").to_string();
-    let linhas: Vec<String> = achados
-        .iter()
-        .map(|(_, n, texto, antiga)| {
-            let data = n.created_at.get(..10).unwrap_or(&n.created_at);
-            let mudou = if *antiga { " [depois mudou]" } else { "" };
-            format!("- {texto} ({data}, id {}){mudou}", n.id)
-        })
-        .collect();
+    let mut linhas = Vec::new();
+    let mut fontes = Vec::new();
+    for (_, n, texto, antiga) in &achados {
+        let data = n.created_at.get(..10).unwrap_or(&n.created_at);
+        let mudou = if *antiga { " [depois mudou]" } else { "" };
+        let m = marca(n, texto);
+        linhas.push(format!("- [{m}] {texto} ({data}, id {}){mudou}", n.id));
+        fontes.push(fonte(n, &m, &format!("{texto}{mudou}")));
+    }
     let itens: Vec<Value> = achados
         .iter()
         .map(|(_, n, texto, antiga)| {
             json!({
                 "id": n.id.as_str(),
+                "marca": marca(n, texto),
                 "texto": texto,
                 "criada_em": n.created_at,
                 "versao_antiga": antiga,
@@ -958,7 +986,8 @@ fn como_era(
     } else {
         linhas.join("\n")
     };
-    Saida::texto(texto).com_dados(json!({ "em": dia, "itens": itens }))
+    Saida::texto(texto)
+        .com_dados(json!({ "em": dia, "itens": itens, "marcas": "opcional", "fontes": fontes }))
 }
 
 /// Quantas palavras da consulta começam alguma palavra do texto.
@@ -1525,9 +1554,11 @@ mod tests {
             // "contratual" não começa com nenhuma palavra guardada: só o vetor acha.
             assert!(t.contains("aluguel"), "{t}");
             assert!(!t.contains("futebol"), "{t}");
+            // Cada rodada tem um banco novo: o id e a marca, que sai dele, mudam.
+            let sem_marca = |l: &str| l.split_once("] ").map_or(String::new(), |x| x.1.into());
             respostas.push(
                 t.lines()
-                    .map(|l| l.split(" (").next().unwrap_or("").to_string())
+                    .map(|l| sem_marca(l.split(" (").next().unwrap_or("")))
                     .collect::<Vec<_>>(),
             );
         }

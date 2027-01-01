@@ -26,7 +26,7 @@ Busca por **palavras e significado**, toda local, em Rust, sem DLL do ONNX Runti
 | Busca híbrida (22.3) | FTS5/BM25 com raízes (Snowball PT) + vetor, fundidos por RRF ponderado (0,7/1, k=10); reordenador `jina-reranker-v2-base-multilingual` int8 (280 MB) nos 20 primeiros |
 | Fatiamento (22.4) | Pedaços de 800 caracteres com 120 de sobreposição, por título, parágrafo e página |
 | Memória do agente (22.5) | `memoria.buscar` usa o mesmo motor (`zylos_rag::do_ambiente`) |
-| Citações (22.7) | `documentos.buscar` devolve `fontes`; evento `CUSTOM zylos.fontes`; o cockpit grava "Fontes: [1] ..." |
+| Citações (22.7) | `documentos.buscar` e `memoria.buscar` devolvem `fontes` com marca; a resposta é conferida com elas e termina com "De onde veio" (ver [rb-paginas-do-cerebro](rb-paginas-do-cerebro.md)) |
 | Reindexação (22.8) | Hash por pedaço: só recalcula o que mudou; trocar o modelo reindexa a coleção sozinho |
 
 Resultado de aceite: **88,0% acerto@5** em 200 perguntas (acerto@1 60%, MRR@10 0,712, ~2,5 s/consulta) com e5-large + reordenador; sem modelo (hashing) 53,5%.

@@ -29,13 +29,17 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 ## Resposta que diz de onde veio (F89.5)
 
-- Cada trecho de `cerebro.buscar` chega ao bot com uma marca (`[c-1a2b3c]`), e o bot põe a marca no fim da frase que saiu dele. Antes de entregar, o zylos confere: a marca veio de uma busca desta execução, e os números da frase estão no trecho, na data dele ou na pergunta.
+- Vale para `cerebro.buscar`, `documentos.buscar` e as lembranças (`memoria.buscar`, `memoria.liberar`). A lembrança pode ser citada, sem obrigar a resposta a citar.
+- Cada trecho chega ao bot com uma marca (`[c-1a2b3c]`), e o bot põe a marca no fim da frase que saiu dele. Antes de entregar, o zylos confere: a marca veio de uma busca desta execução, e os números da frase estão no trecho, na data dele ou na pergunta.
 - Com problema, a resposta volta ao bot uma vez. Se voltar igual, sai sem a origem inventada e com um aviso.
 - Registros que se contradizem: a busca põe lado a lado, no fim, as frases que respondem à pergunta. Se a resposta der um valor e outro registro trouxer outro (dinheiro, data, porcentagem ou contagem), ela volta uma vez ao bot; se continuar igual, sai com o aviso "outro registro traz outro valor". O aviso também aparece quando o valor antigo foi substituído. Contradição sem número só aparece se o bot a notar.
 - A pessoa lê `[1]`, `[2]` e a lista "De onde veio" no fim, com título, lugar, data e o trecho. No chat, clicar no número ou no item abre o trecho.
 - Bot que também usou outra fonte (web, arquivos) não é cobrado por frase sem origem, só por origem ou número errado.
-- A frase que não é cópia do trecho passa por um segundo modelo, que diz se ela conta o mesmo que o trecho, exagera ou diz outra coisa. É o modelo de `[modelos] juiz` do bot; sem ele, o de `resumo`; sem os dois, o mesmo modelo, num pedido à parte. Reprovada, a resposta volta uma vez; repetida, sai com o aviso "confira no trecho citado". Se esse modelo não responde, a resposta sai sem essa conferência, e o passo `sentido` da execução guarda o motivo.
+- Número com dois dígitos ou mais numa frase sem marca (e nome, se a pergunta é "quem") precisa estar em algum trecho, na conversa ou numa frase que se diz conta. Senão, a resposta volta uma vez; repetida, sai com "não achei de onde saiu".
+- Pergunta de fato que os registros não respondem sai como "Não achei a resposta nos registros em que procurei". Se o bot insistiu num dado, o que ele disse vem embaixo, marcado como não confirmado.
+- A frase que não é cópia do trecho passa por um segundo modelo, que diz se ela conta o mesmo que o trecho, exagera ou diz outra coisa. É o modelo de `[modelos] juiz` do bot; sem ele, o de `resumo`; sem os dois, o mesmo modelo, num pedido à parte. Reprovada, a resposta volta uma vez. Repetida, a frase que exagera sai com o aviso "confira no trecho citado", e a que o trecho não diz sai do texto e vai para o aviso "tirei da resposta". Se esse modelo não responde, a resposta sai sem essa conferência, e o passo `sentido` da execução guarda o motivo.
 - O mesmo segundo modelo diz se outro registro achado dá outro valor para a mesma coisa, mesmo com outras palavras ("casa" num, "imóvel" no outro). Só é chamado quando a resposta traz dinheiro, data, porcentagem ou quantidade e outro registro traz outro valor desse tipo, no máximo 8 por resposta. Se é a mesma coisa e o valor não foi substituído, a resposta volta uma vez; repetida, sai com "outro registro traz outro valor". Se o modelo falha, fica só a comparação por palavras. O passo da execução mostra quantos foram perguntados e reprovados.
+- Conversa longa encolhe os resultados antigos. Os trechos que já não estão nela voltam ao bot numa nota de até 4.000 letras, com a marca e as frases mais perto do pedido.
 - O registro da execução guarda o que a conferência achou, no passo `origens`.
 
 ## Páginas que se escrevem (F89.7)
@@ -120,7 +124,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 - **Uma nota não virou página**: veja `situacao` em `GET /api/v1/cerebro/escrita` (na fila, desistidas depois de 3 falhas, gasto de hoje). Texto com menos de 40 letras não é lido.
 
-- **"Aviso: a resposta não diz de qual anotação saiu"**: o modelo não pôs as marcas nem na segunda vez. Confira na busca da pessoa; se for sempre com o mesmo modelo, troque o modelo do bot.
+- **"Aviso: a resposta não diz de qual registro saiu"**: o modelo não pôs as marcas nem na segunda vez. Confira na busca da pessoa; se for sempre com o mesmo modelo, troque o modelo do bot.
 - **"Aviso: confira 15: não aparece no trecho citado"**: o número pode ser conta do bot ou estar por extenso no original ("quinze"). Abra o trecho.
 
 - **A busca diz "sem resposta de caderno"**: passou de 20 segundos. Acontece na primeira vez de um caderno grande, enquanto o índice é feito em segundo plano. Repita depois; o que já foi feito não se perde.

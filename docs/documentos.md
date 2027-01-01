@@ -90,12 +90,15 @@ Ative a família `memoria` no `[ferramentas]` do bot:
 
 - `documentos.importar {caminho, colecao}`: indexa um arquivo ou uma pasta do espaço de trabalho.
 - `documentos.buscar {consulta, colecao, limite, enxugar}`: devolve os trechos, com documento, seção e
-  página. No chat do cockpit, a resposta mostra essas **fontes** (abrem o trecho) e a
-  conversa guarda a lista `Fontes: [1] manual.pdf › Garantia · p. 3`.
+  página, cada um com uma marca (`[c-1a2b3c]`) que o bot põe no fim da frase que saiu dele. A
+  resposta é conferida com o trecho antes de sair e termina com a lista "De onde veio". As regras,
+  as mesmas da busca do segundo cérebro, estão em
+  [rb-paginas-do-cerebro](../runbooks/rb-paginas-do-cerebro.md).
   Com `enxugar`, o modelo recebe só as frases que respondem, em cerca de metade do tamanho, e
   a fonte continua com o trecho inteiro. Compensa com muitos trechos: com 10, a resposta se
   perde em 1 de cada 100 perguntas; com 5, em 4 (`docs/benchmarks/texto-enxugado.md`).
 - `memoria.buscar` passa a achar também por significado o que o bot guardou com `memoria.lembrar`.
+  A lembrança também vem com marca: citá-la não é obrigatório, mas a citação é conferida.
 
 ## API
 

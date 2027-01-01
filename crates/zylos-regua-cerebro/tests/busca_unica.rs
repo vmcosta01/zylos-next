@@ -21,7 +21,7 @@ fn base() -> (Vec<Fonte>, Vec<Pergunta>) {
 
 /// O aceite do 89.4. `--nocapture` mostra as linhas de `evals/cerebro/RESULTADO.md`.
 fn decidir(o: &mut Origens, texto: &str, pergunta: &str) -> Decisao {
-    let p = origens::conferir(o, texto, pergunta, true);
+    let p = origens::conferir(o, texto, pergunta, true, "");
     origens::decidir(o, texto, p)
 }
 
@@ -86,7 +86,7 @@ async fn conferencia_aceita_a_copia_fiel_e_nunca_deixa_sair_origem_inventada() {
 
         if let Some(a) = r.achados.first() {
             let numero = format!("O valor é 987.654,32 [{}].", a.marca());
-            let c = origens::conferir(&o, &numero, &p.pergunta, true);
+            let c = origens::conferir(&o, &numero, &p.pergunta, true, "");
             assert_eq!(c.numeros, ["987654,32"]);
         }
     }

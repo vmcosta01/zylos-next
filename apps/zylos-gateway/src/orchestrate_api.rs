@@ -930,7 +930,8 @@ async fn rodar_ferramenta(
             _ => None,
         })
         .collect();
-    let texto = texto.join("\n");
+    // As marcas de origem só valem na execução que buscou: no próximo nó ninguém as confere.
+    let texto = zylos_agente::origens::sem_marcas(&texto.join("\n"));
     if s.dados
         .as_ref()
         .and_then(|d| d.get("falhou"))

@@ -4,7 +4,6 @@
 //! (`zylos_agente::origens`) usa as mesmas marcas, que vão nos `dados`.
 
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use zylos_verification::confronto;
 
@@ -21,13 +20,7 @@ pub const DESCRICAO: &str = "Busca de uma vez no caderno da pessoa, nos document
 impl Achado {
     /// A mesma para o mesmo trecho em qualquer busca.
     pub fn marca(&self) -> String {
-        let mut h = Sha256::new();
-        for parte in [&self.lugar, &self.id, &self.trecho] {
-            h.update((parte.len() as u64).to_le_bytes());
-            h.update(parte);
-        }
-        let h = h.finalize();
-        format!("c-{:02x}{:02x}{:02x}", h[0], h[1], h[2])
+        zylos_rag::contexto::marca(&[&self.lugar, &self.id, &self.trecho])
     }
 
     fn mostrado(&self) -> String {
