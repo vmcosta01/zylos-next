@@ -358,6 +358,9 @@ pub fn pedidos(revisao: &Revisao) -> Vec<Pedido> {
 
 fn comentario(ponto: &Ponto) -> String {
     let mut texto = format!("Risco {}: {}", ponto.risco.nome(), ponto.problema);
+    if so_lugar(ponto) {
+        texto.insert_str(0, "Falta no contrato. ");
+    }
     for (rotulo, parte) in [("Base", &ponto.base), ("Segunda opção", &ponto.alternativa)] {
         if !parte.trim().is_empty() {
             texto.push_str(&format!(" {rotulo}: {parte}"));
@@ -368,10 +371,30 @@ fn comentario(ponto: &Ponto) -> String {
 
 const NEGOCIAVEIS: &str = "Cláusulas válidas que dá para negociar (não foram marcadas no Word)";
 
+/// Na falta, a cláusula do ponto é só o lugar da regra nova, não o problema (defeito 354). Se o
+/// ponto muda o texto da cláusula, o problema está nela, e ela aparece como nos outros pontos.
+fn so_lugar(ponto: &Ponto) -> bool {
+    ponto.tipo == Tipo::Falta && matches!(ponto.acao, Acao::Incluir | Acao::Comentar)
+}
+
+fn lugar_da_falta(ponto: &Ponto) -> String {
+    match (ponto.clausula.trim(), ponto.trecho.trim()) {
+        ("", "") => String::new(),
+        ("", trecho) => format!("junto de {trecho}"),
+        (clausula, "") => format!("junto da cláusula {clausula}"),
+        (clausula, trecho) => format!("junto da cláusula {clausula} ({trecho})"),
+    }
+}
+
 fn escrever_ponto(saida: &mut String, ponto: &Ponto) {
     saida.push_str(&format!("{}\n", ponto.problema));
+    let (rotulo, lugar) = if so_lugar(ponto) {
+        ("Onde entra", lugar_da_falta(ponto))
+    } else {
+        ("Hoje diz", ponto.trecho.clone())
+    };
     for (rotulo, texto) in [
-        ("Hoje diz", &ponto.trecho),
+        (rotulo, &lugar),
         ("Sugestão", &ponto.sugestao),
         ("Segunda opção", &ponto.alternativa),
         ("Base", &ponto.base),
@@ -398,10 +421,14 @@ pub fn relatorio(c: &Conferida) -> String {
         .iter()
         .partition(|p| p.tipo == Tipo::Negociar);
     for (indice, ponto) in problemas.into_iter().enumerate() {
+        let onde = if so_lugar(ponto) {
+            "Falta no contrato".to_string()
+        } else {
+            format!("Cláusula {}", ponto.clausula)
+        };
         saida.push_str(&format!(
-            "\n### {}. Cláusula {}: risco {}\n",
+            "\n### {}. {onde}: risco {}\n",
             indice + 1,
-            ponto.clausula,
             ponto.risco.nome()
         ));
         escrever_ponto(&mut saida, ponto);
@@ -610,6 +637,51 @@ mod testes {
             "{texto}"
         );
         assert!(negociaveis.contains("Sugestão: 2%"), "{texto}");
+    }
+
+    #[test]
+    fn falta_entra_junto_da_clausula_e_comenta_como_falta() {
+        let mut falta = ponto("dez anos", Risco::Medio, Acao::Incluir, "um ano");
+        falta.tipo = Tipo::Falta;
+        falta.problema = "falta proteção.".into();
+        let abusiva = ponto("vinte por cento", Risco::Alto, Acao::Trocar, "2%");
+        let c = conferida(vec![falta, abusiva], None);
+        let texto = relatorio(&c);
+        assert!(
+            texto.contains("### 2. Falta no contrato: risco médio"),
+            "{texto}"
+        );
+        assert!(
+            texto.contains("- Onde entra: junto da cláusula 1 (dez anos)"),
+            "{texto}"
+        );
+        assert!(texto.contains("### 1. Cláusula 1: risco alto"), "{texto}");
+        assert!(texto.contains("- Hoje diz: vinte"), "{texto}");
+        let pedidos = pedidos(&c.revisao);
+        assert_eq!(pedidos.len(), 2);
+        assert!(
+            pedidos[1]
+                .comentario
+                .starts_with("Falta no contrato. Risco médio: falta proteção."),
+            "{:?}",
+            pedidos[1].comentario
+        );
+        assert!(
+            pedidos[0].comentario.starts_with("Risco alto: pesa."),
+            "{:?}",
+            pedidos[0].comentario
+        );
+    }
+
+    #[test]
+    fn falta_que_muda_o_texto_da_clausula_continua_na_clausula() {
+        let mut falta = ponto("dez anos", Risco::Medio, Acao::Trocar, "um ano");
+        falta.tipo = Tipo::Falta;
+        let c = conferida(vec![falta], None);
+        let texto = relatorio(&c);
+        assert!(texto.contains("### 1. Cláusula 1: risco médio"), "{texto}");
+        assert!(texto.contains("- Hoje diz: dez anos"), "{texto}");
+        assert!(pedidos(&c.revisao)[0].comentario.starts_with("Risco médio"));
     }
 
     #[test]
