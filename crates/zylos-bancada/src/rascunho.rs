@@ -8,8 +8,9 @@ use crate::estatistica::{bootstrap_mediana, Intervalo};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Provisória, do Gemma na placa da NVIDIA: vale só até medirmos a do nosso modelo.
-pub const DESVIO_DO_GOOGLE: f64 = 0.045;
+/// Medida no Qwen4-35B-A3B Q4_K_M, com 3 propostas, 20 perguntas e respostas de 24 palavras. Vale
+/// quando não há `rascunho variacao` do motor em teste.
+pub const DESVIO_DO_QWEN4: f64 = 0.080;
 
 /// Menor número de perguntas para uma medição valer.
 pub const MINIMO: usize = 3;
@@ -121,7 +122,7 @@ impl Aceitacao {
         }
         if !self.desvio_medido {
             texto.push_str(
-                "\nO desvio não foi medido no nosso modelo; usei o valor provisório do Google.\n",
+                "\nUsei a variação normal do Qwen4 no llama.cpp; para outro motor, meça com `rascunho variacao`.\n",
             );
         }
         texto.push_str(
@@ -155,7 +156,7 @@ pub fn conferir_aceitacao(
     }
     let (desvio, desvio_medido) = match variacao {
         Some(v) => (v.desvio, true),
-        None => (DESVIO_DO_GOOGLE, false),
+        None => (DESVIO_DO_QWEN4, false),
     };
     // com n = 0 o resultado é "não medido", e o divisor só evita NaN na tabela
     let divisor = n.max(1) as f64;
@@ -369,7 +370,7 @@ mod testes {
         let r = conferir_aceitacao(&iguais(20, 80), &depois, None).unwrap();
         assert!(!r.aprovado());
         assert!(r.em_markdown().contains("sumiu em 1 pergunta"));
-        assert!(r.em_markdown().contains("provisório do Google"));
+        assert!(r.em_markdown().contains("variação normal do Qwen4"));
     }
 
     #[test]
