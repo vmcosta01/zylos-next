@@ -21,8 +21,8 @@ Nove proteções contra perder arquivo, conversa ou resposta quando algo cai no 
 | Comando ou variável | O que faz |
 | --- | --- |
 | `zylos-cli doutor` | Mostra a linha "cérebro", com a parte que caiu, o motivo e desde quando. |
-| `zylos-gateway dados restaurar <arquivo.zip>` | Só conta o que faria e sai com erro. Nada muda. |
-| `zylos-gateway dados restaurar <arquivo.zip> --sim` | Restaura. Recusa se o gateway estiver no ar. No Windows, "a pasta de dados está em uso" quer dizer que algum programa ainda a segura: feche o zylos e repita. A pasta anterior fica em `<pasta>.antes-<data>`. |
+| `zylos-gateway dados restaurar <arquivo.zip>` | Só conta o que faria, com cada pasta que trocaria, e sai com erro. Nada muda. |
+| `zylos-gateway dados restaurar <arquivo.zip> --sim` | Restaura. Recusa se o gateway estiver no ar. No Windows, "a pasta de dados está em uso" quer dizer que algum programa ainda a segura: feche o zylos e repita. A pasta anterior fica em `<pasta>.antes-<data>`, e os bots que estavam fora dela, em `bots.antes-<data>`. |
 | `zylos-cli desinstalar --sim --apagar-dados` | Renomeia a pasta de dados para `<pasta>.apagada-<data>`. |
 | `zylos-cli desinstalar --sim --apagar-dados --sem-copia` | Apaga a pasta de dados de vez. |
 | `ZYLOS_TUS_MAX_MB` | Maior arquivo do envio retomável (padrão 4096). |

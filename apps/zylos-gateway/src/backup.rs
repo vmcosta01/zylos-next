@@ -5,10 +5,14 @@
 //! - os outros arquivos da pasta (bots, fluxos, `cofre.senha`, configurações), menos o que é
 //!   cache ou se baixa de novo (`modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs, `-wal`
 //!   e `-shm`) e menos os logins dos bots (`navegador-bots/`);
+//! - em `fora-da-pasta/`, o que o zylos usa fora da pasta de dados ([`crate::backup_lugares`]):
+//!   no app, os bots ficam em `.zylos`, na pasta do usuário, e voltam para lá;
 //! - `manifesto.json`: formato, versão do zylos, data e o `user_version` de cada banco.
 //!
 //! O `.zip` leva o `cofre.senha` (sem ela o cofre não abre na restauração): guarde o backup
-//! como se guarda a senha.
+//! como se guarda a senha. Vão também os segredos dos gatilhos e qualquer chave que a pessoa tenha
+//! escrito na pasta de um bot. As chaves dos provedores não vão: ficam no cofre do sistema ou no
+//! `.env` do Hermes.
 //!
 //! Restaurar confere o manifesto, recusa backup de uma versão mais nova do zylos (downgrade
 //! dos bancos), guarda a pasta atual ao lado (`<pasta>.antes-<data>`) e só então extrai.
@@ -19,9 +23,13 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::backup_lugares::Lugares;
+
 /// Formato do manifesto.
 pub const FORMATO: u32 = 1;
 const MANIFESTO: &str = "manifesto.json";
+/// Pasta do `.zip` com o que veio de fora da pasta de dados.
+const FORA: &str = "fora-da-pasta";
 const PASTAS_FORA: &[&str] = &[
     "modelos",
     "runtimes",
@@ -53,19 +61,31 @@ pub struct Manifesto {
     pub criado_em: String,
     pub bancos: Vec<Banco>,
     pub arquivos: usize,
+    /// Peças de [`Lugares`] que vieram de fora da pasta de dados.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fora: Vec<String>,
+}
+
+/// O `-wal`, o `-shm` e o `-journal` já estão na cópia do banco.
+fn lateral_de_banco(rel: &Path) -> bool {
+    let s = rel.to_string_lossy();
+    s.ends_with("-wal") || s.ends_with("-shm") || s.ends_with("-journal")
 }
 
 fn fora(rel: &Path) -> bool {
-    let s = rel.to_string_lossy();
-    if s.ends_with("-wal") || s.ends_with("-shm") || s.ends_with("-journal") {
-        return true;
-    }
-    rel.components()
-        .next()
-        .is_some_and(|c| PASTAS_FORA.contains(&c.as_os_str().to_string_lossy().as_ref()))
+    lateral_de_banco(rel)
+        || rel
+            .components()
+            .next()
+            .is_some_and(|c| PASTAS_FORA.contains(&c.as_os_str().to_string_lossy().as_ref()))
 }
 
-fn arquivos(raiz: &Path, dir: &Path, v: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn arquivos(
+    raiz: &Path,
+    dir: &Path,
+    fora: fn(&Path) -> bool,
+    v: &mut Vec<PathBuf>,
+) -> std::io::Result<()> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
         let t = e.file_type()?;
@@ -75,7 +95,7 @@ fn arquivos(raiz: &Path, dir: &Path, v: &mut Vec<PathBuf>) -> std::io::Result<()
             continue;
         }
         if t.is_dir() {
-            arquivos(raiz, &p, v)?;
+            arquivos(raiz, &p, fora, v)?;
         } else if t.is_file() {
             v.push(rel);
         }
@@ -90,6 +110,45 @@ fn nome_zip(rel: &Path) -> String {
         .join("/")
 }
 
+/// Cada arquivo que entra na cópia: de onde vem e o nome no `.zip`.
+type Entrada = (PathBuf, PathBuf);
+
+fn da_pasta(pasta: &Path) -> Result<Vec<Entrada>, String> {
+    let mut lista = Vec::new();
+    arquivos(pasta, pasta, fora, &mut lista).map_err(|e| format!("{}: {e}", pasta.display()))?;
+    lista.sort();
+    Ok(lista.into_iter().map(|r| (pasta.join(&r), r)).collect())
+}
+
+/// Os arquivos de uma peça de fora; nenhum se ela não existe.
+fn da_peca(nome: &str, lugar: &Path) -> Result<Vec<Entrada>, String> {
+    let no_zip = Path::new(FORA).join(nome);
+    if lugar.is_file() {
+        return Ok(vec![(lugar.to_path_buf(), no_zip)]);
+    }
+    if !lugar.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut lista = Vec::new();
+    // `PASTAS_FORA` é da pasta de dados: aqui, um bot pode se chamar "modelos".
+    arquivos(lugar, lugar, lateral_de_banco, &mut lista)
+        .map_err(|e| format!("{}: {e}", lugar.display()))?;
+    lista.sort();
+    Ok(lista
+        .into_iter()
+        .map(|r| (lugar.join(&r), no_zip.join(r)))
+        .collect())
+}
+
+/// Cria o arquivo da cópia. Ele leva senhas: só o dono lê.
+fn criar_zip(destino: &Path) -> std::io::Result<std::fs::File> {
+    let mut op = std::fs::OpenOptions::new();
+    op.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut op, 0o600);
+    op.open(destino)
+}
+
 /// `<pasta>/backups/zylos-<AAAAMMDD-HHMMSS>.zip`.
 pub fn destino_padrao(pasta: &Path) -> PathBuf {
     let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
@@ -99,9 +158,9 @@ pub fn destino_padrao(pasta: &Path) -> PathBuf {
 /// Cria o backup de `pasta` em `destino` (um `.zip`). Escreve em `<destino>.parcial` na
 /// mesma pasta e só renomeia no fim: um erro no meio não deixa um `.zip` quebrado com nome
 /// válido, que contaria como cópia recente.
-pub fn fazer(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
+pub fn fazer(pasta: &Path, lugares: &Lugares, destino: &Path) -> Result<Manifesto, String> {
     let parcial = PathBuf::from(format!("{}.parcial", destino.display()));
-    let m = match escrever(pasta, &parcial, destino) {
+    let m = match escrever(pasta, lugares, &parcial, destino) {
         Ok(m) => m,
         Err(e) => {
             let _ = std::fs::remove_file(&parcial);
@@ -112,32 +171,42 @@ pub fn fazer(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
     Ok(m)
 }
 
-fn escrever(pasta: &Path, destino: &Path, destino_final: &Path) -> Result<Manifesto, String> {
-    let mut lista = Vec::new();
-    arquivos(pasta, pasta, &mut lista).map_err(|e| format!("{}: {e}", pasta.display()))?;
-    lista.sort();
+fn escrever(
+    pasta: &Path,
+    lugares: &Lugares,
+    destino: &Path,
+    destino_final: &Path,
+) -> Result<Manifesto, String> {
+    let mut lista = da_pasta(pasta)?;
+    let mut pecas_de_fora = Vec::new();
+    for (nome, lugar) in lugares.iter() {
+        let da_peca = da_peca(nome, lugar)?;
+        if !da_peca.is_empty() {
+            pecas_de_fora.push(nome.to_string());
+            lista.extend(da_peca);
+        }
+    }
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     if let Some(m) = destino.parent() {
         std::fs::create_dir_all(m).map_err(|e| e.to_string())?;
     }
-    let f = std::fs::File::create(destino).map_err(|e| format!("{}: {e}", destino.display()))?;
+    let f = criar_zip(destino).map_err(|e| format!("{}: {e}", destino.display()))?;
     let mut z = zip::ZipWriter::new(f);
     let op = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
     let mut bancos = Vec::new();
     let mut n = 0;
-    for rel in &lista {
-        let origem = pasta.join(rel);
+    for (origem, rel) in &lista {
         // O próprio destino pode estar dentro da pasta (backups/ fica fora, mas por garantia).
-        if origem == destino_final {
+        if origem == destino_final || origem == destino {
             continue;
         }
         let eh_banco = rel.extension().is_some_and(|x| x == "db");
         let ler_de = if eh_banco {
             let copia = tmp.path().join(format!("b{n}.db"));
             let c = rusqlite::Connection::open_with_flags(
-                &origem,
+                origem,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
             )
             .map_err(|e| format!("{}: {e}", rel.display()))?;
@@ -154,7 +223,7 @@ fn escrever(pasta: &Path, destino: &Path, destino_final: &Path) -> Result<Manife
             });
             copia
         } else {
-            origem
+            origem.clone()
         };
         z.start_file(nome_zip(rel), op).map_err(|e| e.to_string())?;
         let mut r = std::fs::File::open(&ler_de).map_err(|e| format!("{}: {e}", rel.display()))?;
@@ -167,6 +236,7 @@ fn escrever(pasta: &Path, destino: &Path, destino_final: &Path) -> Result<Manife
         criado_em: chrono::Utc::now().to_rfc3339(),
         bancos,
         arquivos: n,
+        fora: pecas_de_fora,
     };
     z.start_file(MANIFESTO, op).map_err(|e| e.to_string())?;
     z.write_all(&serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
@@ -185,8 +255,12 @@ pub const VERIFICACAO_BACKUP: &str = "backup";
 
 /// 63.18: faz o backup, confere que o `.zip` abre com o mesmo manifesto e grava o marcador
 /// (verificou ok ou verificou e falhou). Sem marcador recente, a saúde detalhada avisa.
-pub fn fazer_e_marcar(pasta: &Path, destino: &Path) -> Result<Manifesto, String> {
-    let r = fazer(pasta, destino).and_then(|m| {
+pub fn fazer_e_marcar(
+    pasta: &Path,
+    lugares: &Lugares,
+    destino: &Path,
+) -> Result<Manifesto, String> {
+    let r = fazer(pasta, lugares, destino).and_then(|m| {
         let lido = manifesto(destino)?;
         if lido == m {
             Ok(m)
@@ -253,31 +327,53 @@ fn motivo_da_troca(windows: bool, e: &std::io::Error) -> String {
     }
 }
 
-/// Põe `nova` no lugar de `pasta` e devolve onde a anterior ficou. Se a segunda renomeação
-/// falhar, a anterior volta (F39.51).
-fn trocar_pasta(nova: &Path, pasta: &Path) -> Result<Option<PathBuf>, String> {
-    let mut troca = zylos_posse::troca::Troca::nova();
-    let antes = if com_conteudo(pasta) {
-        let a = nome_do_anterior(pasta);
-        troca
-            .mover(pasta, &a)
-            .map_err(|e| motivo_da_troca(cfg!(windows), &e))?;
-        Some(a)
-    } else {
-        let _ = std::fs::remove_dir(pasta);
-        None
-    };
-    troca
-        .mover(nova, pasta)
-        .map_err(|e| format!("pôr a pasta restaurada no lugar: {e}"))?;
-    troca.concluir();
-    Ok(antes)
+/// Uma pasta ou um arquivo que a restauração pôs no lugar.
+#[derive(Debug, PartialEq)]
+pub struct Posto {
+    pub lugar: PathBuf,
+    /// Onde ficou o que estava ali.
+    pub antes: Option<PathBuf>,
 }
 
-/// Restaura `arquivo` em `pasta`. A pasta atual (se existir e não estiver vazia) vai para
-/// `<pasta>.antes-<data>`; devolve esse caminho.
-pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<PathBuf>), String> {
-    let m = manifesto(arquivo)?;
+/// Põe cada `(novo, lugar)` no lugar e guarda ao lado o que estava lá. Se uma renomeação
+/// falhar, todas voltam (F39.51).
+fn trocar(pares: &[(PathBuf, PathBuf)]) -> Result<Vec<Posto>, String> {
+    let mut troca = zylos_posse::troca::Troca::nova();
+    let mut postos = Vec::new();
+    for (novo, lugar) in pares {
+        let antes = if lugar.is_file() || com_conteudo(lugar) {
+            let a = nome_do_anterior(lugar);
+            troca
+                .mover(lugar, &a)
+                .map_err(|e| motivo_da_troca(cfg!(windows), &e))?;
+            Some(a)
+        } else {
+            let _ = std::fs::remove_dir(lugar);
+            None
+        };
+        troca
+            .mover(novo, lugar)
+            .map_err(|e| format!("pôr {} no lugar: {e}", lugar.display()))?;
+        postos.push(Posto {
+            lugar: lugar.clone(),
+            antes,
+        });
+    }
+    troca.concluir();
+    Ok(postos)
+}
+
+/// Pasta temporária ao lado de `lugar`, para a troca ser só uma renomeação.
+fn ao_lado(lugar: &Path) -> Result<tempfile::TempDir, String> {
+    let mae = lugar.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(mae).map_err(|e| format!("{}: {e}", mae.display()))?;
+    tempfile::Builder::new()
+        .prefix(".zylos-restaurando-")
+        .tempdir_in(mae)
+        .map_err(|e| format!("{}: {e}", mae.display()))
+}
+
+fn conferir_versao(m: &Manifesto) -> Result<(), String> {
     if m.formato > FORMATO {
         return Err(format!(
             "backup no formato {} (este zylos lê até o {FORMATO}); atualize o zylos",
@@ -292,15 +388,29 @@ pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<Path
             env!("CARGO_PKG_VERSION")
         ));
     }
+    Ok(())
+}
+
+/// Restaura `arquivo` em `pasta` e as peças de fora nos `lugares`; a peça que aqui fica dentro
+/// da pasta de dados volta para dentro dela. O que havia em cada lugar vai para
+/// `<lugar>.antes-<data>`. O primeiro [`Posto`] é a pasta de dados.
+pub fn restaurar(
+    arquivo: &Path,
+    pasta: &Path,
+    lugares: &Lugares,
+) -> Result<(Manifesto, Vec<Posto>), String> {
+    let m = manifesto(arquivo)?;
+    conferir_versao(&m)?;
     let f = std::fs::File::open(arquivo).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
-    // Extrai ao lado e troca no fim: uma falha no meio não deixa a pasta pela metade.
-    let mae = pasta.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(mae).map_err(|e| e.to_string())?;
-    let nova = tempfile::Builder::new()
-        .prefix(".zylos-restaurando-")
-        .tempdir_in(mae)
-        .map_err(|e| e.to_string())?;
+    // Extrai ao lado e troca no fim: uma falha no meio não deixa nada pela metade.
+    let nova = ao_lado(pasta)?;
+    let mut de_fora = Vec::new();
+    for nome in &m.fora {
+        if let Some(lugar) = lugares.de_fora(nome) {
+            de_fora.push((nome.as_str(), lugar, ao_lado(lugar)?));
+        }
+    }
     for i in 0..z.len() {
         let mut e = z.by_index(i).map_err(|e| e.to_string())?;
         let nome = e.name().map_err(|e| e.to_string())?.into_owned();
@@ -310,17 +420,38 @@ pub fn restaurar(arquivo: &Path, pasta: &Path) -> Result<(Manifesto, Option<Path
         let Some(rel) = e.enclosed_name() else {
             return Err(format!("caminho recusado no backup: {nome}"));
         };
-        let alvo = nova.path().join(rel);
+        let alvo = if let Ok(resto) = rel.strip_prefix(FORA) {
+            let base = de_fora
+                .iter()
+                .find(|(n, _, _)| resto.starts_with(n))
+                .map_or(nova.path(), |(_, _, t)| t.path());
+            base.join(resto)
+        } else if m
+            .fora
+            .iter()
+            .any(|n| rel.starts_with(n) && lugares.de_fora(n).is_none())
+        {
+            // Sobra antiga na pasta de dados: a peça em uso era a de fora, que toma este lugar.
+            continue;
+        } else {
+            nova.path().join(rel)
+        };
         if let Some(p) = alvo.parent() {
             std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
         }
         let mut w = std::fs::File::create(&alvo).map_err(|e| e.to_string())?;
         std::io::copy(&mut e, &mut w).map_err(|e| e.to_string())?;
     }
-    let antes = trocar_pasta(nova.path(), pasta)?;
+    let mut pares = vec![(nova.path().to_path_buf(), pasta.to_path_buf())];
+    pares.extend(
+        de_fora
+            .iter()
+            .map(|(n, lugar, t)| (t.path().join(n), lugar.to_path_buf())),
+    );
+    let postos = trocar(&pares)?;
     // A pasta saiu de onde estava: não há mais nada temporário para apagar.
     let _ = nova.keep();
-    Ok((m, antes))
+    Ok((m, postos))
 }
 
 /// 63.11: backup agendado e espelho num segundo lugar que se recusa a encolher. A variável
@@ -408,6 +539,7 @@ fn zips_de_backup(pasta_backups: &Path) -> Vec<PathBuf> {
 /// mais velhos além de `manter` e espelha. Devolve o que fez, para o registro.
 pub fn rodada(
     pasta: &Path,
+    lugares: &Lugares,
     a: &Agenda,
     agora: chrono::DateTime<chrono::Utc>,
 ) -> Result<String, String> {
@@ -425,7 +557,7 @@ pub fn rodada(
     if destino.exists() {
         return Ok("backup recente; nada a fazer".into());
     }
-    let m = fazer_e_marcar(pasta, &destino)?;
+    let m = fazer_e_marcar(pasta, lugares, &destino)?;
     let zips = zips_de_backup(&pasta_backups);
     let sobra = zips.len().saturating_sub(a.manter);
     for velho in &zips[..sobra] {
@@ -476,7 +608,8 @@ pub async fn manter_agendado(cancelar: tokio_util::sync::CancellationToken) {
         let a = agenda(&|n| std::env::var(n).ok(), &ajustes.copia);
         if let Some(a) = a {
             let p = pasta.clone();
-            match tokio::task::spawn_blocking(move || rodada(&p, &a, chrono::Utc::now())).await {
+            let volta = move || rodada(&p, &Lugares::do_ambiente(&p), &a, chrono::Utc::now());
+            match tokio::task::spawn_blocking(volta).await {
                 Ok(Ok(m)) => tracing::info!("{m}"),
                 Ok(Err(e)) => tracing::warn!(erro = %e, "backup agendado falhou"),
                 Err(e) => tracing::warn!(erro = %e, "backup agendado caiu"),
@@ -506,37 +639,62 @@ fn gateway_no_ar(pasta: &Path) -> bool {
 }
 
 /// `dados restaurar`: sem `sim`, só conta o que faria (F39.51).
-fn restaurar_comando(pasta: &Path, arquivo: &Path, sim: bool) -> Result<String, String> {
+fn restaurar_comando(
+    pasta: &Path,
+    lugares: &Lugares,
+    arquivo: &Path,
+    sim: bool,
+) -> Result<String, String> {
     if !sim {
         let m = manifesto(arquivo)?;
-        let anterior = if com_conteudo(pasta) {
-            format!(
-                "\n  a pasta atual ficaria em {}",
-                nome_do_anterior(pasta).display()
-            )
-        } else {
-            String::new()
-        };
-        return Err(format!(
-            "restauraria {} com o backup de {} (versão {}){anterior}\n\
-             nada foi mudado; rode de novo com --sim",
+        let de_fora = m.fora.iter().filter_map(|n| lugares.de_fora(n));
+        let mut texto = format!(
+            "trocaria o conteúdo de {} pelo do backup de {} (versão {})",
             pasta.display(),
             m.criado_em,
             m.versao_zylos
+        );
+        for lugar in std::iter::once(pasta).chain(de_fora) {
+            if lugar != pasta {
+                texto.push_str(&format!("\n  e também {}", lugar.display()));
+            }
+            if lugar.is_file() || com_conteudo(lugar) {
+                texto.push_str(&format!(
+                    "\n  o que está lá ficaria em {}",
+                    nome_do_anterior(lugar).display()
+                ));
+            }
+        }
+        return Err(format!(
+            "{texto}{}\nnada foi mudado; rode de novo com --sim",
+            sem_os_bots(&m, lugares)
         ));
     }
     if gateway_no_ar(pasta) {
         return Err("o gateway está no ar; feche o zylos antes de restaurar".into());
     }
-    let (m, antes) = restaurar(arquivo, pasta)?;
-    let antes = antes
-        .map(|a| format!("; a pasta anterior ficou em {}", a.display()))
-        .unwrap_or_default();
-    Ok(format!(
-        "restaurado em {} (backup da versão {}){antes}",
-        pasta.display(),
-        m.versao_zylos
-    ))
+    let (m, postos) = restaurar(arquivo, pasta, lugares)?;
+    let mut texto = format!("restaurado do backup da versão {}", m.versao_zylos);
+    for p in &postos {
+        texto.push_str(&format!("\n  {}", p.lugar.display()));
+        if let Some(a) = &p.antes {
+            texto.push_str(&format!("; o que estava lá ficou em {}", a.display()));
+        }
+    }
+    texto.push_str(&sem_os_bots(&m, lugares));
+    Ok(texto)
+}
+
+/// Cópia feita antes de o zylos levar os bots de fora da pasta de dados: quem restaura precisa
+/// saber que eles não voltam dela.
+fn sem_os_bots(m: &Manifesto, lugares: &Lugares) -> String {
+    match lugares.de_fora("bots") {
+        Some(lugar) if !m.fora.iter().any(|n| n == "bots") => format!(
+            "\n  atenção: este backup não traz os bots de {}; eles ficam como estão",
+            lugar.display()
+        ),
+        _ => String::new(),
+    }
 }
 
 /// F18.4: `zylos-gateway dados backup [saida.zip]` e `zylos-gateway dados restaurar <arquivo.zip>`.
@@ -547,12 +705,13 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
         return None;
     }
     let pasta = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok());
+    let lugares = Lugares::do_ambiente(&pasta);
     let r = match (args.get(1).map(String::as_str), args.get(2)) {
         (Some("backup"), saida) => {
             let destino = saida
                 .map(PathBuf::from)
                 .unwrap_or_else(|| destino_padrao(&pasta));
-            fazer_e_marcar(&pasta, &destino).map(|m| {
+            fazer_e_marcar(&pasta, &lugares, &destino).map(|m| {
                 format!(
                     "backup feito: {} ({} bancos, {} arquivos)",
                     destino.display(),
@@ -563,6 +722,7 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
         }
         (Some("restaurar"), Some(arq)) => restaurar_comando(
             &pasta,
+            &lugares,
             Path::new(arq),
             args.get(3).map(String::as_str) == Some("--sim"),
         ),
@@ -593,7 +753,7 @@ mod testes {
         let pasta = mae.path().join(".zylos");
         std::fs::create_dir_all(&pasta).unwrap();
         std::fs::write(pasta.join("marcador"), "original").unwrap();
-        assert!(trocar_pasta(&mae.path().join("nao-existe"), &pasta).is_err());
+        assert!(trocar(&[(mae.path().join("nao-existe"), pasta.clone())]).is_err());
         assert_eq!(
             std::fs::read_to_string(pasta.join("marcador")).unwrap(),
             "original"
@@ -610,8 +770,8 @@ mod testes {
         pasta_com_dados(&origem);
         std::fs::write(pasta.join("marcador"), "original").unwrap();
         let zip = mae.path().join("b.zip");
-        fazer(&origem, &zip).unwrap();
-        let recusa = restaurar_comando(&pasta, &zip, false).unwrap_err();
+        fazer(&origem, &Lugares::default(), &zip).unwrap();
+        let recusa = restaurar_comando(&pasta, &Lugares::default(), &zip, false).unwrap_err();
         assert!(recusa.contains("rode de novo com --sim"), "{recusa}");
         assert_eq!(
             std::fs::read_to_string(pasta.join("marcador")).unwrap(),
@@ -660,7 +820,12 @@ mod testes {
         // Sem backup ainda: sem prova, alerta.
         let v = crate::saude::verificacoes(a.path(), agora);
         assert_eq!(v["backup"].reason, "marcador_ausente", "{v:?}");
-        fazer_e_marcar(a.path(), &a.path().join("backups/z.zip")).unwrap();
+        fazer_e_marcar(
+            a.path(),
+            &Lugares::default(),
+            &a.path().join("backups/z.zip"),
+        )
+        .unwrap();
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(1));
         assert_eq!(v["backup"].reason, "verificou", "{v:?}");
         let velho = agora + chrono::Duration::days(crate::saude::BACKUP_IDADE_MAXIMA_DIAS + 1);
@@ -671,7 +836,7 @@ mod testes {
         // `/proc/...` vira `C:\proc\...` e pode ser criado).
         let arquivo = a.path().join("nao-e-pasta");
         std::fs::write(&arquivo, b"x").unwrap();
-        assert!(fazer_e_marcar(a.path(), &arquivo.join("z.zip")).is_err());
+        assert!(fazer_e_marcar(a.path(), &Lugares::default(), &arquivo.join("z.zip")).is_err());
         let v = crate::saude::verificacoes(a.path(), agora + chrono::Duration::minutes(2));
         assert_eq!(v["backup"].reason, "verificacao_falhou", "{v:?}");
     }
@@ -702,10 +867,10 @@ mod testes {
             .await
             .unwrap();
         let zip = a.path().join("backups/z.zip");
-        fazer(a.path(), &zip).unwrap();
+        fazer(a.path(), &Lugares::default(), &zip).unwrap();
 
         let destino = a.path().join("voltou");
-        restaurar(&zip, &destino).unwrap();
+        restaurar(&zip, &destino, &Lugares::default()).unwrap();
         assert!(destino.join("cerebro/.zylos/busca.db").is_file());
         let voltou = Cerebro::abrir(&destino.join("cerebro")).unwrap();
         assert_eq!(voltou.ler(&id).unwrap().corpo, pagina.corpo);
@@ -717,7 +882,7 @@ mod testes {
         let a = tempfile::tempdir().unwrap();
         pasta_com_dados(a.path());
         let zip = a.path().join("backups/zylos.zip");
-        let m = fazer(a.path(), &zip).unwrap();
+        let m = fazer(a.path(), &Lugares::default(), &zip).unwrap();
         assert_eq!(m.formato, FORMATO);
         assert_eq!(
             m.bancos,
@@ -736,8 +901,11 @@ mod testes {
         let destino = b.path().join("dados");
         std::fs::create_dir_all(&destino).unwrap();
         std::fs::write(destino.join("velho.txt"), "x").unwrap();
-        let (_, antes) = restaurar(&zip, &destino).unwrap();
-        let antes = antes.expect("a pasta anterior fica guardada");
+        let (_, postos) = restaurar(&zip, &destino, &Lugares::default()).unwrap();
+        let antes = postos[0]
+            .antes
+            .clone()
+            .expect("a pasta anterior fica guardada");
         assert!(antes.join("velho.txt").is_file());
         assert!(!destino.join("velho.txt").exists());
         assert!(destino.join("bots/analista/bot.toml").is_file());
@@ -751,12 +919,135 @@ mod testes {
         assert_eq!(uv, 3);
     }
 
+    /// O app do Windows numa pasta de teste: dados num lugar, `.zylos` noutro.
+    fn app(raiz: &Path) -> (PathBuf, PathBuf, Lugares) {
+        let (dados, usuario) = (raiz.join("Zylos"), raiz.join("usuario"));
+        let lugares = Lugares::de(&dados, &|n| match n {
+            "ZYLOS_DESKTOP_DADOS" => Some(dados.display().to_string()),
+            "USERPROFILE" => Some(usuario.display().to_string()),
+            _ => None,
+        });
+        (dados, usuario.join(".zylos"), lugares)
+    }
+
+    fn gravar(arquivo: PathBuf, texto: &str) {
+        std::fs::create_dir_all(arquivo.parent().unwrap()).unwrap();
+        std::fs::write(arquivo, texto).unwrap();
+    }
+
+    fn ler(arquivo: PathBuf) -> String {
+        std::fs::read_to_string(arquivo).unwrap()
+    }
+
+    /// Cópia do app com dois bots, as fichas e uma sobra antiga de bots na pasta de dados.
+    fn copia_do_app(raiz: &Path) -> PathBuf {
+        let (dados, casa, lugares) = app(raiz);
+        gravar(dados.join("desktop.json"), "{}");
+        gravar(dados.join("bots/analista/bot.toml"), "sobra");
+        gravar(casa.join("bots/analista/bot.toml"), "em uso");
+        gravar(
+            casa.join("bots/modelos/ALMA.md"),
+            "nome igual ao de uma pasta de fora",
+        );
+        gravar(casa.join("provedores.toml"), "fichas");
+        gravar(casa.join("gatilhos/segredo"), "falso");
+        gravar(casa.join("aprovacao.chave"), "falsa");
+        let zip = raiz.join("z.zip");
+        let m = fazer(&dados, &lugares, &zip).unwrap();
+        assert_eq!(m.fora, ["bots", "provedores.toml", "gatilhos"]);
+        assert_eq!(m.arquivos, 6, "a chave de aprovação não vai");
+        zip
+    }
+
+    #[test]
+    fn os_bots_do_app_entram_na_copia_e_voltam_para_a_casa() {
+        let a = tempfile::tempdir().unwrap();
+        let zip = copia_do_app(a.path());
+        let b = tempfile::tempdir().unwrap();
+        let (dados, casa, lugares) = app(b.path());
+        gravar(casa.join("bots/novo/bot.toml"), "só deste computador");
+        gravar(casa.join("provedores.toml"), "antigas");
+
+        let previa = restaurar_comando(&dados, &lugares, &zip, false).unwrap_err();
+        assert!(
+            previa.contains(&format!("{}", casa.join("bots").display())),
+            "{previa}"
+        );
+        assert_eq!(ler(casa.join("provedores.toml")), "antigas");
+
+        let (_, postos) = restaurar(&zip, &dados, &lugares).unwrap();
+        assert!(dados.join("desktop.json").is_file());
+        assert!(!dados.join(FORA).exists());
+        assert_eq!(ler(casa.join("bots/analista/bot.toml")), "em uso");
+        assert!(casa.join("bots/modelos/ALMA.md").is_file());
+        assert_eq!(ler(casa.join("provedores.toml")), "fichas");
+        assert_eq!(ler(casa.join("gatilhos/segredo")), "falso");
+        let antes = |i: usize| postos[i].antes.clone().unwrap();
+        assert!(antes(1).join("novo/bot.toml").is_file());
+        assert_eq!(ler(antes(2)), "antigas");
+        let sobras = std::fs::read_dir(&casa).unwrap().flatten();
+        let sobras: Vec<_> = sobras
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".zylos-rest"))
+            .collect();
+        assert!(sobras.is_empty(), "{sobras:?}");
+    }
+
+    /// Ensaio noutra pasta, ou servidor: tudo volta dentro da pasta de dados.
+    #[test]
+    fn copia_do_app_restaurada_noutra_pasta_poe_os_bots_dentro_dela() {
+        let a = tempfile::tempdir().unwrap();
+        let zip = copia_do_app(a.path());
+        let d = a.path().join("ensaio");
+        let (_, postos) = restaurar(&zip, &d, &Lugares::default()).unwrap();
+        assert_eq!(postos.len(), 1);
+        assert_eq!(ler(d.join("bots/analista/bot.toml")), "em uso");
+        assert_eq!(ler(d.join("provedores.toml")), "fichas");
+        assert!(!d.join(FORA).exists());
+    }
+
+    #[test]
+    fn troca_que_falha_no_meio_desfaz_as_anteriores() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        gravar(p("dados/a"), "atual");
+        gravar(p("nova/a"), "restaurado");
+        gravar(p("bots/b"), "atual");
+        let pares = [(p("nova"), p("dados")), (p("nao-existe"), p("bots"))];
+        assert!(trocar(&pares).is_err());
+        assert_eq!(ler(p("dados/a")), "atual");
+        assert_eq!(ler(p("nova/a")), "restaurado");
+        assert_eq!(ler(p("bots/b")), "atual");
+    }
+
+    #[test]
+    fn copia_antiga_avisa_que_os_bots_nao_vem() {
+        let t = tempfile::tempdir().unwrap();
+        let (dados, casa, lugares) = app(t.path());
+        gravar(dados.join("desktop.json"), "{}");
+        gravar(casa.join("bots/analista/bot.toml"), "atual");
+        let zip = t.path().join("z.zip");
+        fazer(&dados, &Lugares::default(), &zip).unwrap();
+        let r = restaurar_comando(&dados, &lugares, &zip, true).unwrap();
+        assert!(r.contains("não traz os bots"), "{r}");
+        assert_eq!(ler(casa.join("bots/analista/bot.toml")), "atual");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn so_o_dono_le_a_copia() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let zip = copia_do_app(t.path());
+        let modo = std::fs::metadata(zip).unwrap().permissions().mode();
+        assert_eq!(modo & 0o777, 0o600);
+    }
+
     #[test]
     fn recusa_backup_de_versao_mais_nova() {
         let a = tempfile::tempdir().unwrap();
         pasta_com_dados(a.path());
         let zip = a.path().join("b.zip");
-        fazer(a.path(), &zip).unwrap();
+        fazer(a.path(), &Lugares::default(), &zip).unwrap();
         // Reescreve o manifesto com uma versão do futuro.
         let mut m = manifesto(&zip).unwrap();
         m.versao_zylos = "99.0.0".into();
@@ -767,7 +1058,7 @@ mod testes {
         z.write_all(&serde_json::to_vec(&m).unwrap()).unwrap();
         z.finish().unwrap();
         let destino = a.path().join("restaurado");
-        let e = restaurar(&novo, &destino).unwrap_err();
+        let e = restaurar(&novo, &destino, &Lugares::default()).unwrap_err();
         assert!(e.contains("mais nova"), "{e}");
         assert!(!destino.exists(), "nada mudou");
     }
@@ -786,6 +1077,7 @@ mod testes {
                 criado_em: String::new(),
                 bancos: vec![],
                 arquivos: 1,
+                fora: vec![],
             })
             .unwrap(),
         )
@@ -793,7 +1085,7 @@ mod testes {
         z.start_file("../fora.txt", op).unwrap();
         z.write_all(b"x").unwrap();
         z.finish().unwrap();
-        let e = restaurar(&zip, &a.path().join("d")).unwrap_err();
+        let e = restaurar(&zip, &a.path().join("d"), &Lugares::default()).unwrap_err();
         assert!(e.contains("recusado"), "{e}");
         assert!(!a.path().join("fora.txt").exists());
     }
@@ -868,7 +1160,7 @@ mod testes {
         std::fs::write(a.path().join("dado.txt"), "x").unwrap();
         std::fs::write(a.path().join("quebrado.db"), "isto nao e um banco sqlite").unwrap();
         let destino = a.path().join("saida.zip");
-        let r = fazer(a.path(), &destino);
+        let r = fazer(a.path(), &Lugares::default(), &destino);
         assert!(r.is_err());
         assert!(!destino.exists());
         assert!(!Path::new(&format!("{}.parcial", destino.display())).exists());
@@ -886,12 +1178,19 @@ mod testes {
         };
         let t0 = chrono::Utc::now();
         for d in 0..3 {
-            let r = rodada(a.path(), &ag, t0 + chrono::Duration::days(d)).unwrap();
+            let r = rodada(
+                a.path(),
+                &Lugares::default(),
+                &ag,
+                t0 + chrono::Duration::days(d),
+            )
+            .unwrap();
             assert!(r.contains("backup feito"), "{r}");
         }
         assert_eq!(zips_de_backup(&a.path().join("backups")).len(), 2);
         let r = rodada(
             a.path(),
+            &Lugares::default(),
             &ag,
             t0 + chrono::Duration::days(2) + chrono::Duration::hours(1),
         );
@@ -899,6 +1198,7 @@ mod testes {
         // Relógio que voltou para antes do último zip: faz a cópia em vez de travar.
         let r = rodada(
             a.path(),
+            &Lugares::default(),
             &ag,
             t0 + chrono::Duration::days(1) + chrono::Duration::minutes(30),
         )
@@ -915,7 +1215,13 @@ mod testes {
         }
         std::fs::write(a.path().join("backups/zylos-20000101-000000.zip"), "").unwrap();
         let ag1 = Agenda { manter: 1, ..ag };
-        let e = rodada(a.path(), &ag1, t0 + chrono::Duration::days(9)).unwrap_err();
+        let e = rodada(
+            a.path(),
+            &Lugares::default(),
+            &ag1,
+            t0 + chrono::Duration::days(9),
+        )
+        .unwrap_err();
         assert!(e.contains("espelho recusado"), "{e}");
     }
 }

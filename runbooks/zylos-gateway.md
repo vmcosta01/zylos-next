@@ -212,7 +212,12 @@ Um runbook executável deste componente existe em
 1. Confira se o gateway responde: `curl http://127.0.0.1:3000/api/v1/health`. Se não responder, suba o gateway com `cargo run -p zylos-gateway` ou pelo daemon.
 2. Para ver o estado completo, use `GET /api/v1/health/detalhada`. Só quem administra a instalação pode ler. O comando `zylos-cli status` também mostra o estado do gateway e dos subsistemas.
 3. Para fazer um backup, chame `POST /api/v1/sistema/backup`. O `.zip` fica na pasta de dados. Guarde-o como se guarda a senha, porque ele leva o `cofre.senha`.
+   - No app, os bots, o `provedores.toml`, os gatilhos e o `agentes_acp.toml` ficam em `.zylos`, na pasta do usuário, fora da pasta de dados. O backup leva todos, em `fora-da-pasta/`. O mesmo vale para o que `ZYLOS_BOTS_DIR`, `ZYLOS_PROVEDORES`, `ZYLOS_GATILHOS_DIR` e `ZYLOS_AGENTES_ACP` puserem fora dela.
+   - Vão junto os segredos dos gatilhos e qualquer chave escrita à mão na pasta de um bot. Não vão: as chaves dos provedores (ficam no cofre do sistema ou no `.env` do Hermes), os logins do navegador dos bots e, no app, a `aprovacao.chave`. O resto de `.zylos` também fica de fora, como as buscas de DJEN, processos e jurisprudência feitas pela linha de comando.
 4. Para restaurar, pare o gateway e use `zylos-gateway dados restaurar <arquivo.zip>`. A pasta atual fica guardada ao lado, como `<pasta>.antes-<data>`, e só então o backup é extraído.
+   - Os bots e as outras peças de fora voltam para onde o zylos as procura neste computador, e as que estavam lá também ficam ao lado, como `bots.antes-<data>`. Sem `--sim`, o comando só lista cada lugar. Numa pasta de ensaio, tudo fica dentro dela.
+   - Para restaurar o app pela linha de comando no Windows, aponte antes para a pasta dele: `$env:ZYLOS_DADOS = "$env:APPDATA\Zylos"`.
+   - Um backup feito antes desta mudança não traz os bots do app. A restauração avisa e deixa os atuais como estão.
 5. Para parar o gateway, use `POST /api/v1/sistema/encerrar` (só quem administra a instalação; com `ZYLOS_TOKEN_PROCESSO`, só o app chega). Ctrl+C e SIGTERM fazem o mesmo. O gateway para de aceitar conexões, espera as abertas até o prazo e faz `PRAGMA wal_checkpoint(TRUNCATE)` em cada banco.
 6. Se o daemon subir uma versão nova, ele faz backup antes, encerra limpo, guarda o atual como `.anterior` e sobe o novo. Se o novo não subir, ele volta o anterior sozinho.
 

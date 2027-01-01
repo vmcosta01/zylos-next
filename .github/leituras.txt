@@ -80,6 +80,7 @@ ambiente apps/zylos-gateway/src/auditoria.rs
 ambiente apps/zylos-gateway/src/auth_api.rs
 ambiente apps/zylos-gateway/src/axiom_logging.rs
 ambiente apps/zylos-gateway/src/backup.rs
+pasta apps/zylos-gateway/src/backup_lugares.rs
 ambiente apps/zylos-gateway/src/catalogo_operacoes.rs
 ambiente apps/zylos-gateway/src/celular/porta.rs
 ambiente apps/zylos-gateway/src/celular/tls.rs

@@ -58,7 +58,7 @@ Este runbook descreve o que fazer todos os dias (e quando algo dá errado) para 
 2. O que os bots fizeram: `GET /api/v1/fleet/metrics` → perguntas, falhas, taxa de sucesso e latência por bot.
 3. Aprovações pendentes: abrir o cockpit e a caixa de aprovações (`GET /api/v1/aprovacoes?estado=pendente`) e decidir o que está esperando você.
 4. Remediações propostas pelo Sentinel: `GET /api/v1/sentinel/remediations` no cockpit; aprovar ou recusar cada uma (`POST /api/v1/sentinel/remediations/:id/approve` / `POST /api/v1/sentinel/remediations/:id/reject`).
-5. Backup do dia: `zylos-gateway dados backup` → `.zip` em `<pasta>/backups/zylos-<AAAAMMDD-HHMMSS>.zip`. Guarde o `.zip` e a senha do cofre com cuidado: o backup leva o `cofre.senha`.
+5. Backup do dia: `zylos-gateway dados backup` → `.zip` em `<pasta>/backups/zylos-<AAAAMMDD-HHMMSS>.zip`. Guarde o `.zip` e a senha do cofre com cuidado: o backup leva o `cofre.senha`. Ele leva também os bots, mesmo quando ficam fora da pasta de dados, como no app.
 
 **Problemas comuns:**
 

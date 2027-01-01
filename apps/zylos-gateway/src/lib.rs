@@ -22,6 +22,7 @@ pub mod auth_api;
 pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod backup;
+pub mod backup_lugares;
 pub mod bots_api;
 pub mod busca_conversas;
 pub mod caderno_api;
