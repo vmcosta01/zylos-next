@@ -189,11 +189,11 @@ pub async fn trabalhar(
             ));
         }
         if !q.pronta(&t) {
-            return Err(erro(
-                StatusCode::CONFLICT,
-                "tarefa-esperando",
-                format!("a tarefa {id} espera outras terminarem"),
-            ));
+            let mensagem = match q.aviso_travada(&t) {
+                Some(aviso) => format!("a tarefa {id} está {aviso}"),
+                None => format!("a tarefa {id} espera outras terminarem"),
+            };
+            return Err(erro(StatusCode::CONFLICT, "tarefa-esperando", mensagem));
         }
         let resta = match e.pode_gastar(&g, &t.cargo, &mes()) {
             Ok(r) => r,
@@ -648,12 +648,27 @@ async fn get_quadro(
             })
         })
         .collect();
+    let tarefas: Vec<Value> = q
+        .tarefas
+        .iter()
+        .map(|t| {
+            let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
+            if let Some(aviso) = q.aviso_travada(t) {
+                if let Some(obj) = v.as_object_mut() {
+                    if !obj.contains_key("erro") {
+                        obj.insert("erro".to_string(), Value::String(aviso));
+                    }
+                }
+            }
+            v
+        })
+        .collect();
     Json(json!({
         "empresa": e.nome,
         "organograma": e.arvore(),
         "cargos": cargos,
         "metas": q.metas,
-        "tarefas": q.tarefas,
+        "tarefas": tarefas,
         "contagem": q.contagem(),
         "gastos": g.resumo(&m),
         "orcamento_mensal_usd": e.orcamento_mensal_usd,

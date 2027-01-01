@@ -4,8 +4,9 @@
 
 use std::sync::Arc;
 use zylos_motor::acelerador::{
-    desinstalar, instalar, na_placa, ocupacao, oferecer, ErroPlaca, MatrizNaPlaca, Ocupacao, Placa,
-    Plano, TIPOS_DA_PLACA,
+    desinstalar, espaco_para_especialistas, instalar, na_placa, ocupacao, oferecer,
+    oferecer_especialistas, ErroPlaca, EspecialistasNaPlaca, MatrizNaPlaca, Ocupacao, Placa, Plano,
+    TIPOS_DA_PLACA,
 };
 use zylos_motor::blocos::{MatrizBlocos, TipoBloco};
 use zylos_motor::linear::{varias, Linear};
@@ -147,4 +148,70 @@ fn registro_sobe_respeita_plano_e_desvia_a_conta() {
     assert!(!oferecer(&grande), "4096 bytes passam do teto de 4095");
     assert!(oferecer(&pequena));
     desinstalar();
+
+    // Especialistas: a memória livre de verdade também conta (o driver e
+    // outros programas gastam placa sem passar pelo registro).
+    let livre = Arc::new(AtomicUsize::new(512 + 3 * 4096 + 100));
+    let placa = PlacaEncolhe {
+        livre: Arc::clone(&livre),
+    };
+    let plano = Plano {
+        folga_bytes: 512,
+        minimo_bytes: 0,
+        maximo_bytes: usize::MAX,
+    };
+    instalar(Arc::new(placa), plano).unwrap();
+    let trio = [&grande, &grande, &grande];
+    // Algo fora do registro gastou 200 bytes: os 3 × 4096 não cabem mais.
+    livre.fetch_sub(200, Ordering::Relaxed);
+    let cabem = 3 * 4096 - 100;
+    assert_eq!(espaco_para_especialistas(), cabem - cabem / 50);
+    assert!(oferecer_especialistas(256, &[(0, trio)]).is_none());
+    livre.fetch_add(200, Ordering::Relaxed);
+    assert!(oferecer_especialistas(256, &[(0, trio)]).is_some());
+    desinstalar();
+}
+
+/// Placa cuja memória livre muda por fora, que aceita especialistas.
+struct PlacaEncolhe {
+    livre: Arc<AtomicUsize>,
+}
+struct EspecialistasFalsos;
+impl EspecialistasNaPlaca for EspecialistasFalsos {
+    fn bytes(&self) -> usize {
+        0
+    }
+    fn tem(&self, _i: usize) -> bool {
+        false
+    }
+    fn aplicar(&self, _x: &[f32], _e: &[(usize, f32)]) -> Result<Vec<f32>, ErroPlaca> {
+        Err(ErroPlaca::Indisponivel("falsa".into()))
+    }
+}
+impl Placa for PlacaEncolhe {
+    fn nome(&self) -> String {
+        "encolhe".into()
+    }
+    fn memoria(&self) -> Result<(usize, usize), ErroPlaca> {
+        let livre = self.livre.load(Ordering::Relaxed);
+        Ok((livre, livre))
+    }
+    fn suporta(&self, tipo: TipoBloco) -> bool {
+        TIPOS_DA_PLACA.contains(&tipo)
+    }
+    fn subir(&self, _m: &MatrizBlocos) -> Result<Arc<dyn MatrizNaPlaca>, ErroPlaca> {
+        Err(ErroPlaca::Indisponivel("só especialistas".into()))
+    }
+    fn subir_especialistas(
+        &self,
+        _quantos: usize,
+        partes: &[(usize, [&MatrizBlocos; 3])],
+    ) -> Result<Arc<dyn EspecialistasNaPlaca>, ErroPlaca> {
+        let gasto: usize = partes
+            .iter()
+            .flat_map(|(_, t)| t.iter().map(|m| m.bytes()))
+            .sum();
+        self.livre.fetch_sub(gasto, Ordering::Relaxed);
+        Ok(Arc::new(EspecialistasFalsos))
+    }
 }

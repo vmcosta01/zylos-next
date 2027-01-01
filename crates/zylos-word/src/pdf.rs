@@ -310,8 +310,18 @@ mod testes {
 
     fn escrever_executavel(pasta: &Path, nome: &str, conteudo: &str) -> PathBuf {
         let caminho = pasta.join(nome);
-        let mut arquivo = fs::File::create(&caminho).unwrap();
-        arquivo.write_all(conteudo.as_bytes()).unwrap();
+        // Outro processo grava: um arquivo aberto aqui para escrita passaria aos filhos
+        // dos testes vizinhos, e rodá-lo daria "Text file busy".
+        let mut filho = std::process::Command::new("sh")
+            .args(["-c", "cat > \"$0\""])
+            .arg(&caminho)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut entrada = filho.stdin.take().unwrap();
+        entrada.write_all(conteudo.as_bytes()).unwrap();
+        drop(entrada);
+        assert!(filho.wait().unwrap().success());
         let mut perms = fs::metadata(&caminho).unwrap().permissions();
         perms.set_mode(0o755);
         fs::set_permissions(&caminho, perms).unwrap();

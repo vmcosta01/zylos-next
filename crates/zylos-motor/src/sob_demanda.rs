@@ -528,6 +528,19 @@ impl FonteEspecialistas for FonteArquivo {
         trancar(&self.arquivo.estante).cache.contem(chave)
     }
 
+    fn contar_usos(&self, indices: &[usize]) {
+        let mut estante = trancar(&self.arquivo.estante);
+        for &i in indices {
+            let Ok(especialista) = u16::try_from(i) else {
+                continue;
+            };
+            estante.cache.contar_uso(Chave {
+                camada: self.camada,
+                especialista,
+            });
+        }
+    }
+
     fn adiantar(&self, indices: &[usize]) {
         for &i in indices {
             let Some(local) = self.locais.get(i) else {
@@ -691,6 +704,22 @@ mod testes {
                 assert_eq!(a.to_bits(), b.to_bits());
             }
         }
+        std::fs::remove_file(&caminho).unwrap();
+    }
+
+    #[test]
+    fn usos_da_placa_contam_no_perfil_sem_ler_o_disco() {
+        let caminho = caminho_temporario();
+        let locais = escrever_tres(&caminho);
+        let arquivo = ArquivoEspecialistas::abrir(&caminho, 1 << 20).unwrap();
+        let fonte = FonteArquivo::nova(arquivo.clone(), 0, DIM, locais).unwrap();
+        fonte.contar_usos(&[2, 0, 2]);
+        let mut usos = arquivo.usos();
+        usos.sort_by_key(|(c, _)| c.especialista);
+        let contas: Vec<(u16, u64)> = usos.iter().map(|(c, n)| (c.especialista, *n)).collect();
+        assert_eq!(contas, vec![(0, 1), (2, 2)]);
+        let stats = arquivo.estatisticas();
+        assert_eq!((stats.acertos, stats.faltas, stats.bytes_em_uso), (0, 0, 0));
         std::fs::remove_file(&caminho).unwrap();
     }
 

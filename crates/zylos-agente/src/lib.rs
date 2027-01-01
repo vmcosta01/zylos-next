@@ -6164,7 +6164,16 @@ impl Agente {
             .collect()
             .await;
 
-        for v in digitados.into_inner().unwrap_or_default() {
+        let da_pagina = resultados
+            .iter()
+            .filter_map(|(c, r, _)| Some(valores_secretos::da_pagina(c, r.as_ref().ok()?)))
+            .flatten();
+        for v in digitados
+            .into_inner()
+            .unwrap_or_default()
+            .into_iter()
+            .chain(da_pagina)
+        {
             valores_secretos::juntar(&mut e.valores_secretos, v);
         }
 

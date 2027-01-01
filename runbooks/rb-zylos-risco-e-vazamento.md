@@ -423,12 +423,13 @@ Não há nada para ligar. As três proteções valem para todos os bots.
 ### Limites e riscos
 
 - A foto é recusada inteira. O zylos não borra o trecho.
+- Chave ou senha lida numa página pelo navegador aparece como valor escondido no registro da execução e na resposta. Para usá-la, copie da própria página.
 - Os comandos de disco foram só classificados nos testes, nunca executados.
 
 ### Itens cobertos
 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
-| 96.2 | Página com senha ou chave não vira foto | `crates/zylos-ferramentas/src/navegador/segredo_na_tela.rs` |
+| 96.2 | Página com senha ou chave não vira foto, e o valor não fica no registro | `crates/zylos-ferramentas/src/navegador/segredo_na_tela.rs` e `crates/zylos-agente/src/valores_secretos.rs` |
 | 96.4 | Leitura olha o destino real; mais formatos de chave | `crates/zylos-agente/src/leitura_real.rs` e `crates/zylos-egress/src/varredura.rs` |
 | 96.5 | Comandos que destroem disco | `crates/zylos-risco-comando/src/disco.rs` |
