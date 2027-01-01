@@ -84,6 +84,10 @@ deny = ["teste"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# Única fonte git aceita: o loopy, só como dependência de teste do zylos-gabarito
-# (aceite da F81.1), com versão fixa por commit. Decisão do Victor em 2026-12-24.
-allow-git = ["https://github.com/itsthecsguy/loopy"]
+# Só duas fontes git, cada uma com a versão fixa por commit e aceita pelo Victor:
+# - loopy, dependência de teste do zylos-gabarito (aceite da F81.1), em 2026-12-24;
+# - pokka, a voz Pokka dos bots (F49.21), que o autor não publica no crates.io, em 2026-12-31.
+allow-git = [
+    "https://github.com/itsthecsguy/loopy",
+    "https://github.com/bgub/pokka",
+]

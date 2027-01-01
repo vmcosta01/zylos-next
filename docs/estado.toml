@@ -292,9 +292,8 @@ provas = [
 
 [[area]]
 nome = "Daemon"
-estado = "beta"
-nota = "Serviço do sistema que levanta o gateway quando ele cai; serviço do Windows em teste de uso"
-fase = "F20"
+estado = "estavel"
+nota = "Serviço do sistema que levanta o gateway quando ele cai; F20 toda provada e auditada (evals/audits/f20-audit.md, 2027-01-01)"
 codigo = [
   "apps/zylos-daemon/src/supervisor.rs",
 ]

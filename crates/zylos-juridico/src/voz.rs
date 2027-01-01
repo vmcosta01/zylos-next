@@ -1,6 +1,9 @@
 //! Voz (F64.6): marcas de texto de máquina que não cabem num ato judicial: abertura com
 //! saudação, transição vazia, palavra-clichê, hedging e excesso de conectivos. Determinístico.
 //! O que está entre aspas é citação de outra pessoa e fica de fora.
+//!
+//! Só a saudação de assistente e o clichê em inglês seguram o ato ([`Voz::de_maquina`]). O resto
+//! também aparece em decisão escrita por gente (46 de 70, no teste do 286), e por isso só avisa.
 
 use std::sync::OnceLock;
 
@@ -20,6 +23,16 @@ pub struct Achado {
 pub struct Voz {
     pub pontos: u32,
     pub achados: Vec<Achado>,
+}
+
+impl Voz {
+    /// As marcas que pessoa nenhuma deixa num ato.
+    pub fn de_maquina(&self) -> impl Iterator<Item = &Achado> {
+        let certas = ["preambulo", "slop", "indisponivel"];
+        self.achados
+            .iter()
+            .filter(move |a| certas.contains(&a.tipo))
+    }
 }
 
 struct Padroes {

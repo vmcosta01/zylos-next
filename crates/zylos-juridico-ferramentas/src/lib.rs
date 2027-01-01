@@ -5,8 +5,10 @@
 pub mod calendario_tjes;
 pub mod caso;
 pub mod certidao_djen;
+pub mod conflito;
 pub mod consulta_djen;
 pub mod contas;
+pub mod contratos;
 pub mod dia;
 pub mod djen;
 pub mod ficha;
@@ -68,6 +70,13 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Fer
         Arc::new(honorarios::Honorarios::novo(casa.clone())),
         Arc::new(honorarios::Horas::novo(casa.clone())),
         Arc::new(honorarios::FaturaDoBot::novo(casa.clone())),
+        Arc::new(conflito::Conflito::novo(
+            casa.clone(),
+            ambiente("ZYLOS_DJEN_OAB"),
+            ambiente("ZYLOS_DJEN_UF"),
+        )),
+        Arc::new(contratos::Contratos::novo(casa.clone())),
+        Arc::new(contratos::AcompanharContrato::novo(casa.clone())),
         Arc::new(pje::Pje::novo(casa)),
     ]
 }

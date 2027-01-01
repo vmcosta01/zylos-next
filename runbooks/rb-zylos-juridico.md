@@ -433,3 +433,40 @@ Quando algo parece errado:
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 96.9 | Fato corrigido marca as conclusões que o usaram | `crates/zylos-juridico/src/caso.rs` |
+
+## Complemento de 2027-01-01: conflito de interesses e contrato já assinado (99.5 e 99.6)
+
+### Como usar (passo a passo simples)
+
+1. Antes de aceitar um cliente, peça ao bot: "confira se há conflito com Fulano de Tal, CPF tal, contra a empresa X". Ele usa `juridico.conflito`.
+2. Leia a primeira linha: possível conflito, há o que conferir, ou nada encontrado. Leia também o que ficou de fora.
+3. Para acompanhar um contrato, peça: "acompanhe este contrato" e diga o arquivo. O bot mostra o que leu e pede o seu sim para guardar.
+4. Os avisos saem no Painel do dia, em "Contratos assinados". Depois de cuidar de um, toque em "Já resolvi".
+
+### Quando avisa
+
+- Fim, renovação e aviso prévio: 30 dias antes. Obrigação que se repete: 7 dias antes.
+- Aviso prévio que cai no fim de semana: o zylos mostra também o último dia de semana antes dele.
+- O prazo que passou continua no painel por 30 dias; o de avisar que não quer renovar, até o contrato renovar.
+
+### Falhas e consertos
+
+1. **"CPF ou CNPJ inválido".** Os dígitos verificadores não conferem: há um número trocado.
+2. **"O trecho de … não está no contrato".** O bot resumiu em vez de copiar. Peça que copie palavra por palavra. Em PDF escaneado, confira se o texto foi lido.
+3. **"Sem a OAB do escritório".** Sem ela, o zylos não sabe de que lado o escritório estava. Grave a OAB no Painel do dia.
+4. **Fonte "Contratos" com erro no painel.** O arquivo dos contratos está ilegível. Os prazos do painel continuam valendo; restaure a cópia de segurança.
+
+### Limites e riscos
+
+- Só olha o que está nesta máquina: processos lidos no PJe, publicações guardadas e contratos de honorários. "Nada encontrado" não garante que não há conflito.
+- Processo em segredo de justiça sem liberação fica de fora, e o relatório diz quantos são.
+- Nome de uma palavra só não é procurado no texto das publicações.
+- Feriado não entra na conta do aviso prévio, só sábado e domingo.
+- O contrato não é lido de novo sozinho: se houver aditivo, peça para corrigir.
+
+### Itens cobertos
+
+| Item | O que entrega | Onde está no código |
+|---|---|---|
+| 99.5 | Conferência de conflito de interesses | `crates/zylos-juridico/src/conflito.rs`, `crates/zylos-juridico-ferramentas/src/conflito.rs` |
+| 99.6 | Contrato assinado com avisos no painel | `crates/zylos-juridico/src/contrato_assinado.rs`, `crates/zylos-juridico-ferramentas/src/contratos.rs` |

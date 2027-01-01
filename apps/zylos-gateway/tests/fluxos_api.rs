@@ -759,17 +759,22 @@ async fn chamar_outro_fluxo_encaixes_e_avisos() {
     assert!(v["avisos"].to_string().contains("!(entrada.x == 1)"), "{v}");
 }
 
-/// Defeito 238: cancelar um fluxo parado num passo humano deixava o pedido aberto na caixa.
-#[tokio::test]
-async fn cancelar_no_passo_humano_fecha_o_pedido() {
-    let d = tempfile::tempdir().unwrap();
+/// Um fluxo parado no passo humano: o app, a caixa, a execução e o pedido aberto.
+async fn parado_no_passo_humano(
+    d: &std::path::Path,
+) -> (
+    Router,
+    std::sync::Arc<zylos_approval::ApprovalStore>,
+    String,
+    String,
+) {
     let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
         .await
         .unwrap();
     store.run_migrations().await.unwrap();
     let store = std::sync::Arc::new(store);
     let ponte = zylos_gateway::caixa_aprovacoes::Ponte::nova(store.clone());
-    let app = app(estado(d.path()).com_caixa(ponte));
+    let app = app(estado(d).com_caixa(ponte));
     let fluxo = json!({
         "id": "publicar", "nome": "Publicar",
         "nos": [
@@ -799,14 +804,62 @@ async fn cancelar_no_passo_humano_fecha_o_pedido() {
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
     let id = pedido.expect("o fluxo não abriu o pedido").id;
+    (app, store, eid, id)
+}
+
+async fn cancelar(app: &Router, eid: &str) {
     let (s, _) = pedir(
-        &app,
+        app,
         Method::POST,
         &format!("/api/v1/fluxos/publicar/execucoes/{eid}/cancelar"),
         None,
     )
     .await;
     assert_eq!(s, StatusCode::ACCEPTED);
+}
+
+/// A tela que se liga no meio da execução recebe o estado dos blocos que já andaram.
+#[tokio::test]
+async fn eventos_no_meio_da_execucao_comecam_com_os_blocos_em_dia() {
+    let d = tempfile::tempdir().unwrap();
+    let (app, _caixa, eid, _) = parado_no_passo_humano(d.path()).await;
+    let r = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/fluxos/publicar/execucoes/{eid}/eventos"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    cancelar(&app, &eid).await;
+    let corpo = tokio::time::timeout(
+        Duration::from_secs(20),
+        axum::body::to_bytes(r.into_body(), 1 << 20),
+    )
+    .await
+    .expect("os eventos não terminaram")
+    .unwrap();
+    let corpo = String::from_utf8_lossy(&corpo);
+    let primeiro = corpo
+        .lines()
+        .find_map(|l| l.strip_prefix("data:"))
+        .expect("sem evento");
+    let v: Value = serde_json::from_str(primeiro.trim()).unwrap();
+    assert_eq!(v["situacao"], "rodando", "{v}");
+    assert_eq!(v["nos"]["inicio"]["estado"], "ok", "{v}");
+    assert!(
+        ["rodando", "esperando"].contains(&v["nos"]["aprovar"]["estado"].as_str().unwrap_or("")),
+        "{v}"
+    );
+}
+
+/// Defeito 238: cancelar um fluxo parado num passo humano deixava o pedido aberto na caixa.
+#[tokio::test]
+async fn cancelar_no_passo_humano_fecha_o_pedido() {
+    let d = tempfile::tempdir().unwrap();
+    let (app, store, eid, id) = parado_no_passo_humano(d.path()).await;
+    cancelar(&app, &eid).await;
     let mut p = store.get(&id).await.unwrap();
     for _ in 0..100 {
         if p.status != "pending" {

@@ -258,6 +258,26 @@ async fn cada_bot_tem_um_robo_que_pode_ser_trocado() {
 }
 
 #[tokio::test]
+async fn cada_bot_tem_uma_voz_que_pode_ser_trocada() {
+    let (_d, app) = roteador().await;
+    let voz = || async {
+        let (_, v) = pegar(&app, "/api/v1/bots").await;
+        v["bots"].as_array().unwrap().last().unwrap()["voz"].clone()
+    };
+    assert_eq!(voz().await, "faber");
+    for (bot, id, espera) in [
+        ("vigia", "grace", StatusCode::OK),
+        ("vigia", "ninguem", StatusCode::UNPROCESSABLE_ENTITY),
+        ("nao-existe", "grace", StatusCode::NOT_FOUND),
+    ] {
+        let url = format!("/api/v1/bots/{bot}/voz");
+        let (st, _) = trocar(&app, &url, json!({ "voz": id })).await;
+        assert_eq!(st, espera, "{bot} {id}");
+    }
+    assert_eq!(voz().await, "grace");
+}
+
+#[tokio::test]
 async fn estado_do_bot_acompanha_a_pergunta_em_andamento() {
     let (_d, app) = roteador().await;
     let estado = |v: &Value, nome: &str| {

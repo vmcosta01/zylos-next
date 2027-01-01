@@ -193,6 +193,8 @@ struct BotComEstado {
     /// Prova da persona nova, quando ainda está em prova.
     #[serde(skip_serializing_if = "Option::is_none")]
     em_prova: Option<crate::prova::Prova>,
+    /// F49.21: id da voz dele.
+    voz: &'static str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -234,6 +236,8 @@ pub fn create_bots_router_with_precos(
         .route("/bots/:nome/provar", post(post_provar))
         // F49.20: a forma e a cor do robô do bot.
         .route("/bots/:nome/robo", put(crate::robos::put_robo))
+        // F49.21: a voz do bot.
+        .route("/bots/:nome/voz", put(crate::vozes::put_voz))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
@@ -573,16 +577,19 @@ async fn get_bots(
                 crate::prova::prova(aprovacoes)
             })
             .collect();
-        (bots, robos, provas)
+        let voz = |b: &zylos_pensar::bots::InfoBot| crate::vozes::do_bot(&pasta, &b.nome).id;
+        let vozes: Vec<_> = bots.iter().map(voz).collect();
+        (bots, robos, provas, vozes)
     });
     match lista.await {
-        Ok((bots, robos, provas)) => {
+        Ok((bots, robos, provas, vozes)) => {
             let ativos = st.ativos.lock().map(|m| m.clone()).unwrap_or_default();
             let bots: Vec<BotComEstado> = bots
                 .into_iter()
                 .zip(robos)
                 .zip(provas)
-                .map(|((info, robo), em_prova)| {
+                .zip(vozes)
+                .map(|(((info, robo), em_prova), voz)| {
                     let estado = if ativos.contains_key(&info.nome) {
                         "trabalhando"
                     } else {
@@ -593,6 +600,7 @@ async fn get_bots(
                         estado,
                         robo: crate::robos::json(robo),
                         em_prova,
+                        voz,
                     }
                 })
                 .collect();

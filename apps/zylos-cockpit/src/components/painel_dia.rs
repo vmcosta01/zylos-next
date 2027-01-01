@@ -157,6 +157,17 @@ struct NaoConsultado {
     ultima_boa: Option<String>,
 }
 
+/// Renovação, aviso prévio ou obrigação de um contrato já assinado.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct AvisoContrato {
+    contrato: u64,
+    chave: String,
+    titulo: String,
+    urgencia: Urgencia,
+    motivo: String,
+    trecho: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 struct Painel {
     hoje: String,
@@ -170,6 +181,8 @@ struct Painel {
     fontes: Vec<Fonte>,
     #[serde(default)]
     nao_consultados: Vec<NaoConsultado>,
+    #[serde(default)]
+    contratos: Vec<AvisoContrato>,
     #[serde(default)]
     aviso_dias: i64,
     nada_a_fazer: bool,
@@ -268,6 +281,7 @@ fn frase_vazio(p: &Painel) -> Option<&'static str> {
         && p.sugeridos.is_empty()
         && p.vencidos.is_empty()
         && p.chegou.is_empty()
+        && p.contratos.is_empty()
         && p.parados.is_empty();
     vazio.then_some(crate::t!(
         "A lista está vazia, mas nem todas as fontes responderam hoje. Não dá para dizer que não há nada a fazer.",
@@ -433,6 +447,17 @@ fn corpo(d: Resposta, tela: Tela) -> impl IntoView {
             tela,
         )}
         {bloco(crate::t!("Chegou", "Arrived"), p.chegou, Bloco::Chegou, tela)}
+        {(!p.contratos.is_empty())
+            .then(|| {
+                view! {
+                    <section class="painel-dia__secao" data-teste="contratos-assinados">
+                        <h3>{crate::t!("Contratos assinados", "Signed contracts")}</h3>
+                        <ul class="painel-dia__lista">
+                            {p.contratos.into_iter().map(|x| contrato(x, tela)).collect_view()}
+                        </ul>
+                    </section>
+                }
+            })}
         {(!p.parados.is_empty())
             .then(|| {
                 view! {
@@ -953,6 +978,27 @@ fn botoes(item: Item, bloco: Bloco, tela: Tela) -> impl IntoView {
     view! { <div class="painel-dia__acoes">{conferir} {da_vez} {certidao}</div> }
 }
 
+fn contrato(x: AvisoContrato, tela: Tela) -> impl IntoView {
+    let resolver = move |_| {
+        let corpo = json!({ "contrato": x.contrato, "chave": x.chave });
+        tela.mandar(format!("{CAMINHO}/contratos/resolver"), corpo);
+    };
+    view! {
+        <li class="painel-dia__item">
+            {topo(x.urgencia, x.motivo)}
+            <p>{x.titulo}</p>
+            <p class="painel-dia__apoio">
+                {crate::t!("No contrato: ", "In the contract: ")} "“" {x.trecho} "”"
+            </p>
+            <div class="painel-dia__acoes">
+                <button class="btn btn-sm" type="button" disabled=tela.ocupado on:click=resolver>
+                    {crate::t!("Já resolvi", "Done")}
+                </button>
+            </div>
+        </li>
+    }
+}
+
 fn parado(x: Parado, tela: Tela) -> impl IntoView {
     let p = x.processo;
     let numero = p.processo.clone();
@@ -1064,6 +1110,7 @@ mod testes {
             concluidos: vec![],
             fontes: vec![],
             nao_consultados: vec![],
+            contratos: vec![],
             aviso_dias: 15,
             nada_a_fazer,
         }

@@ -411,6 +411,7 @@ Só existem aqui as ferramentas abaixo. As ferramentas do sistema antigo em Java
 **Orquestração e verificação:**
 - `isolated-audit` → auditoria isolada que tenta REFUTAR; juiz ≠ gerador (#9, #10)
 - `mordida-protocol` → mordida dos testes (#6)
+- `conferir-pronto` → conferência com o zylos aberto, antes de dizer "pronto" (#9, camada 3)
 - `subagent-driven-dev` e `coordenar-subagentes` → lista de tarefas pequenas, conversa nova por tarefa, revisão após cada uma (#8, camada 11)
 
 ---

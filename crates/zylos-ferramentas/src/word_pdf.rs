@@ -219,7 +219,8 @@ fn relato(r: &Resposta, destino: &str, marcas: bool) -> Saida {
     let mut texto = format!("Gravei {destino}, com {} página(s).", r.paginas);
     if r.alteracoes > 0 {
         texto.push_str(&format!(
-            " O documento tem {} alteração(ões) controlada(s) sem aceitar nem recusar: ",
+            " AVISE A PESSOA na resposta: o documento tem {} alteração(ões) controlada(s) sem \
+             aceitar nem recusar; no PDF, ",
             r.alteracoes
         ));
         texto.push_str(if marcas {
@@ -294,6 +295,7 @@ mod testes {
             .unwrap();
             let aviso = format!("{:?}", saida.partes);
             assert!(aviso.contains("controlada"), "{aviso}");
+            assert!(aviso.contains("AVISE A PESSOA"), "{aviso}");
             assert_eq!(aviso.contains("texto final"), !marcas, "{aviso}");
             let pdf = Pdf::abrir(std::fs::read(d.path().join("a.pdf")).unwrap()).unwrap();
             let texto = pdf.pagina(0).unwrap().corrido();
@@ -311,6 +313,33 @@ Peti\'e7\'e3o inicial\par\page Pedidos\par}";
         assert!(relato.contains("Fonte Que Falta"), "{relato}");
         assert_eq!(pdf.pagina(0).unwrap().corrido().trim(), "Petição inicial");
         assert_eq!(pdf.pagina(1).unwrap().corrido().trim(), "Pedidos");
+    }
+
+    /// F99.7: arquivos do editor do Everything (MIT), que têm texto em lugar pouco comum.
+    #[tokio::test]
+    async fn texto_de_campo_de_caixa_e_de_tabela_chega_ao_pdf() {
+        let dados = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../zylos-word/tests/dados/everything"
+        );
+        for (nome, trechos) in [
+            ("cell-controls", &["Cell alpha", "Cell eta"][..]),
+            (
+                "drawing-text-structures-control",
+                &["Nested two", "Group neighbor"],
+            ),
+            ("insert-features-insert-features", &["Plan", "Make", "Ship"]),
+            ("unknown-run-child-recovery-both-unsupported", &["BASE"]),
+        ] {
+            let nome = format!("{nome}.docx");
+            let docx = std::fs::read(format!("{dados}/{nome}")).unwrap();
+            let (_, pdf) = pdf_de(&nome, &docx).await.unwrap();
+            // A célula estreita quebra a linha no meio do trecho.
+            let texto = pdf.pagina(0).unwrap().corrido().replace('\n', " ");
+            for t in trechos {
+                assert!(texto.contains(t), "{nome} perdeu {t:?}: {texto}");
+            }
+        }
     }
 
     #[tokio::test]

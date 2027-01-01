@@ -268,6 +268,7 @@ mod tests {
             display_name: n.into(),
             provider: "p".into(),
             working: false,
+            voz: String::new(),
         }
     }
 

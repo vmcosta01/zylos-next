@@ -1,4 +1,5 @@
-//! F65.15: dado extraído por LLM só fica se estiver na página.
+//! F65.15: dado extraído por LLM só fica se estiver na página. O pedaço de outro número não conta
+//! (290): "1" não está em "14.1.0-1", nem 500 em "1500".
 
 use serde_json::{Map, Number, Value};
 
@@ -33,7 +34,7 @@ fn percorrer(v: &Value, pag: &str, removidos: &mut usize) -> Value {
         }
         Value::String(s) => {
             let n = normalizar(s);
-            if n.chars().count() <= 2 || pag.contains(&n) {
+            if n.is_empty() || texto_na_pagina(&n, pag) {
                 v.clone()
             } else {
                 *removidos += 1;
@@ -52,10 +53,84 @@ fn percorrer(v: &Value, pag: &str, removidos: &mut usize) -> Value {
     }
 }
 
+/// O texto aparece na página? O curto (até 2 letras) só como palavra inteira, e o que começa ou
+/// termina em algarismo, só com o número inteiro.
+fn texto_na_pagina(s: &str, pag: &str) -> bool {
+    let curto = s.chars().count() <= 2;
+    let comeca = s.starts_with(|c: char| c.is_ascii_digit());
+    let termina = s.ends_with(|c: char| c.is_ascii_digit());
+    let so_numero = !s.contains(char::is_alphabetic);
+    pag.match_indices(s).any(|(i, _)| {
+        let (antes, depois) = (&pag[..i], &pag[i + s.len()..]);
+        let colado = antes.ends_with(char::is_alphanumeric) && s.starts_with(char::is_alphanumeric)
+            || depois.starts_with(char::is_alphanumeric) && s.ends_with(char::is_alphanumeric);
+        !(curto && colado
+            || comeca && numero_segue_antes(antes)
+            || termina && numero_segue_depois(depois)
+            || comeca && termina && so_numero && dentro_de_versao(pag, i, s.len()))
+    })
+}
+
+/// O que vem antes ainda é do mesmo número (`1` em `21`, `5` em `1,5`).
+fn numero_segue_antes(antes: &str) -> bool {
+    let antes = antes.strip_suffix(['.', ',']).unwrap_or(antes);
+    antes.ends_with(|c: char| c.is_ascii_digit())
+}
+
+/// O que vem depois ainda é do mesmo número (`1` em `12`, `19` em `19,90`).
+fn numero_segue_depois(depois: &str) -> bool {
+    let depois = depois.strip_prefix(['.', ',']).unwrap_or(depois);
+    depois.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// A palavra onde o trecho está é uma versão ou um endereço (`14.1.0-1`, `10.0.0.5`), e o trecho
+/// é só um pedaço dela?
+fn dentro_de_versao(pag: &str, inicio: usize, tamanho: usize) -> bool {
+    let fim = inicio + tamanho;
+    let comeco = pag[..inicio].rfind(' ').map_or(0, |i| i + 1);
+    let final_ = pag[fim..].find(' ').map_or(pag.len(), |i| fim + i);
+    let palavra = &pag[comeco..final_];
+    palavra
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .map(|p| p.trim_matches('.'))
+        .any(|p| {
+            let grupos: Vec<&str> = p.split('.').collect();
+            let milhar = grupos[1..].iter().all(|g| g.len() == 3);
+            grupos.len() >= 3 && !milhar && !pag[inicio..fim].contains(p)
+        })
+}
+
+/// O número está inteiro na página nesta forma? Zeros depois da vírgula não mudam o valor: 20 é
+/// "20,00", e 19.9 é "19,90". "1.000" não é 1.
+fn forma_na_pagina(forma: &str, com_decimal: bool, pag: &str) -> bool {
+    pag.match_indices(forma).any(|(i, _)| {
+        let depois = &pag[i + forma.len()..];
+        let resto = if com_decimal {
+            depois.trim_start_matches('0')
+        } else {
+            match depois.strip_prefix(['.', ',']) {
+                Some(d) => {
+                    let sem_zeros = d.trim_start_matches('0');
+                    match d.len() - sem_zeros.len() {
+                        0 | 3 => depois,
+                        _ => sem_zeros,
+                    }
+                }
+                None => depois,
+            }
+        };
+        !numero_segue_antes(&pag[..i])
+            && !numero_segue_depois(resto)
+            && !dentro_de_versao(pag, i, forma.len())
+    })
+}
+
 /// O número aparece na página (direto, com vírgula decimal ou com separador de milhar)?
 fn numero_na_pagina(n: &Number, pag: &str) -> bool {
     let texto = n.to_string();
-    if pag.contains(&texto) {
+    // O modelo escreve 20.0 para "20".
+    let texto = texto.strip_suffix(".0").unwrap_or(&texto).to_string();
+    if forma_na_pagina(&texto, texto.contains('.'), pag) {
         return true;
     }
     let (sinal, sem_sinal) = match texto.strip_prefix('-') {
@@ -88,7 +163,7 @@ fn numero_na_pagina(n: &Number, pag: &str) -> bool {
             None if sep.is_none() => return false,
             None => format!("{sinal}{parte}"),
         };
-        pag.contains(&forma)
+        forma_na_pagina(&forma, decimal.is_some(), pag)
     })
 }
 
@@ -115,7 +190,7 @@ mod testes {
         let pagina = "Preço: R$ 19,90 — Estoque 1.234 unidades. Marca  ACME  Ltda";
         let valor = json!({
             "nome": "Acme ltda", "preco": 19.9, "estoque": 1234, "cor": "azul",
-            "novo": true, "tags": ["acme", "xyz"], "un": "ok"
+            "novo": true, "tags": ["acme", "xyz"], "moeda": "R$", "un": "ok", "nota": ""
         });
         let (saida, nulos) = ancorar(&valor, pagina);
         assert_eq!(saida["nome"], json!("Acme ltda"));
@@ -124,8 +199,13 @@ mod testes {
         assert!(saida["cor"].is_null());
         assert_eq!(saida["novo"], json!(true));
         assert_eq!(saida["tags"], json!(["acme", null]));
-        assert_eq!(saida["un"], json!("ok"));
-        assert_eq!(nulos, 2);
+        assert_eq!(saida["moeda"], json!("R$"));
+        assert_eq!(saida["nota"], json!(""));
+        assert!(
+            saida["un"].is_null(),
+            "a sigla também precisa estar na página"
+        );
+        assert_eq!(nulos, 3);
     }
 
     #[test]
@@ -133,6 +213,42 @@ mod testes {
         let (saida, nulos) = ancorar(&json!(42), "Oferta especial sem números");
         assert!(saida.is_null());
         assert_eq!(nulos, 1);
+    }
+
+    /// 290: com uma página real do Ubuntu, o modelo inventou preço 1 e downloads 1.
+    #[test]
+    fn pedaco_de_outro_numero_nao_conta() {
+        for (valor, pagina) in [
+            (json!(1), "pacote ripgrep 14.1.0-1 para amd64"),
+            (json!(14), "versão 14.1.0-1ubuntu2"),
+            (json!(500), "são 1500 itens"),
+            (json!(1), "total 1.000 itens"),
+            (json!(1), "total 1.234 itens"),
+            (json!(19), "custa 19,90"),
+            (json!(9.5), "nota 19,5"),
+            (json!(1.5), "fica a 1,55 m"),
+            (json!("500"), "são 1500 itens"),
+            (json!("1"), "pacote 14.1.0-1"),
+            (json!("sp"), "espaço"),
+        ] {
+            assert!(ancorar(&valor, pagina).0.is_null(), "{valor} em {pagina:?}");
+        }
+        for (valor, pagina) in [
+            (json!(1), "nota 1."),
+            (json!(20), "custa R$ 20,00 à vista"),
+            (json!(20.0), "custa R$20."),
+            (json!(19.9), "custa 19,90"),
+            (json!(1234), "total 1.234,00"),
+            (json!(1234567), "de 1.234.567-1.999.999"),
+            (json!(2024), "em 05/01/2024"),
+            (json!(10), "de 10-20, 10kg"),
+            (json!("14.1.0-1"), "pacote 14.1.0-1 para amd64"),
+            (json!("14.1.0"), "pacote 14.1.0-1"),
+            (json!("SP"), "São Paulo/SP"),
+            (json!("05/01/2024"), "em 05/01/2024"),
+        ] {
+            assert_eq!(ancorar(&valor, pagina), (valor, 0), "{pagina:?}");
+        }
     }
 
     #[test]

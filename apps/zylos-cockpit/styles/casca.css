@@ -30,6 +30,8 @@ html, body { background: var(--paper); }
 /* Telas comuns: coluna larga centralizada; o chat ocupa a altura toda. */
 .shell-main .dashboard-content { max-width: 60rem; margin: 0 auto; padding: var(--space-10) var(--space-8) var(--space-16); box-sizing: border-box; }
 .shell-main .dashboard-content:has(> .tab-panel-chat) { max-width: none; height: 100%; padding: 0; }
+/* O desenho do fluxo precisa da janela toda para dar para ler. */
+.shell-main .dashboard-content:has(.tab-panel-fluxos) { max-width: none; padding-inline: var(--space-4); }
 .shell-main .tab-panel-chat { height: 100%; }
 
 /* ── Cabeçalho: só status, versão e login, discretos no canto ── */

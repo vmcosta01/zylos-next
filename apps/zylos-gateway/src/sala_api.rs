@@ -81,8 +81,6 @@ pub struct SalasApi {
     respondedor: Option<Arc<dyn Redator>>,
     /// F49.20: pasta dos bots e o bot que responde, para mostrar o robô dele.
     bot_do_agente: Option<(std::path::PathBuf, String)>,
-    /// API de voz da resposta (F49.11), lida do ambiente na primeira vez.
-    falador: Arc<std::sync::OnceLock<Option<Arc<dyn crate::sala_voz::Falador>>>>,
     /// Última foto de tela mostrada ao agente em cada sala (F49.11).
     telas: Arc<Mutex<HashMap<String, crate::sala_tela::Tela>>>,
     /// Salas com o agente respondendo (uma resposta por vez).
@@ -582,12 +580,6 @@ impl SalasApi {
         Ok(())
     }
 
-    fn falador(&self) -> Option<&Arc<dyn crate::sala_voz::Falador>> {
-        self.falador
-            .get_or_init(crate::sala_voz::falador_da_sala)
-            .as_ref()
-    }
-
     /// F49.11: alguém chamou o agente pelo nome; ele responde (texto e, com a API de voz,
     /// áudio) a todos na chamada. Uma resposta por vez em cada sala.
     fn responder(&self, sala: &str, quem: &str, pergunta: String) {
@@ -617,7 +609,12 @@ impl SalasApi {
             ));
         }
         let imagem = tela.map(|t| t.base64);
-        let falador = self.falador().cloned();
+        // Lido a cada resposta: a voz pode ter sido baixada com a reunião em andamento.
+        let falador = crate::sala_voz::falador_da_sala();
+        let voz = match &self.bot_do_agente {
+            Some((pasta, bot)) => crate::vozes::do_bot(pasta, bot),
+            None => zylos_contrato::voz::PADRAO,
+        };
         let vez = VezDeResponder {
             api: self.clone(),
             sala: sala.to_string(),
@@ -649,7 +646,7 @@ impl SalasApi {
                     }
                 };
             let audio = match &falador {
-                Some(f) => match f.falar(&texto_resposta).await {
+                Some(f) => match f.falar(&texto_resposta, voz).await {
                     Ok(a) => Some(a),
                     Err(e) => {
                         tracing::warn!("sala: a voz do agente falhou: {e}");

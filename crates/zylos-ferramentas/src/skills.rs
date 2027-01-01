@@ -1448,13 +1448,15 @@ fn executar_publicar(
 
     // Nova versão substitui a anterior inteira (arquivos que sumiram não ficam órfãos), e de
     // uma vez só: se algo falhar, a versão anterior continua (F60.10).
-    publicar_trocando(&pasta_rascunho, &destino).map_err(ErroFerramenta::falhou)?;
+    // F51.4: a pessoa aprovou a publicação; se a raiz tem skills.lock, ele passa a incluir a
+    // versão publicada (sem isso a skill não carregaria).
+    publicar_trocando(&pasta_rascunho, &destino, |pasta| {
+        crate::skills_lock::registrar(raiz, pasta)
+    })
+    .map_err(ErroFerramenta::falhou)?;
 
     // Limpa o rascunho após publicação bem-sucedida.
     let _ = std::fs::remove_dir_all(&pasta_rascunho);
-    // F51.4: a pessoa aprovou a publicação; se a raiz tem skills.lock, ele passa a incluir a
-    // versão publicada (sem isso a skill não carregaria).
-    crate::skills_lock::registrar(raiz, &destino).map_err(ErroFerramenta::falhou)?;
 
     Ok(Saida::texto(format!(
         "Skill '{}' publicada em {}. Agora aparece em skills.listar.",
@@ -1464,8 +1466,13 @@ fn executar_publicar(
 }
 
 /// F60.10: prepara a skill numa pasta oculta ao lado do destino (sem o meta do rascunho) e
-/// troca de uma vez. Se a cópia falhar, nada muda; se a troca falhar, a versão anterior volta.
-fn publicar_trocando(rascunho: &Path, destino: &Path) -> Result<(), String> {
+/// troca de uma vez. Se a cópia falhar, nada muda; se a troca ou o registro da versão nova falhar,
+/// a versão anterior volta.
+fn publicar_trocando(
+    rascunho: &Path,
+    destino: &Path,
+    registrar: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     let pai = destino.parent().ok_or("destino sem pasta")?;
     let nome = destino
         .file_name()
@@ -1506,6 +1513,24 @@ fn publicar_trocando(rascunho: &Path, destino: &Path) -> Result<(), String> {
             }
         }
         return Err(format!("não troquei a skill (a anterior foi mantida): {e}"));
+    }
+    if let Err(e) = registrar(destino) {
+        // Sai do lugar por `rename`, que é inteiro: apagar pela metade estragaria a volta.
+        let volta = std::fs::rename(destino, &nova).and_then(|()| {
+            if tinha {
+                std::fs::rename(&antiga, destino)?;
+            }
+            Ok(())
+        });
+        let _ = std::fs::remove_dir_all(&nova);
+        return Err(match volta {
+            Ok(()) => format!("não publiquei a skill (ficou como estava): {e}"),
+            Err(r) if tinha => format!(
+                "não registrei a skill e não consegui voltar a anterior (está em {}): {e}; {r}",
+                antiga.display()
+            ),
+            Err(r) => format!("não registrei a skill e não consegui tirá-la do lugar: {e}; {r}"),
+        });
     }
     if tinha {
         let _ = std::fs::remove_dir_all(&antiga);
@@ -2685,7 +2710,7 @@ mod tests {
         std::fs::write(destino.join("SKILL.md"), "v1").unwrap();
         std::fs::write(destino.join("velho.txt"), "x").unwrap();
 
-        publicar_trocando(&rascunho, &destino).unwrap();
+        publicar_trocando(&rascunho, &destino, |_| Ok(())).unwrap();
         assert_eq!(
             std::fs::read_to_string(destino.join("SKILL.md")).unwrap(),
             "v2"
@@ -2698,11 +2723,50 @@ mod tests {
         assert_eq!(sobras.len(), 1, "sem pastas de troca sobrando");
 
         // Rascunho que some no meio: a versão publicada continua.
-        assert!(publicar_trocando(&d.path().join("sumiu"), &destino).is_err());
+        assert!(publicar_trocando(&d.path().join("sumiu"), &destino, |_| Ok(())).is_err());
         assert_eq!(
             std::fs::read_to_string(destino.join("SKILL.md")).unwrap(),
             "v2"
         );
+    }
+
+    /// 296: com o `skills.lock` ilegível, publicar falha e tudo volta a como estava.
+    #[tokio::test]
+    async fn publicar_sem_conseguir_registrar_volta_ao_que_era() {
+        let d = tempfile::tempdir().unwrap();
+        let skill = d.path().join("resumo");
+        std::fs::create_dir_all(&skill).unwrap();
+        let antes = "---\nname: resumo\ndescription: um\n---\n# Um";
+        std::fs::write(skill.join("SKILL.md"), antes).unwrap();
+        std::fs::write(skill.join("extra.md"), "apoio").unwrap();
+        let fs = ferramentas(vec![d.path().to_path_buf()]);
+        let ctx = ctx_com("local", "u1");
+        let f = |nome: &str| fs.iter().find(|f| f.perfil().nome == nome).unwrap();
+        f("skills.melhorar")
+            .executar(
+                json!({"nome": "resumo", "descricao": "dois", "instrucoes": ok_md("# Dois")}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let lock = d.path().join(crate::skills_lock::ARQUIVO_LOCK);
+        std::fs::write(&lock, "{quebrado").unwrap();
+
+        let publicar = || f("skills.publicar").executar(json!({"nome": "resumo"}), &ctx);
+        let erro = publicar().await.unwrap_err().to_string();
+        assert!(erro.contains("ficou como estava"), "{erro}");
+        let ler = |nome: &str| std::fs::read_to_string(skill.join(nome)).unwrap();
+        assert_eq!(ler("SKILL.md"), antes);
+        assert_eq!(ler("extra.md"), "apoio");
+        for sobra in [".resumo.nova", ".resumo.antiga"] {
+            assert!(!d.path().join(sobra).exists(), "{sobra}");
+        }
+
+        // O rascunho continua lá: com o registro consertado, publica.
+        std::fs::remove_file(&lock).unwrap();
+        publicar().await.unwrap();
+        assert!(ler("SKILL.md").contains("# Dois"));
+        assert!(!skill.join("extra.md").exists());
     }
 
     #[test]
