@@ -2170,7 +2170,8 @@ dialog.janela.cmd-palette-overlay {
 .fluxos-panel { grid-template-columns: 13rem minmax(0, 1fr) 18rem; }
 .fluxo-centro { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .fluxo-paleta { flex-wrap: wrap; }
-.fluxo-tela { width: 100%; height: auto; aspect-ratio: 1200 / 640; background: var(--sunken); border: 1px solid var(--border); border-radius: 10px; user-select: none; }
+.fluxo-rolagem { overflow-x: auto; }
+.fluxo-tela { display: block; width: 100%; min-width: 42rem; box-sizing: border-box; height: auto; aspect-ratio: 1200 / 640; background: var(--sunken); border: 1px solid var(--border); border-radius: 10px; user-select: none; }
 .fluxo-bloco { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; cursor: grab; }
 .fluxo-bloco.selecionado { stroke: var(--signal); stroke-width: 2.5; }
 .fluxo-bloco.tipo-entrada, .fluxo-bloco.tipo-saida { fill: color-mix(in oklab, var(--ok) 12%, var(--surface)); }
@@ -2193,7 +2194,7 @@ dialog.janela.cmd-palette-overlay {
 .fluxo-campo { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
 .input.mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
 /* Janela média: as propriedades descem, para o desenho ficar com a largura. */
-@media (max-width: 1600px) {
+@media (max-width: 1850px) {
   .fluxos-panel { grid-template-columns: 13rem minmax(0, 1fr); }
   .fluxos-panel > .runs-list { grid-row: 1 / span 2; }
   .fluxos-panel > :last-child { grid-column: 2; }

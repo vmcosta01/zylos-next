@@ -1082,12 +1082,15 @@ pub fn PainelFluxos() -> impl IntoView {
                         }
                     }).collect_view()}
                 </div>
+                // Em tela estreita o desenho rola de lado, em vez de encolher até sumir.
+                <div class="fluxo-rolagem">
                 <svg class="fluxo-tela" viewBox="0 0 1200 640" role="img" aria-label={crate::t!("Desenho do fluxo", "Flow drawing")}
                     on:mousemove=mover on:mouseup=move |_| soltar() on:mouseleave=move |_| soltar()
                     on:mousedown=move |_| { selecionado.set(None); aresta_sel.set(None); ligando.set(None); }>
                     {ligacoes}
                     {blocos}
                 </svg>
+                </div>
                 <div class="timeline-row">
                     <textarea class="input mono" rows="2" aria-label={crate::t!("Entradas da execução (JSON)", "Run inputs (JSON)")}
                         prop:value=move || entradas.get() on:input=move |ev| entradas.set(event_target_value(&ev)) />

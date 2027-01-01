@@ -280,6 +280,16 @@ impl Fluxos {
             .map(|p| p.join("execucoes").join(format!("{eid}.json")))
     }
 
+    /// Troca os `nos` do registro pelos de agora, se a execução está viva (o arquivo só
+    /// recebe os blocos no fim). Devolve se ela está viva.
+    fn por_nos_vivos(&self, eid: &str, registro: &mut Value) -> bool {
+        let Some(a) = self.ativos.get(eid) else {
+            return false;
+        };
+        registro["nos"] = Value::Object(a.nos.lock().map(|m| m.clone()).unwrap_or_default());
+        true
+    }
+
     pub fn execucao(&self, id: &str, eid: &str) -> Option<Value> {
         ler_json(&self.arquivo_execucao(id, eid)?)
     }
@@ -1287,14 +1297,7 @@ async fn get_execucao(
     let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.execucao(&id, &eid) {
         Some(mut e) => {
-            let vivo = fl
-                .ativos
-                .get(&eid)
-                .map(|a| a.nos.lock().map(|m| m.clone()).unwrap_or_default());
-            e["ativo"] = json!(vivo.is_some());
-            if let Some(m) = vivo {
-                e["nos"] = Value::Object(m);
-            }
+            e["ativo"] = json!(fl.por_nos_vivos(&eid, &mut e));
             Json(e).into_response()
         }
         None => execucao_inexistente(&eid),
@@ -1498,10 +1501,14 @@ async fn get_eventos(
 ) -> Response {
     let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let rx = fl.ativos.get(&eid).map(|a| a.eventos.subscribe());
-    let Some(e) = fl.execucao(&id, &eid) else {
+    let Some(mut e) = fl.execucao(&id, &eid) else {
         return execucao_inexistente(&eid);
     };
     let terminado = e["situacao"] != "rodando";
+    // Depois do `subscribe`: o que mudou antes vem aqui; o que mudar depois, pelo canal.
+    if !terminado {
+        fl.por_nos_vivos(&eid, &mut e);
+    }
     let fluxo = async_stream::stream! {
         yield Ok::<_, Infallible>(Event::default().event("estado").data(e.to_string()));
         if let (false, Some(mut rx)) = (terminado, rx) {
