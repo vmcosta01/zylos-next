@@ -54,6 +54,8 @@ pub struct Busca {
     pub sem_oab: bool,
     /// Nome de uma palavra só não é procurado no texto das publicações: está em texto demais.
     pub nome_curto: bool,
+    /// Veio um número que não é CPF nem CNPJ: a procura foi só pelo nome.
+    pub documento_invalido: bool,
 }
 
 /// O que se procura de cada pessoa, já conferido.
@@ -61,6 +63,7 @@ struct Alvo {
     papel: Papel,
     nome: Option<String>,
     digitos: Option<String>,
+    documento_invalido: bool,
 }
 
 fn alvo(papel: Papel, p: &Pessoa) -> Result<Alvo, String> {
@@ -70,18 +73,21 @@ fn alvo(papel: Papel, p: &Pessoa) -> Result<Alvo, String> {
             .filter(|t| !t.is_empty())
             .map(str::to_string)
     };
-    let digitos = match limpo(&p.documento) {
-        Some(d) => Some(documento(&d).ok_or("CPF ou CNPJ inválido: confira os números")?),
-        None => None,
-    };
+    let escrito = limpo(&p.documento);
+    let digitos = escrito.as_deref().and_then(documento);
+    let documento_invalido = escrito.is_some() && digitos.is_none();
     let nome = limpo(&p.nome);
     if nome.is_none() && digitos.is_none() {
+        if documento_invalido {
+            return Err("CPF ou CNPJ inválido: confira os números".into());
+        }
         return Err("diga o nome, o CPF ou o CNPJ".into());
     }
     Ok(Alvo {
         papel,
         nome,
         digitos,
+        documento_invalido,
     })
 }
 
@@ -101,6 +107,7 @@ pub fn procurar(
         nome_curto: alvos
             .iter()
             .any(|a| a.nome.as_deref().is_some_and(|n| !n.contains(' '))),
+        documento_invalido: alvos.iter().any(|a| a.documento_invalido),
         ..Default::default()
     };
     let vistos = nos_processos(casa, tenant, config, &alvos, &mut b)?;
@@ -355,6 +362,12 @@ pub fn relatorio(b: &Busca) -> String {
             b.nao_lidos
         ));
     }
+    if b.documento_invalido {
+        t.push_str(
+            "Um CPF ou CNPJ informado é inválido e não foi usado: essa pessoa foi procurada só pelo \
+             nome. Confira os números.\n",
+        );
+    }
     if b.nome_curto {
         t.push_str(
             "Nome de uma palavra só não foi procurado nas publicações: diga o nome inteiro ou o CPF \
@@ -406,26 +419,30 @@ impl Ferramenta for Conflito {
         P.get_or_init(|| {
             Perfil::novo(
                 "juridico.conflito",
-                "Conflito de interesses: antes de aceitar um cliente, procura o nome e o CPF ou CNPJ dele, e os da parte contrária, nos processos, publicações e contratos do escritório, e diz de que lado cada um estava. Não consulta o tribunal. Repasse à pessoa também o que ficou de fora; quem decide é ela.",
+                "Conflito de interesses: antes de aceitar um cliente, procura o nome e o CPF ou CNPJ dele, e os da parte contrária, nos processos, publicações e contratos do escritório, e diz de que lado cada um estava. Basta o nome: procure logo com o que a pessoa disse, sem pedir antes o CPF nem a parte contrária, e mande na mesma chamada todos os contrários que ela citou. Não invente documento. Não consulta o tribunal. Repasse à pessoa também o que ficou de fora; quem decide é ela.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "nome": {"type": "string", "description": "nome de quem quer contratar"},
-                        "documento": {"type": "string", "description": "CPF ou CNPJ de quem quer contratar"},
+                        "nome": {"type": "string", "description": "nome de quem quer contratar; vazio se só souber o documento"},
+                        "documento": {"type": ["string", "null"], "description": "CPF ou CNPJ de quem quer contratar, só se a pessoa disse"},
                         "contrarios": {
                             "type": "array",
                             "maxItems": 10,
-                            "description": "contra quem o cliente novo vai",
+                            "description": "contra quem o cliente novo vai; lista vazia se a pessoa não disse",
                             "items": {
                                 "type": "object",
                                 "properties": {
                                     "nome": {"type": "string"},
-                                    "documento": {"type": "string", "description": "CPF ou CNPJ"}
+                                    "documento": {"type": ["string", "null"], "description": "CPF ou CNPJ, só se a pessoa disse"}
                                 },
+                                "required": ["nome"],
                                 "additionalProperties": false
                             }
                         }
                     },
+                    // Obrigatórios porque o servidor do modelo local só aceita campo opcional na
+                    // ordem do esquema: começando por `nome`, não cabia mais `contrarios`.
+                    "required": ["nome", "contrarios"],
                     "additionalProperties": false
                 }),
                 Efeito::Leitura,

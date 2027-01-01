@@ -81,7 +81,7 @@ async fn parte_contraria_que_quer_contratar_e_apontada() {
     no_pje(d.path(), &n, 0, &format!("João, CPF {CPF}, contesta."));
     let ver = |a: Value| chamar(&r, &ctx, "juridico.conflito", a);
 
-    let s = ver(json!({"nome": "João Pedro da Silva Exemplo", "documento": CPF}))
+    let s = ver(json!({"nome": "João Pedro da Silva Exemplo", "documento": CPF, "contrarios": []}))
         .await
         .unwrap();
     assert!(s.starts_with("POSSÍVEL CONFLITO"), "{s}");
@@ -92,28 +92,44 @@ async fn parte_contraria_que_quer_contratar_e_apontada() {
     assert!(s.contains("Contestação, página 2"), "{s}");
 
     // O outro sentido: o novo cliente vai contra quem já é cliente.
-    let s = ver(json!({"nome": "Fulana Nova", "contrarios": [{"nome": "Oficina Fictícia"}]}))
+    let s = ver(json!({"nome": "Fulana Nova", "documento": null, "contrarios": [{"nome": "Oficina Fictícia", "documento": null}]}))
         .await
         .unwrap();
     assert!(s.starts_with("POSSÍVEL CONFLITO"), "{s}");
 
     // Só o documento bate: o lado fica para a pessoa conferir.
-    let s = ver(json!({"nome": "Outro Nome", "documento": "52998224725"}))
+    let s = ver(json!({"nome": "Outro Nome", "documento": "52998224725", "contrarios": []}))
         .await
         .unwrap();
     assert!(s.starts_with("HÁ O QUE CONFERIR"), "{s}");
 
-    let s = ver(json!({"nome": "João Silva"})).await.unwrap();
+    let s = ver(json!({"nome": "João Silva", "contrarios": []}))
+        .await
+        .unwrap();
     assert!(s.contains("Nome parecido"), "{s}");
 
-    let s = ver(json!({"nome": "Ninguém Conhecido"})).await.unwrap();
+    let s = ver(json!({"nome": "Ninguém Conhecido", "contrarios": []}))
+        .await
+        .unwrap();
     assert!(
         s.starts_with("NADA ENCONTRADO") && s.contains("1 processos"),
         "{s}"
     );
 
-    assert!(ver(json!({})).await.unwrap_err().contains("diga o nome"));
-    assert!(ver(json!({"documento": "123"})).await.is_err());
+    let vazio = ver(json!({"nome": "", "contrarios": []})).await;
+    assert!(vazio.unwrap_err().contains("diga o nome"));
+    let so_numero = json!({"nome": "", "documento": "123", "contrarios": []});
+    assert!(ver(so_numero).await.unwrap_err().contains("inválido"));
+
+    // Número errado junto do nome não impede a procura, mas é dito.
+    let s =
+        ver(json!({"nome": "João Pedro da Silva Exemplo", "documento": "000", "contrarios": []}))
+            .await
+            .unwrap();
+    assert!(
+        s.starts_with("POSSÍVEL CONFLITO") && s.contains("não foi usado"),
+        "{s}"
+    );
 }
 
 /// O PJe trouxe as partes, mas quem importa só aparece no texto da publicação.
@@ -133,7 +149,7 @@ async fn nome_que_so_esta_na_publicacao_de_processo_lido_e_achado_uma_vez() {
         &d.path().join("casa/painel-dia/local/registros.json"),
         &json!([publicacao("a"), publicacao("b")]),
     );
-    let a = json!({"nome": "Carla Fictícia Lima"});
+    let a = json!({"nome": "Carla Fictícia Lima", "contrarios": []});
     let s = chamar(&r, &ctx, "juridico.conflito", a).await.unwrap();
     assert!(s.starts_with("HÁ O QUE CONFERIR"), "{s}");
     assert_eq!(s.matches(&n).count(), 1, "{s}");
@@ -144,7 +160,7 @@ async fn nome_que_so_esta_na_publicacao_de_processo_lido_e_achado_uma_vez() {
 async fn processo_em_segredo_fica_de_fora_e_isso_e_dito() {
     let (d, r, ctx) = montar();
     no_pje(d.path(), &numero(2), 1, "nada");
-    let a = json!({"nome": "João Pedro da Silva Exemplo"});
+    let a = json!({"nome": "João Pedro da Silva Exemplo", "contrarios": []});
     let s = chamar(&r, &ctx, "juridico.conflito", a).await.unwrap();
     assert!(s.starts_with("NADA ENCONTRADO"), "{s}");
     assert!(s.contains("FICARAM DE FORA 1 processos em segredo"), "{s}");
@@ -163,11 +179,11 @@ async fn contrato_guardado_so_com_o_que_esta_no_arquivo() {
     )
     .unwrap();
     let pedido = |trecho: &str| {
-        json!({"acao": "guardar", "arquivo": "contrato.txt", "dados": {
+        json!({"acao": "guardar", "arquivo": "contrato.txt", "contrato": null, "dados": {
             "titulo": "Aluguel da sala", "outra_parte": "Imobiliária Fictícia",
             "fim": fim, "fim_trecho": "A vigência termina na data do anexo",
             "renova_meses": 12, "renova_trecho": "renova-se por doze meses",
-            "aviso_dias": 60, "aviso_trecho": trecho}})
+            "aviso_dias": 60, "aviso_trecho": trecho, "obrigacoes": []}})
     };
     let por = |a: Value| chamar(&r, &ctx, "juridico.acompanhar_contrato", a);
     let e = por(pedido("aviso com 30 dias de antecedência")).await;
@@ -196,7 +212,7 @@ async fn contrato_guardado_so_com_o_que_esta_no_arquivo() {
     assert!(!feito(&casa, "local", 9, "x").unwrap());
     assert!(painel().is_empty());
 
-    por(json!({"acao": "encerrar", "contrato": 1}))
+    por(json!({"acao": "encerrar", "contrato": 1, "arquivo": null, "dados": null}))
         .await
         .unwrap();
     let s = chamar(&r, &ctx, "juridico.contratos", json!({}))
