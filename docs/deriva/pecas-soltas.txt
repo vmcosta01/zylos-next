@@ -73,7 +73,6 @@ zylos-auth auth_middleware
 zylos-auth require_permission
 zylos-avaliacao Matriz::tabela
 zylos-avaliacao RegistroInicio::confere
-zylos-avaliacao bateria_de_recuperacao
 zylos-avaliacao casa_isolada
 zylos-bancada bits_que_cabem
 zylos-bancada conferir_com_intrusa

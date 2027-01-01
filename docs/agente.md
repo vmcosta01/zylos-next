@@ -453,7 +453,7 @@ limites_ambiente = true      # padrão: false (F40.12)
 
 ### Recuperar o fio numa execução nova (F71)
 
-`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
+`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. As memórias do bot ligadas ao assunto vêm junto. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
 
 | Chave | Efeito |
 | --- | --- |

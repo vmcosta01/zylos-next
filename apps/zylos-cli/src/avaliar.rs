@@ -54,6 +54,8 @@ pub enum EvalAcao {
         #[arg(long, default_value = "100")]
         maximo: usize,
     },
+    /// Confere a retomada do trabalho anterior neste zylos: seis provas, sem modelo e sem gateway
+    Recuperacao,
     /// Otimiza a ALMA.md de um bot num dataset (variações, avaliação e a melhor)
     Otimizar {
         #[arg(long)]
@@ -424,6 +426,21 @@ pub async fn eval(base: &str, json_saida: bool, acao: EvalAcao) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&medida)?);
             } else {
                 print!("{}", medida.texto());
+            }
+        }
+        EvalAcao::Recuperacao => {
+            let provas = zylos_avaliacao::compactacao_dura::bateria_de_recuperacao().await;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&provas)?);
+            } else {
+                for p in &provas {
+                    let marca = if p.passou { "passou" } else { "FALHOU" };
+                    println!("{marca}: {} ({})", p.nome, p.detalhe);
+                }
+            }
+            let falharam = provas.iter().filter(|p| !p.passou).count();
+            if falharam > 0 {
+                bail!("{falharam} de {} provas falharam", provas.len());
             }
         }
         EvalAcao::Otimizar {

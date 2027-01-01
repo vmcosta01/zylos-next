@@ -48,6 +48,7 @@ Para ver o resumo do dia:
 | `zylos-cli eval comparar <A> <B>` | Compara dois experimentos lado a lado |
 | `zylos-cli eval ver <ID>` | Mostra um experimento |
 | `zylos-cli eval juiz --juiz <BOT>` | Diz se a nota do juiz concorda com os 👍, 👎 e correções do chat |
+| `zylos-cli eval recuperacao` | Confere, sem modelo, se o trabalho anterior volta inteiro à conversa (71.11) |
 | `zylos-cli eval datasets` | Lista os datasets |
 | `zylos-cli eval skills` | Mostra skills sugeridas pelo minerador |
 | `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>` | Roda um experimento de evolução, local, sem gateway |

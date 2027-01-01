@@ -704,6 +704,9 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Spec { .. }
             | Commands::Exportar(_)
             | Commands::Skills(_)
+            | Commands::Eval {
+                action: avaliar::EvalAcao::Recuperacao
+            }
             // `mcp` com ação só mexe em arquivos e no próprio conector; sem ação, é o servidor.
             | Commands::Mcp(mcp::ArgsMcp { acao: Some(_), .. })
             | Commands::Entrevistar { .. }
@@ -1186,6 +1189,16 @@ mod testes_gateway {
             assert!(!precisa_gateway(&comando(acao)), "{acao:?}");
         }
         assert!(precisa_gateway(&comando(&["zylos", "mcp"])));
+    }
+
+    #[test]
+    fn eval_recuperacao_dispensa_o_gateway() {
+        let comando = |acao| {
+            let c = Cli::parse_from(["zylos", "eval", acao]).command;
+            c.expect("comando")
+        };
+        assert!(!precisa_gateway(&comando("recuperacao")));
+        assert!(precisa_gateway(&comando("datasets")));
     }
 
     #[test]
