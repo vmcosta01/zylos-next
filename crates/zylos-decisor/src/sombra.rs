@@ -47,9 +47,13 @@ pub struct Registro {
 pub trait Gravador: Send + Sync {
     /// Grava um registro.
     fn gravar(&self, r: &Registro);
+
+    /// Anota o desfecho de um caso já gravado.
+    fn desfecho(&self, _caso_id: &str, _opcao_certa: &str, _fonte: &str) {}
 }
 
 static FILA: OnceLock<mpsc::Sender<Observacao>> = OnceLock::new();
+static GRAVADOR: OnceLock<Arc<dyn Gravador>> = OnceLock::new();
 static DESCARTES: AtomicU64 = AtomicU64::new(0);
 
 /// A sombra está instalada? Os pontos de decisão perguntam antes de montar o
@@ -83,6 +87,34 @@ pub fn descartes() -> u64 {
     DESCARTES.load(Ordering::Relaxed)
 }
 
+/// Anota o desfecho de um caso, sem travar quem chamou.
+///
+/// Sem gravador instalado, não faz nada. Com runtime tokio ativo, grava
+/// numa tarefa de bloqueio; sem runtime, grava direto. Um pânico do
+/// gravador não sobe para quem chamou.
+pub fn anotar(caso_id: &str, opcao_certa: &str, fonte: &str) {
+    let Some(gravador) = GRAVADOR.get() else {
+        return;
+    };
+    let (caso_id, opcao_certa, fonte) = (
+        caso_id.to_string(),
+        opcao_certa.to_string(),
+        fonte.to_string(),
+    );
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let gravador = gravador.clone();
+        handle.spawn_blocking(move || {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                gravador.desfecho(&caso_id, &opcao_certa, &fonte)
+            }));
+        });
+    } else {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            gravador.desfecho(&caso_id, &opcao_certa, &fonte)
+        }));
+    }
+}
+
 /// Função que tira dado pessoal do estado antes de ele sair da máquina (o daemon passa o
 /// anonimizador do zylos-egress).
 pub type Mascarar = Arc<dyn Fn(&str) -> String + Send + Sync>;
@@ -104,6 +136,7 @@ pub fn instalar(
     if FILA.set(tx).is_err() {
         return false;
     }
+    let _ = GRAVADOR.set(gravador.clone());
     let nome: Arc<str> = Arc::from(decisor.nome());
     // Cada caso roda na sua própria tarefa, com no máximo PARALELO ao mesmo tempo:
     // um caso lento não trava a fila, e um pânico do decisor só derruba aquele caso.

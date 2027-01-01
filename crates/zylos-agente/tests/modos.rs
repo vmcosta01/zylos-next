@@ -141,6 +141,7 @@ fn decisao(aprovar: bool) -> Decisao {
         motivo: (!aprovar).then(|| "faltou o teste".into()),
         quem: Some("victor".into()),
         resposta: None,
+        automatica: false,
     }
 }
 

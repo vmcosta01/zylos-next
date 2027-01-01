@@ -823,6 +823,50 @@ pub fn ferramentas(grafo: Arc<ContextGraph>) -> Vec<Arc<dyn Ferramenta>> {
     ferramentas_com(grafo, None)
 }
 
+fn perfil_buscar() -> Perfil {
+    Perfil::novo(
+                BUSCAR,
+"Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "consulta": {"type": "string", "maxLength": 500},
+                        "etiqueta": {"type": "string"},
+                        "limite": {"type": "integer", "minimum": 1, "maximum": 20},
+"incluir_arquivadas": {"type": "boolean"},
+"em": {"type": "string", "maxLength": 40}
+                    },
+                    "required": ["consulta"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            )
+}
+
+/// No lugar de `memoria.buscar` quando a memória não abriu: sem ela, o bot e a recuperação do
+/// trabalho anterior não saberiam distinguir "não há nada guardado" de "não deu para ler" (71.3).
+struct ForaDoAr(Perfil);
+
+#[async_trait]
+impl Ferramenta for ForaDoAr {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        // Sem o erro do banco, que traz o caminho da pasta: ele está no registro do zylos.
+        Err(ErroFerramenta::falhou(
+            "o arquivo da memória não abriu quando o zylos ligou; não quer dizer que não haja \
+             nada guardado",
+        ))
+    }
+}
+
+/// A busca que só avisa que a memória não abriu.
+pub fn fora_do_ar() -> Arc<dyn Ferramenta> {
+    Arc::new(ForaDoAr(perfil_buscar()))
+}
+
 /// As três ferramentas, com busca por significado quando há `vetores`.
 pub fn ferramentas_com(
     grafo: Arc<ContextGraph>,
@@ -854,23 +898,7 @@ pub fn ferramentas_com(
             vetores: vetores.clone(),
         }),
         Arc::new(Buscar {
-            perfil: Perfil::novo(
-                BUSCAR,
-"Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. Fatos sem uso há muito tempo ficam arquivados e só voltam com `incluir_arquivadas`. `em` (AAAA-MM-DD) responde o que estava guardado naquele dia, com o texto que valia.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "consulta": {"type": "string", "maxLength": 500},
-                        "etiqueta": {"type": "string"},
-                        "limite": {"type": "integer", "minimum": 1, "maximum": 20},
-"incluir_arquivadas": {"type": "boolean"},
-"em": {"type": "string", "maxLength": 40}
-                    },
-                    "required": ["consulta"],
-                    "additionalProperties": false
-                }),
-                Efeito::Leitura,
-            ),
+            perfil: perfil_buscar(),
             grafo: grafo.clone(),
             vetores: vetores.clone(),
         }),
@@ -1065,6 +1093,25 @@ fn pontos(texto: &str, consulta: &[String]) -> usize {
 
 #[cfg(test)]
 mod tests {
+
+    /// 71.3: o arquivo que não abre não pode parecer uma memória vazia.
+    #[tokio::test]
+    async fn memoria_que_nao_abre_avisa_na_busca() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("memoria.db")).unwrap();
+        let casa = d.path().display().to_string();
+        let r = crate::Registro::padrao_do_ambiente(&|n| {
+            matches!(n, "HOME" | "ZYLOS_MEMORIA_DIR").then(|| casa.clone())
+        });
+        assert!(r.perfil("memoria.lembrar").is_none());
+        let erro = r
+            .chamar(BUSCAR, json!({"consulta": "porta"}), &Contexto::default())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(erro.contains("não abriu"), "{erro}");
+        assert!(!erro.contains(&casa), "mostrou a pasta: {erro}");
+    }
 
     #[test]
     fn memoria_e_por_tenant_e_bot() {

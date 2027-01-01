@@ -283,6 +283,7 @@ pub async fn aprovar_ate_o_fim(
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         };
         agente.retomar(e, sim, CancellationToken::new()).await?;
         if e.estado != EstadoExecucao::AguardandoAprovacao {

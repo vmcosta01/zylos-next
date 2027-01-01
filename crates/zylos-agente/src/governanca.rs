@@ -189,6 +189,9 @@ pub struct Feito<'a> {
 pub struct Evidencia {
     pub id: String,
     pub hash: String,
+    /// Digest do fato (F39.58) que o recibo cita; `None` quando o livro não devolveu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fato: Option<String>,
 }
 
 /// O que vai para o livro sobre cada chamada (F14.5). Sem argumentos nem resultado em

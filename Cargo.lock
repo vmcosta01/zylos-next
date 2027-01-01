@@ -19324,6 +19324,7 @@ dependencies = [
  "zylos-celular-canal",
  "zylos-egress",
  "zylos-estudos",
+ "zylos-evidence-ledger",
  "zylos-extensao-nucleo",
  "zylos-fatos",
  "zylos-grafo-codigo",
@@ -19830,28 +19831,6 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-juridico",
  "zylos-word",
-]
-
-[[package]]
-name = "zylos-mobile"
-version = "1.0.0"
-dependencies = [
- "async-stream",
- "chrono",
- "futures",
- "hex",
- "jsonwebtoken",
- "mime_guess",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "tokio-test",
- "tracing",
- "uuid",
- "zylos-live-comm",
 ]
 
 [[package]]

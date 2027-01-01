@@ -13,8 +13,8 @@ O QR tem o formato `zylos://parear?c=<código>&e=<ip:porta>&f=<sha256>&n=<nome d
 A porta serve o mesmo roteador do gateway, mas com uma trava por fora (`so_celular`):
 só umas rotas listadas passam, e o resto dá 403; aparelho pendente só consulta `GET /api/v1/celular/eu`.
 No PC há um serviço de "visão remota" que retransmite a tela do computador para o app; os módulos estão
-em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`) e o app falando MCP é o
-crate `crates/zylos-mobile`. As mensagens que o PC e o app trocam pelo canal estão no crate
+em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`).
+As mensagens que o PC e o app trocam pelo canal estão no crate
 `crates/zylos-celular-canal`; quando o app e o PC têm versões diferentes do protocolo (`VERSAO`), atualize os dois.
 O acesso de fora de casa usa o túnel do crate `crates/zylos-celular-tunel`, ligado pelo `fora.rs` (item 32.12 do plano).
 Para testes de interface no aparelho existe o subcomando `zylos mobile`.
@@ -151,7 +151,7 @@ Para desligar tudo, desligar "Permitir acesso do celular" no desktop (a porta pa
 ## Referências Cruzadas
 
 - Código: `apps/zylos-gateway/src/celular/` (`acesso.rs`, `porta.rs`, `fora.rs`, `tls.rs`, `visao.rs`),
-`crates/zylos-mobile/src/mcp_server.rs`, `apps/zylos-cli/src/mobile.rs`.
+`apps/zylos-cli/src/mobile.rs`.
 - Desenho e ameaças: `docs/f29-celular/ARQUITETURA.md`, `docs/f29-celular/SEGURANCA.md`.
 - Runbook pai (estratégia): `runbooks/README.md`. Playbook pai e workflow SOAR: não existe ainda.
 - Documento de conceitos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`; índice: `docs/INDICE.md`

@@ -127,7 +127,7 @@ impl Default for SecaoEncerrar {
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
 /// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
-/// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros e pendências do trabalho anterior
+/// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros, pendências e memórias do trabalho anterior
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]

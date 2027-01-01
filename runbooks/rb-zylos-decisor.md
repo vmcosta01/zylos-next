@@ -13,6 +13,8 @@ Um modelo pequeno ("decisor") observa seis pontos de decisão do zylos (roteador
 ## Comandos
 
 - `zylos decisor portao`: placar por ponto (acerto, Brier, calibração) e veredito (poucos dados, manter, trocar, só opinião).
+- `zylos-cli decisor casos`: os casos sem desfecho, do mais novo ao mais velho (`--ponto juiz`, `--todos`, `--limite 50`, `--json`).
+- `zylos-cli decisor anotar <id> <opção>`: diz qual era a opção certa de um caso. Anotar de novo troca a resposta; id ou opção que não existe é recusado.
 - `zylos decisor exportar`: grava treino, validação, manifesto e descartes para treinar o próximo decisor.
 - `zylos-cli decisor exemplos criar --pasta P --pares 20 --modelos m1,m2`: pedidos para inventar situações em pares.
 - `zylos-cli decisor exemplos rotular --pasta P --professores p1,p2,p3`: lê `P/respostas/criar-*.md` e grava os pedidos de nota.
@@ -31,7 +33,7 @@ As respostas dos modelos vão para `P/respostas/`, com o mesmo nome do pedido. D
 - **A noite diz "O treino parou depois de três falhas iguais".** Leia `noites/<rodada>/treino/treino.log`. Ela volta a treinar quando os exemplos ou a `receita` mudarem.
 - **A noite diz "não entrou".** Algum ponto piorou ou nenhum provou ganho; o motivo está em `manha.md`. A versão que valia continua.
 - **Voltar a uma versão anterior.** Ainda não há comando; a versão promovida não responde a nada antes da 77.8.
-- **O portão diz "poucos dados".** Faltam desfechos anotados: são precisos ao menos 200 casos com desfecho por ponto.
+- **O portão diz "poucos dados".** Faltam desfechos anotados: são precisos ao menos 200 casos com desfecho por ponto. No ponto `juiz`, o pedido que foi até a pessoa se anota sozinho quando ela aprova ou nega; decisão por regra ou por prazo vencido não conta. Nos outros pontos, anote com `decisor anotar`.
 - **Pontos de segurança.** Juiz, injeção e risco de comando nunca passam a ser decididos só pelo decisor: o veredito máximo ali é "só opinião".
 
 ## Complemento de 2026-12-25: decisor
@@ -43,7 +45,7 @@ As respostas dos modelos vão para `P/respostas/`, com o mesmo nome do pedido. D
 3. Se quiser outro bot, use `ZYLOS_DECISOR_BOT`.
 4. Deixe o zylos rodar. As regras continuam decidindo.
 5. O decisor só registra o que teria escolhido.
-6. Anote os desfechos reais de cada ponto. O código não oferece um comando para isso.
+6. Anote os desfechos reais: `zylos-cli decisor casos` mostra os que faltam e `zylos-cli decisor anotar <id> <opção>` grava. Os pedidos do juiz que a pessoa aprova ou nega já entram sozinhos.
 7. Quando houver desfechos anotados, rode `zylos-cli decisor portao`.
 8. Para treinar o próximo decisor, rode `zylos-cli decisor exportar`.
 
@@ -52,6 +54,8 @@ As respostas dos modelos vão para `P/respostas/`, com o mesmo nome do pedido. D
 | Comando | O que faz |
 | --- | --- |
 | `zylos-cli decisor portao` | Mostra o placar por ponto e o veredito. |
+| `zylos-cli decisor casos` | Lista os casos que ainda não têm desfecho. |
+| `zylos-cli decisor anotar <id> <opção>` | Grava a opção certa de um caso. |
 | `zylos-cli decisor exportar` | Grava `treino.jsonl`, `validacao.jsonl` e `manifesto.json`. |
 
 | Variável | O que faz |
@@ -63,12 +67,12 @@ As respostas dos modelos vão para `P/respostas/`, com o mesmo nome do pedido. D
 | --- | --- | --- |
 | Nenhum arquivo aparece. | `ZYLOS_DECISOR=sombra` não está ligado ou o bot não existe. | Confira a variável e o bot. |
 | Muitos casos com `erro`. | O modelo demorou mais de 60 s ou respondeu fora do formato. | Confira o bot e a GhostCLI. A sombra atende até 8 casos ao mesmo tempo e descarta o excesso quando a fila de 256 enche, sem atrasar o caminho principal. |
-| O portão diz "poucos dados". | Faltam desfechos anotados. | Anote os desfechos reais. |
+| O portão diz "poucos dados". | Faltam desfechos anotados. | Anote os desfechos reais com `zylos-cli decisor anotar`. |
 | A fila enche. | A fila tem 256 lugares e até 8 casos ao mesmo tempo. | Deixe o excesso ser descartado sem atrasar o caminho principal. |
 
 ### Limites e riscos
 
-- O código não oferece um comando para anotar desfechos.
+- O desfecho automático só existe no ponto `juiz`, e só quando uma pessoa decidiu o pedido. O que o juiz negou sozinho fica sem desfecho até alguém anotar.
 - O decisor não decide sozinho nos pontos de segurança.
 - Juiz, injeção e risco de comando ficam só como opinião.
 - O estado passa pela máscara de segredos antes de sair da máquina.

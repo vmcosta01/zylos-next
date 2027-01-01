@@ -177,7 +177,6 @@ ZYLOS_MANIFESTO_DIR pasta ou arquivo que o zylos usa
 ZYLOS_MAPA_CODIGO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_MASCARAR_PROVEDOR já nasce ligada; a variável desliga ou ajusta
 ZYLOS_MAX_RELAY_SESSIONS limite, tempo ou quantidade
-ZYLOS_MCP_API_KEY segredo ou chave de outro recurso
 ZYLOS_MCP_APROVAR_NO_CLIENTE já nasce ligada; a variável desliga ou ajusta
 ZYLOS_MCP_FILE pasta ou arquivo que o zylos usa
 ZYLOS_MCP_OAUTH_DIR pasta ou arquivo que o zylos usa

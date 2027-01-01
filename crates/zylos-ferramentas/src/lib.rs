@@ -1099,7 +1099,9 @@ impl Registro {
                     }
                 }
                 Err(e) => {
-                    tracing::warn!(pasta = %pasta.display(), erro = %e, "memória indisponível")
+                    tracing::warn!(pasta = %pasta.display(), erro = %e, "memória indisponível");
+                    r.registrar_arc(memoria::fora_do_ar())
+                        .expect("memoria é válida");
                 }
             }
             // F10: documentos indexados (o gateway abre o mesmo arquivo).

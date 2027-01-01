@@ -111,7 +111,6 @@ graph TB
         Cockpit["zylos-cockpit<br/>Leptos 0.7 WASM SSR"]
         CLI["zylos-cli<br/>Command Line"]
         Daemon["zylos-daemon<br/>Background Service"]
-        Mobile["zylos-mobile<br/>Mobile Support"]
         VLM["zylos-vlm-ocr<br/>Vision / OCR"]
     end
 
@@ -163,7 +162,7 @@ graph TB
 | **Verification** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-cerebelo`, `zylos-verification` | Pipeline de provas 5 níveis, painéis adversariais |
 | **Sandbox** | `zylos-sandbox`, `zylos-docker`, `zylos-browser`, `zylos-search-mcp` | Isolamento WASM/Docker, browser anti-detect, busca paralela |
 | **Integration** | `zylos-soar`, `zylos-approval`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem, AIOps, registry, durabilidade |
-| **Apps** | `zylos-cockpit`, `zylos-cli`, `zylos-daemon`, `zylos-mobile`, `zylos-vlm-ocr` | Interfaces usuário, background services, mobile, visão |
+| **Apps** | `zylos-cockpit`, `zylos-cli`, `zylos-daemon`, `zylos-celular`, `zylos-vlm-ocr` | Interfaces usuário, background services, celular, visão |
 
 ## C4 Level 3: Component Diagram (zylos-live-comm)
 
@@ -424,7 +423,6 @@ zylos-next/
 │   ├── zylos-skills/       # Skills registry (338+)
 │   ├── zylos-task-durability/ # SQL leases, circuit breaker
 │   ├── zylos-bot-system/   # Bot management
-│   ├── zylos-mobile/       # Mobile support
 │   └── zylos-vlm-ocr/      # Vision / OCR
 ├── docs/                   # This documentation
 ├── playbooks/              # SOAR workflow definitions

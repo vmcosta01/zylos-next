@@ -95,6 +95,8 @@ e o cargo de uma vez. Cada perfil tem:
 | `GET /api/v1/personas/:id` | A alma e o dataset de avaliação. |
 | `POST /api/v1/personas/:id/instalar` | `{nome?, provedor, modelo}` cria o bot em `~/.zylos/bots/<nome>/`. Não sobrescreve um bot que já existe. A resposta traz o dataset, para avaliar o bot em `/api/v1/avaliacoes` antes de colocá-lo num cargo. |
 
+Persona instalada, contratada ou criada com o projeto entra "em prova" (C13): a tela Avatares mostra o nome dela com "em prova, 0 de 3 aprovações" e a marca some no terceiro 👍 dado a uma resposta dela no chat. É só um aviso para a pessoa acompanhar o bot novo: nada é bloqueado. Quem já existia antes, e bot criado à mão, não entra em prova. `GET /api/v1/bots` traz o andamento em `em_prova`.
+
 ## Enxame
 
 | Método e caminho | O que faz |

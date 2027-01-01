@@ -65,7 +65,6 @@ zylos-artefatos Gravador::retomar_ou_criar
 zylos-assimilator ComandoOriginal::com_arquivo
 zylos-assimilator Recording::tem_efeito
 zylos-assimilator Regras::aceitar_diferenca
-zylos-assimilator comparar_so
 zylos-assimilator drift
 zylos-assimilator selftest_padrao
 zylos-auth Claims::has_role
@@ -74,11 +73,7 @@ zylos-auth auth_middleware
 zylos-auth require_permission
 zylos-avaliacao Matriz::tabela
 zylos-avaliacao RegistroInicio::confere
-zylos-avaliacao RelatorioJuiz::para_markdown
-zylos-avaliacao ViesAutoria::para_markdown
-zylos-avaliacao bateria_de_recuperacao
 zylos-avaliacao casa_isolada
-zylos-avaliacao vies_autoria
 zylos-bancada bits_que_cabem
 zylos-bancada conferir_com_intrusa
 zylos-browser WebMcpEvaluator::compliance_mut
@@ -298,9 +293,6 @@ zylos-memory-system TypedMemoryFactory::episodic
 zylos-memory-system TypedMemoryFactory::procedural
 zylos-memory-system TypedMemoryFactory::semantic
 zylos-memory-system TypedMemoryFactory::working
-zylos-mobile MobileMcpServer::handle_raw
-zylos-mobile MobileMcpServer::spawn_attachment_cleanup
-zylos-mobile MobileMcpServer::sse_event_stream
 zylos-modelo-falso ModeloFalso::contadores
 zylos-panel LenteCanonica::alcane
 zylos-panel aggregate_votes

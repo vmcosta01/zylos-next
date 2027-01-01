@@ -6,7 +6,7 @@ metadata:
 
 # Runbook: servidor MCP móvel (zylos-mobile)
 #
-# Visão Geral: o crate `crates/zylos-mobile` é o servidor MCP para o app Android.
+# Visão Geral: o crate `arquivo/crates/zylos-mobile` é o servidor MCP para o app Android.
 # Fala JSON-RPC 2.0 (`initialize`, `ping`, `tools/list`, `tools/call`, recursos e
 # prompts), faz streaming por SSE com o EventBus de `crates/zylos-live-comm`, guarda
 # anexos temporários (`AttachmentStore` com TTL) e limita por cliente com
@@ -15,9 +15,9 @@ metadata:
 # ou pelo agente zylos; cada passo diz o que fazer, o comando e o que se espera ver.
 #
 # Nível Senior: o servidor móvel NÃO reimplementa o gateway; ele consome o EventBus
-# e expõe tudo por MCP, como descrito no cabeçalho de `crates/zylos-mobile/src/lib.rs`.
+# e expõe tudo por MCP, como descrito no cabeçalho de `arquivo/crates/zylos-mobile/src/lib.rs`.
 # A autorização passa por `AuthConfig::validate`, que lê as variáveis do ambiente;
-# os códigos de erro JSON-RPC de cada falha estão em `crates/zylos-mobile/src/error.rs`.
+# os códigos de erro JSON-RPC de cada falha estão em `arquivo/crates/zylos-mobile/src/error.rs`.
 # Anexos expiram por TTL; a limpeza periódica é via `spawn_attachment_cleanup` do
 # `MobileMcpServer`; não existe subcomando de CLI para limpar anexos (não existe ainda).
 # Trade-off: balde de tokens por cliente (`RateLimiter`), aceitável para uso pessoal
@@ -26,7 +26,7 @@ metadata:
 # Nível Pleno — variáveis:
 # ZYLOS_MCP_API_KEY — chave compartilhada do MCP (AuthConfig)
 # ZYLOS_AUTH_SECRET — segredo de JWT (AuthConfig)
-# Solução de problemas (códigos de `crates/zylos-mobile/src/error.rs`):
+# Solução de problemas (códigos de `arquivo/crates/zylos-mobile/src/error.rs`):
 # -32001 = falha de autenticação (chave ausente ou errada);
 # -32600 = pedido JSON-RPC inválido;
 # -32002 = rate limit (esperar os segundos indicados em retry_after);
@@ -115,13 +115,13 @@ rollback:
   command: "cargo test -p zylos-mobile"
 
 # Referências Cruzadas:
-# Código: crates/zylos-mobile/src/mcp_server.rs (MobileMcpServer, AuthConfig,
-# RateLimiter, AttachmentStore), crates/zylos-mobile/src/error.rs (códigos JSON-RPC),
-# crates/zylos-mobile/src/lib.rs (reexports do crate).
+# Código: arquivo/crates/zylos-mobile/src/mcp_server.rs (MobileMcpServer, AuthConfig,
+# RateLimiter, AttachmentStore), arquivo/crates/zylos-mobile/src/error.rs (códigos JSON-RPC),
+# arquivo/crates/zylos-mobile/src/lib.rs (reexports do crate).
 # EventBus e SSE: crates/zylos-live-comm.
 # Rotas citadas: /mcp, /celular/parear, /celular/eu, /eventos/painel.
 # CLI: a variante `Mobile(mobile::ArgsMobile)` existe na CLI zylos; conferir os
 # argumentos com `zylos mobile --help` antes de usar.
 # Playbook pai e workflow SOAR dedicados ao móvel: não existe ainda.
-# Runbooks relacionados que existem: runbooks/zylos-mobile.md,
+# Runbooks relacionados que existem: arquivo/operacao/runbooks/zylos-mobile.md,
 # docs/soar/runbooks/live-comm-gateway.runbook.yaml.

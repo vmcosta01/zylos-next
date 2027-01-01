@@ -305,7 +305,12 @@ async fn executar(app: &Router, bot: &str, tarefa: &str) -> String {
 
 #[tokio::test]
 async fn executa_com_ferramenta_ate_o_fim() {
-    let (_d, app) = roteador().await;
+    let d = pasta().await;
+    let livro = zylos_gateway::livro::LivroGateway::em_memoria().await;
+    let app = Router::new().nest(
+        "/api/v1",
+        create_execucoes_router(estado(d.path()).com_livro(std::sync::Arc::new(livro))),
+    );
     let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
     let v = esperar(&app, &id, |e| e == "concluida").await;
     assert_eq!(v["resposta"], "Dá 403.");
@@ -329,6 +334,9 @@ async fn executa_com_ferramenta_ate_o_fim() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(r["marcado"], false, "{r}");
     assert_eq!(r["recibos"][0]["ferramenta"], "matematica.calcular");
+    // F39.58: o recibo cita o fato da chamada no livro.
+    let fato = r["recibos"][0]["fato"].as_str().unwrap_or_default();
+    assert!(fato.starts_with("fato:"), "{r}");
     // F61.9: sem ação no celular nem no navegador não há roteiro; a resposta diz o motivo.
     let (s, r) = pedir(
         &app,
@@ -1308,6 +1316,9 @@ async fn dataset_e_experimento_ab() {
     }
     assert_eq!(v["estado"], "concluido", "{v}");
     assert_eq!(v["rodadas"].as_array().unwrap().len(), 6);
+    // 63.14: sem juiz, três casos.
+    assert_eq!(v["regua"]["motor"], "sem juiz", "{v}");
+    assert_eq!(v["regua"]["amostra"], 3);
     for lado in v["resumo"].as_array().unwrap() {
         // O falso sempre responde "Dá 403.": acerta 2 de 3.
         let n = lado["nota_media"].as_f64().unwrap();

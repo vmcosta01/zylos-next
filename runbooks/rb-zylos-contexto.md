@@ -236,15 +236,15 @@ A recuperação entra sozinha na primeira volta de uma execução nova.
 | --- | --- | --- |
 | 71.1 | Envelope de recuperação no arranque | `crates/zylos-agente/src/recuperacao.rs` e `apps/zylos-gateway/src/recuperacao_fonte.rs` |
 | 71.2 | Mostrar recuperação no gateway e no cockpit | `apps/zylos-cockpit/src/components/comandos_contexto.rs` |
-| 71.3 | Recuperação nunca derruba o host | `crates/zylos-agente/tests/f71.rs` |
+| 71.3 | Recuperação nunca derruba o host: com `recuperacao = true`, as memórias ligadas ao assunto voltam junto do trabalho anterior. Se a memória não abriu ou falhou, entra só o trabalho anterior, com o aviso "memória indisponível". | `crates/zylos-agente/src/recuperacao.rs`, `crates/zylos-ferramentas/src/memoria.rs`, `crates/zylos-agente/tests/f71.rs` |
 | 71.4 | Orçamento de injeção com banner | `crates/zylos-agente/src/recuperacao.rs` |
-| 71.5 | Timeout na leitura de memória | `crates/zylos-agente/tests/f71.rs` |
-| 71.6 | Precedência fixa dos dados essenciais | `crates/zylos-agente/src/recuperacao.rs` |
+| 71.5 | Timeout na leitura de memória: depois de 10 s a conversa segue sem ela e diz isso, mesmo com o arquivo da memória preso por outro programa. | `crates/zylos-agente/src/recuperacao.rs`, `crates/zylos-agente/tests/f71.rs` |
+| 71.6 | Precedência fixa dos dados essenciais: o texto de `.zylos/recuperacao.md`, na pasta fixa do bot (`[espaco] pasta`), entra depois das memórias e não tira nenhuma. | `crates/zylos-agente/src/recuperacao.rs` |
 | 71.7 | Compactação reversível | `crates/zylos-agente/src/compactacao_reversivel.rs` |
 | 71.8 | Higiene na chamada do modelo | `crates/zylos-agente/tests/f71.rs` |
 | 71.9 | Desfecho como enum e código estável | `apps/zylos-daemon/src/desfecho.rs` |
 | 71.10 | Detector de travado versus ocupado | `apps/zylos-daemon/src/desfecho.rs` |
-| 71.11 | Teste duro de recuperação pós-compactação | `crates/zylos-avaliacao/src/compactacao_dura.rs` |
+| 71.11 | Teste duro de recuperação pós-compactação: `zylos-cli eval recuperacao` roda as seis conferências sem modelo e sem o gateway, e sai com erro se alguma falhar. | `crates/zylos-avaliacao/src/compactacao_dura.rs`, `apps/zylos-cli/src/avaliar.rs` |
 | 71.19 | Compactar histórico do subagente | `crates/zylos-agente/tests/f71.rs` |
 
 ## Complemento de 2026-12-25: saídas de busca e de compilação cortadas sem esconder erro; contexto por papel

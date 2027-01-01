@@ -525,6 +525,9 @@ pub struct Decisao {
     /// Id do `PedidoHumano` que a pessoa viu. Sem ele, vale como antes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedido: Option<String>,
+    /// Veio de uma regra ou do prazo, não de uma pessoa: não vira desfecho do decisor (77.3).
+    #[serde(skip)]
+    pub automatica: bool,
 }
 
 /// Ver [`Execucao::declaracao`].

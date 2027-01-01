@@ -251,6 +251,21 @@ impl JuizModelo {
 /// Teto de amostras por nota.
 pub const MAX_AMOSTRAS: u32 = 20;
 
+/// Versão do avaliador: suba quando a conta da nota mudar.
+pub const VERSAO_AVALIADOR: u32 = 1;
+
+/// A régua desta avaliação: o que define a nota, para comparar só com a mesma régua.
+pub fn avaliador(casos: &[Caso], amostras: u32) -> serde_json::Value {
+    let mut ordenados: Vec<&Caso> = casos.iter().collect();
+    ordenados.sort_by(|a, b| a.id.cmp(&b.id));
+    serde_json::json!({
+        "versao": VERSAO_AVALIADOR,
+        "instrucoes": SISTEMA_JUIZ,
+        "amostras": amostras,
+        "casos": ordenados,
+    })
+}
+
 /// Pede a mesma nota `amostras` vezes e fica com a média (71.14), o que desfaz empates de nota
 /// inteira. Só para avaliação, regressão e evolução: custa `amostras` vezes mais, por isso o
 /// juiz de objetivo do laço (F32.3) não passa por aqui.
@@ -382,6 +397,33 @@ mod tests {
             criterios: vec![],
             execucao_id: None,
         }
+    }
+
+    #[test]
+    fn avaliador_ordena_e_reage_a_mudancas() {
+        let mut b = caso();
+        b.id = "2".into();
+        b.entrada = "quanto é 3+3?".into();
+        let a = avaliador(&[b.clone(), caso()], 1);
+        let b2 = avaliador(&[caso(), b.clone()], 1);
+        assert_eq!(a, b2, "a ordem dos casos não muda a régua");
+        assert_eq!(a["casos"][0]["id"], "1");
+        assert_eq!(a["casos"][1]["id"], "2");
+        assert_eq!(a["versao"], VERSAO_AVALIADOR);
+        assert_eq!(a["amostras"], 1);
+        assert_eq!(a["instrucoes"], SISTEMA_JUIZ);
+        let mut mudado = caso();
+        mudado.entrada = "outra pergunta".into();
+        assert_ne!(
+            a,
+            avaliador(&[mudado, b.clone()], 1),
+            "mudar um caso muda a régua"
+        );
+        assert_ne!(
+            a,
+            avaliador(&[caso(), b], 2),
+            "mudar as amostras muda a régua"
+        );
     }
 
     struct JuizFixo(f64);

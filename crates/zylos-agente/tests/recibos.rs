@@ -436,6 +436,47 @@ async fn recibo_chega_ao_modelo_e_fica_no_passo() {
     assert!(!tudo.contains(&hex::encode(chave.bytes())));
 }
 
+/// Livro que devolve um fato por chamada.
+struct LivroComFato;
+
+#[async_trait]
+impl governanca::Livro for LivroComFato {
+    async fn registrar(
+        &self,
+        r: governanca::RegistroChamada,
+    ) -> Result<governanca::Evidencia, String> {
+        Ok(governanca::Evidencia {
+            id: "ev".into(),
+            hash: "h".into(),
+            fato: Some(format!("fato:{}", r.id_chamada)),
+        })
+    }
+}
+
+/// F39.58: o recibo cita o fato do livro, assinado junto, e a conferência continua limpa.
+#[tokio::test]
+async fn recibo_cita_o_fato_do_livro() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let gov = governanca::GovernancaEgress::novo(&Default::default(), Default::default())
+        .com_livro(Arc::new(LivroComFato));
+    let mut e = Agente::novo(
+        roteiro(vec![
+            chamada("c1", "matematica.calcular", json!({"expressao": "2+2"})),
+            texto("4 [{recibo}]"),
+        ]),
+        registro(),
+    )
+    .com_recibos(chave.clone())
+    .com_governanca(Arc::new(gov))
+    .executar(pedido(vec![]), CancellationToken::new())
+    .await;
+    assert_eq!(e.recibos["c1"].fato.as_deref(), Some("fato:c1"));
+    let rel = conferir(&chave, &e);
+    assert!(rel.marcas.is_empty(), "{:?}", rel.marcas);
+    e.recibos.get_mut("c1").unwrap().fato = Some("fato:outro".into());
+    assert!(!conferir(&chave, &e).marcas.is_empty());
+}
+
 /// F58.2: cada afrouxamento ligado entra no recibo da execução, mesmo sem uso, e tira o selo
 /// verde; sem nada ligado, o selo é verde.
 #[tokio::test]

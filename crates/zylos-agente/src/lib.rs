@@ -3052,6 +3052,7 @@ impl Agente {
                 return Ok(());
             }
         }
+        let pessoa_aprovou = decisao.aprovar;
         // CÓRTEX C2: arquivo que mudou entre o pedido e a aprovação derruba a aprovação.
         let guardadas = std::mem::take(&mut e.alvos_aprovacao);
         if decisao.aprovar {
@@ -3095,6 +3096,15 @@ impl Agente {
         }
         let pendentes = std::mem::take(&mut e.pendentes);
         let avisos = std::mem::take(&mut e.motivos_aprovacao);
+        if !decisao.automatica {
+            for c in &pendentes {
+                if let Some((caso, opcao)) =
+                    juiz::desfecho_da_pessoa(&e.passos, &c.id, pessoa_aprovou)
+                {
+                    zylos_decisor::sombra::anotar(&caso, opcao, "pessoa");
+                }
+            }
+        }
         // F32.2: a pessoa decidiu sobre todas as pendentes, inclusive as que o revisor tinha
         // liberado; a liberação do revisor não sobrevive à decisão (negar vale para todas).
         e.liberadas_revisor.clear();
@@ -5290,10 +5300,19 @@ impl Agente {
                 argumentos: c.argumentos.clone(),
                 motivo_declarado: d.motivo.clone(),
             };
-            let v = tokio::select! {
-                _ = cancelar.cancelled() => juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+            let (v, caso) = tokio::select! {
+                _ = cancelar.cancelled() => (
+                    juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+                    None,
+                ),
                 v = tokio::time::timeout(juiz::TEMPO_JUIZ, j.julgar(&pedido)) => {
-                    v.unwrap_or_else(|_| juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()))
+                    match v {
+                        Ok(v) => {
+                            let caso = juiz::observar_na_sombra(&pedido, &v);
+                            (v, caso)
+                        }
+                        Err(_) => (juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()), None),
+                    }
                 }
             };
             let i = e.novo_passo(
@@ -5307,6 +5326,9 @@ impl Agente {
                     "motivo_declarado": d.motivo,
                 }),
             );
+            if let Some(caso) = caso {
+                e.passos[i].detalhe["caso_decisor"] = json!(caso);
+            }
             e.fechar_passo(i);
             match v {
                 juiz::Veredito::Negar(m) => {
@@ -6815,7 +6837,9 @@ impl Agente {
                 bot: &e.bot,
                 custo_execucao_usd: e.gasto.custo_usd,
             };
+            let mut fato_livro: Option<String> = None;
             if let Some(r) = self.governanca.depois(&c, &feito, &ctx_gov).await {
+                fato_livro = r.as_ref().ok().and_then(|ev| ev.fato.clone());
                 e.passos[i].detalhe["evidencia"] = match r {
                     Ok(ev) => serde_json::to_value(&ev).unwrap_or(Value::Null),
                     Err(m) => json!({ "erro": m }),
@@ -6867,7 +6891,11 @@ impl Agente {
             }
             if let Some(k) = &self.recibos {
                 // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
-                let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                let mut r =
+                    recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                if let Some(fato) = fato_livro {
+                    r = recibos::com_fato(k, &e.id, r, fato);
+                }
                 e.passos[i].detalhe["recibo"] = json!(r.curto());
                 partes.push(recibos::parte(&r));
                 e.recibos.insert(c.id.clone(), r);
@@ -7490,21 +7518,58 @@ impl Agente {
     }
 
     /// F71.1: o envelope do trabalho anterior entra antes da primeira volta. Sem nada a
-    /// recuperar, com a memória fora do ar ou lenta, só o aviso fica na execução.
+    /// recuperar, só o aviso fica na execução; com a memória fora do ar ou lenta, entra o que
+    /// veio do trabalho anterior, com o aviso (71.3, 71.5). As memórias vêm antes do
+    /// complemento do espaço, que não as tira (71.6).
     async fn recuperar_trabalho(&self, e: &mut Execucao) {
         let Some(fonte) = &self.recuperacao else {
             return;
         };
-        let env = recuperacao::recuperar(
-            fonte.as_ref(),
-            recuperacao::PRAZO,
-            recuperacao::Orcamento::default(),
-        )
-        .await;
+        let env = match recuperacao::carregar(fonte.as_ref(), recuperacao::PRAZO).await {
+            Ok(dados) => self.montar_recuperacao(e, dados).await,
+            Err(falha) => falha,
+        };
         if !env.texto.is_empty() {
             e.mensagens.push(Mensagem::usuario(env.texto.clone()));
         }
         e.recuperacao = Some(env);
+    }
+
+    async fn montar_recuperacao(
+        &self,
+        e: &Execucao,
+        mut dados: recuperacao::Dados,
+    ) -> recuperacao::Envelope {
+        let orcamento = recuperacao::Orcamento::default();
+        if dados.vazio() {
+            return recuperacao::montar(&dados, orcamento);
+        }
+        let assunto = format!(
+            "{} {}",
+            e.tarefa,
+            dados.pedido.as_deref().unwrap_or_default()
+        );
+        let args = json!({
+            "consulta": experiencia::consulta(&assunto),
+            "limite": recuperacao::MAX_MEMORIAS,
+        });
+        let falha = match self.tentar_memoria(e, args).await {
+            Ok(itens) => {
+                dados.memorias.extend(recuperacao::memorias(&itens));
+                None
+            }
+            Err(falha) => Some(falha),
+        };
+        if dados.complemento.is_none() {
+            dados.complemento = self
+                .pasta_da(e)
+                .and_then(|raiz| recuperacao::complemento(&raiz));
+        }
+        let env = recuperacao::montar(&dados, orcamento);
+        match falha {
+            Some(falha) => env.sem_memorias(falha),
+            None => env,
+        }
     }
 
     /// F40.4: as notas de experiência parecidas com a tarefa entram como pista no início.
@@ -7526,29 +7591,42 @@ impl Agente {
 
     /// Itens de `memoria.buscar`, já pela barreira do F35.6 (sem a ferramenta ou com erro: vazio).
     async fn buscar_memoria(&self, e: &Execucao, args: Value) -> Vec<Value> {
+        self.tentar_memoria(e, args).await.unwrap_or_default()
+    }
+
+    /// Como [`Self::buscar_memoria`], mas diz por que a memória não veio.
+    async fn tentar_memoria(
+        &self,
+        e: &Execucao,
+        args: Value,
+    ) -> Result<Vec<Value>, recuperacao::Envelope> {
         const BUSCAR: &str = barreira_memoria::BUSCAR;
         if self.ferramentas.perfil(BUSCAR).is_none() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let ctx = Self::contexto_memoria(e);
         // F71.5: busca pendurada não segura a execução.
-        let busca = self.ferramentas.chamar(BUSCAR, args, &ctx);
-        let Ok(r) = tokio::time::timeout(recuperacao::PRAZO, busca).await else {
-            degradacao::caiu("memoria", "não respondeu no prazo");
-            tracing::warn!("a memória não respondeu no prazo; segui sem ela");
-            return Vec::new();
+        let ferramentas = self.ferramentas.clone();
+        let busca = async move { ferramentas.chamar(BUSCAR, args, &ctx).await };
+        let r = match recuperacao::no_prazo(busca, recuperacao::PRAZO).await {
+            Ok(r) => r,
+            Err(falha) => {
+                degradacao::caiu("memoria", "não respondeu no prazo");
+                tracing::warn!("a memória não respondeu no prazo; segui sem ela");
+                return Err(falha);
+            }
         };
         match barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref()) {
             Ok(s) => {
                 degradacao::voltou("memoria");
-                s.dados
+                Ok(s.dados
                     .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
-                    .unwrap_or_default()
+                    .unwrap_or_default())
             }
             Err(err) => {
                 degradacao::caiu("memoria", "a busca falhou");
                 tracing::warn!(erro = %err, "não buscou na memória");
-                Vec::new()
+                Err(recuperacao::indisponivel(&err.to_string()))
             }
         }
     }
