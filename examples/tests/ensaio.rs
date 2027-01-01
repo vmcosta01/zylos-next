@@ -219,6 +219,7 @@ async fn checkpoint_e_retomada() {
             motivo: None,
             quem: Some("ensaio".into()),
             resposta: None,
+            automatica: false,
         },
         CancellationToken::new(),
     )
