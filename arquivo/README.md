@@ -76,6 +76,11 @@ código inicial, e nenhum programa os usava:
 | `zylos-personalities/rate_limiter.rs` | Limite por papel | `zylos-gateway::cotas` |
 | `zylos-skills/scheduler.rs` | Rotinas por horário ou gatilho, em memória | Os gatilhos do zylos: `zylos-gateway::gatilhos_api` |
 | `zylos-skills/miner.rs` | Mineração de skills nos registros | O minerador de `zylos-evolucao` |
+| `zylos-skills/debt.rs` | Lista de marcas `shortcut:` no código, com nota por arquivo. Arquivado em 2027-01-01 | Sem uso; a dívida do projeto à vista fica em `docs/deriva/` |
+| `zylos-skills/export.rs` | Cópia de skills para os formatos do Cursor e do Claude. Arquivado em 2027-01-01 | As skills já são `SKILL.md`, que o Claude Code lê direto |
+| `zylos-skills/glossary.rs` | Índice de termos para juntar ao contexto. Arquivado em 2027-01-01 | Sem uso em código; os termos estão em `skills/GLOSSARY.md` |
+| `zylos-skills/hierarchy.rs` | Três níveis de skill (planejar, domínio, operação única). Arquivado em 2027-01-01 | Sem uso; a escolha de skill é `zylos-skills::escolha` |
+| `zylos-skills/trajectory.rs` | Conversão de um handoff em contrato de skill. Arquivado em 2027-01-01 | O minerador de `zylos-evolucao` aprende skills das execuções |
 | `zylos-verification/ground_adapter.rs` | Ponte com o `zylos-proof`, já arquivado | Sem uso |
 
 ## Ficaram no workspace sem dono, reservados

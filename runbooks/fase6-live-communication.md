@@ -122,7 +122,7 @@ grep -c "Reconnecting\|backoff_ms\|max_reconnect_attempts" apps/zylos-cockpit/sr
 # Esperado: ≥3
 
 # Verificar que export suporta 3 formatos
-grep -c "CursorRules\|ClineRules\|ClaudePlugin" crates/zylos-skills/src/export.rs
+grep -c "CursorRules\|ClineRules\|ClaudePlugin" arquivo/modulos/zylos-skills/export.rs
 # Esperado: ≥6
 ```
 

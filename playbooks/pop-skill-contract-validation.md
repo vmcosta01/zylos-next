@@ -148,7 +148,7 @@ Validação pós-rollback: repita todos os itens de § Validação Pós-Execuç�
 - `crates/zylos-skills/src/escrita.rs` — lint de `SKILL.md`
 - `arquivo/modulos/zylos-skills/miner.rs` — candidatos com gate anti-falso-positivo
 - `crates/zylos-skills/src/eval.rs` — eval flywheel (LLM como juiz)
-- `crates/zylos-skills/src/trajectory.rs` — compilação de HANDOFF/playbook em contrato
+- `arquivo/modulos/zylos-skills/trajectory.rs` — fora da compilação desde 2027-01-01: conversão de HANDOFF/playbook em contrato
 - Rotas do gateway usadas: `GET /api/v1/health`, `GET /skills/instaladas`, `GET /skills/instaladas/:nome`, `GET /skills/contracts`, `GET /skills/sugeridas`, `GET /hermes/skill-evolution/graph`
 - CLI: `zylos skills listar`
 
