@@ -6,8 +6,10 @@
 - `cargo xtask trackrecord` avisa, sem reprovar, quando o registro do PR não diz quem escreveu, quem revisou ou como se viu o teste falhar. `cargo xtask cobertura` avisa quando um pacote não está no mapa.
 - PRD, TESTING, APP_FLOW, PROJECT_STRUCTURE e EVALUATION descreviam o zylos de 01/12 e foram conferidos com o master aed44e66.
 - O guia (versão 4.2.0) volta a exigir teste de carga e conferência diária com relatório único (ADR-065). As duas estão marcadas como LACUNA: falta o código.
-- escrito por: Opus 5.6 (código e guia)
+- escrito por: Opus 5.6 (código)
 - revisado por: GPT-6.3 Astra (1 achado confirmado e consertado: falso aviso com dois autores no mesmo registro)
 - escrito por: GPT-6.3 Astra e Opus 5.6 (documentos)
 - revisado por: Fable 5.2 (6 achados confirmados e consertados)
+- escrito por: Opus 5.6 (guia 4.2.0)
+- revisado por: Fable 5.2 (2 achados confirmados e consertados, 2 recusados)
 - mordida: antes do conserto, `cargo xtask guardas` dava a `foto-com-chave` como morta, com 0 testes rodados
