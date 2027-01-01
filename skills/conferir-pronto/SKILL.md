@@ -100,6 +100,12 @@ Ponha este bloco na descrição do PR e resuma-o na resposta à pessoa:
 
 No fim, desligue só o que você ligou e apague a pasta da conferência.
 
+## No zylos
+
+- **Onde o resultado mora:** na descrição do PR e na resposta à pessoa.
+- **Como o bot carrega:** `skills.ler conferir-pronto`. Claude Code: `/conferir-pronto`.
+- **Gatilho:** a tabela do [AGENTS.md](../../AGENTS.md).
+
 ## Autoconferência
 
 - [ ] O programa ligado tem a última mudança.
