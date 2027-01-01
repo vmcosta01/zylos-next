@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::process::Command;
-use zylos_browser::cdp::{achar_executavel, Navegador};
+use zylos_browser::cdp::{achar_executavel, Navegador, SEM_ABAS_NO_ALT_TAB};
 
 /// Cada pedido às páginas de teste, como "site METODO caminho".
 pub type Visitas = Arc<Mutex<Vec<String>>>;
@@ -116,7 +116,10 @@ impl Ambiente {
         } = self;
         // O pedido chega ao navegador ligado, mesmo que não seja mais o processo que abrimos.
         navegador.encerrar().await;
-        let _ = tokio::time::timeout(Duration::from_secs(5), chrome.filho.wait()).await;
+        let saiu = tokio::time::timeout(Duration::from_secs(15), chrome.filho.wait()).await;
+        if saiu.is_err() {
+            eprintln!("o navegador não fechou a pedido: encerrado à força");
+        }
         for preso in [&chrome, &gateway] {
             preso.arvore.matar_e_esperar(Duration::from_secs(5));
         }
@@ -393,6 +396,7 @@ async fn abrir_chrome(
             "--window-position=-32000,-32000",
             // Aberto como administrador, o navegador se reabriria fora da árvore de processos.
             "--do-not-de-elevate",
+            SEM_ABAS_NO_ALT_TAB,
             // O painel é uma aba de fundo no teste; ao lado da página, ele estaria à vista.
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",

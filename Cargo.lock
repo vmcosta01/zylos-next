@@ -19111,6 +19111,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "tokio",
+ "windows-sys 0.59.0",
  "zylos-browser",
  "zylos-processos",
 ]

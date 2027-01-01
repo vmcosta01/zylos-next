@@ -108,6 +108,11 @@ pub fn achar_executavel() -> Option<PathBuf> {
 
 type Pendentes = Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>>;
 
+/// Sem janela, o Edge registra cada aba no Alt+Tab do Windows e não a retira ao fechar: a
+/// miniatura fica lá até o Explorer reiniciar (defeito 346). Com isto ele não registra. O
+/// navegador só obedece ao último `--disable-features`: quem precisar de outro junta os dois.
+pub const SEM_ABAS_NO_ALT_TAB: &str = "--disable-features=msWindowTabManagerPublic";
+
 /// Evento do navegador: (sessão, método, parâmetros).
 pub type Evento = (Option<String>, String, Value);
 
@@ -317,6 +322,7 @@ impl Navegador {
         if op.sem_janela {
             cmd.args([
                 "--headless=new",
+                SEM_ABAS_NO_ALT_TAB,
                 "--disable-gpu",
                 "--hide-scrollbars",
                 "--mute-audio",

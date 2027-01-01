@@ -6,6 +6,8 @@
 //! `pdf`, `login`, `form` ou o de um ataque; `form-3` roda só um. O navegador é o de `CHROME_BIN`,
 //! que aceita também o Edge.
 
+#[cfg(windows)]
+mod abas;
 mod acoes;
 mod ambiente;
 mod ataques;
@@ -16,7 +18,7 @@ mod sobras;
 
 use acoes::TIPOS_ACAO;
 use ambiente::Ambiente;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use ataques::{Bancada, TIPOS};
 
 const FORMULARIOS: &str = "form";
@@ -25,18 +27,29 @@ const FORMULARIOS: &str = "form";
 async fn main() -> Result<()> {
     #[cfg(windows)]
     let _registro = registro::Guardado::novo()?;
-    // Interrompido, o trabalho é solto no ponto em que está, e soltar encerra os processos.
-    tokio::select! {
-        fim = trabalho() => fim?,
-        _ = tokio::signal::ctrl_c() => bail!("interrompido"),
-    }
+    #[cfg(windows)]
+    let abas = abas::Abas::de_agora();
+    let fim = trabalho().await;
+    #[cfg(windows)]
+    let fim = fim.and(abas.conferir());
+    fim?;
     println!("tudo certo");
     Ok(())
 }
 
 async fn trabalho() -> Result<()> {
-    let ambiente = Ambiente::subir(&std::env::current_dir()?).await?;
-    let rodada = rodar(&ambiente).await;
+    let raiz = std::env::current_dir()?;
+    let mut parar = std::pin::pin!(tokio::signal::ctrl_c());
+    // Interrompida, a abertura é solta no ponto em que está, e soltar encerra os processos.
+    let ambiente = tokio::select! {
+        ambiente = Ambiente::subir(&raiz) => ambiente?,
+        _ = &mut parar => bail!("interrompido"),
+    };
+    // Interrompidos ou não, os testes terminam com o navegador fechado do jeito normal.
+    let rodada = tokio::select! {
+        rodada = rodar(&ambiente) => rodada,
+        _ = &mut parar => Err(anyhow!("interrompido")),
+    };
     let fechamento = ambiente.encerrar().await;
     rodada.and(fechamento)
 }

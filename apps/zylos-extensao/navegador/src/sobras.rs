@@ -1,8 +1,8 @@
 //! Nenhum processo do teste fica no computador depois dele (defeito 346).
 //!
-//! O navegador e o zylos ficam presos numa árvore, que morre com a suíte. Aberto como
-//! administrador, porém, o navegador se reabre por fora da árvore. Por isso a procura final é pela
-//! pasta de teste, que tem nome sorteado e aparece no comando de cada processo aberto por ela.
+//! O navegador e o zylos ficam presos numa árvore, que morre com a suíte. Um navegador que se
+//! reabra escapa dela. Por isso a procura final é pela pasta de teste, que tem nome sorteado e
+//! aparece no comando de cada processo aberto por ela.
 
 use anyhow::{Context, Result};
 use std::fs;

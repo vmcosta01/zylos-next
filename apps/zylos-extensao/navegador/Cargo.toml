@@ -17,5 +17,8 @@ tokio = { workspace = true, features = ["full"] }
 zylos-browser = { path = "../../../crates/zylos-browser" }
 zylos-processos = { path = "../../../crates/zylos-processos" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
 [lints]
 workspace = true
