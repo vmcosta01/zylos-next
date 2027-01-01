@@ -11,6 +11,10 @@ name: Desktop E2E
 # medidas (tamanho do instalador, memória, partida) vai para o resumo do job.
 #
 # Roda em x64 e em ARM64 (19.E8, runner `windows-11-arm`, compilação nativa).
+#
+# O teste leva uns 5 minutos; o resto é compilação. Por isso o app daqui sai com menos otimização
+# que o do release.yml, e todo domingo (ou à mão, com `completa`) os mesmos cenários rodam com a
+# otimização inteira do produto.
 
 on:
   pull_request:
@@ -23,10 +27,18 @@ on:
       - '.github/workflows/desktop-e2e.yml'
   push:
     branches: [master]
+  schedule:
+    - cron: '0 7 * * 0' # domingo, 4h de Brasília: a rodada completa
   workflow_dispatch:
+    inputs:
+      completa:
+        description: 'Compilar com a otimização inteira do produto (umas 2 horas)'
+        type: boolean
+        default: false
 
 concurrency:
-  group: desktop-e2e-${{ github.ref }}
+  # A rodada completa tem grupo próprio: um push no master não a cancela, nem ela a ele.
+  group: desktop-e2e-${{ github.ref }}${{ (github.event_name == 'schedule' || inputs.completa) && '-completa' || '' }}
   cancel-in-progress: true
 
 # Só leitura por padrão (F62.3); job que precisa de mais pede no próprio job.
@@ -49,15 +61,15 @@ jobs:
             alvo: aarch64-pc-windows-msvc
             driver: edgedriver_arm64.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.completa) && 180 || 120 }}
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
-      # Só neste job: sem LTO e com 16 unidades, o gateway compila em paralelo; o
-      # release.yml segue com a otimização inteira.
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+      # Fora da rodada completa, o gateway compila em paralelo, sem LTO e com menos otimização.
+      # Os valores da completa são os do [profile.release] no Cargo.toml.
+      CARGO_PROFILE_RELEASE_LTO: ${{ (github.event_name == 'schedule' || inputs.completa) && 'fat' || 'off' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (github.event_name == 'schedule' || inputs.completa) && '1' || '16' }}
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ (github.event_name == 'schedule' || inputs.completa) && '3' || '1' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -67,7 +79,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && !(github.event_name == 'schedule' || inputs.completa) }}
           key: desktop-e2e-${{ matrix.arq }}
       # O `ring` precisa do clang para ARM64 no Windows.
       - name: clang (ARM64)
