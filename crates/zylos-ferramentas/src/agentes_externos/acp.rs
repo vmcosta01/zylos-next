@@ -3,7 +3,7 @@
 //! Code, Codex, Gemini CLI, Hermes Agent, Antigravity pelos adaptadores ACP) vira uma opção de `codigo.delegar_acp`.
 //!
 //! O zylos é o cliente: abre o agente na pasta da tarefa (a cópia `git worktree` quando há
-//! edição) e atende o que ele pede dentro dessa pasta: arquivos (`fs/*`, escrita só com
+//! edição, ou uma cópia descartável em só leitura: nem todo agente pergunta antes de gravar) e atende o que ele pede dentro dessa pasta: arquivos (`fs/*`, escrita só com
 //! permissão de edição) e comandos (`terminal/*`, só com `edicao_com_comandos`). Cada
 //! `session/request_permission` do agente é decidido pelas permissões que a pessoa aprovou
 //! na chamada de `codigo.delegar_acp` (o pedido de aprovação mostra tarefa, pasta e
@@ -38,6 +38,17 @@ impl AgenteAcp {
             .unwrap_or_else(|| format!("{} (ACP)", ficha.nome));
         AgenteAcp { ficha, titulo }
     }
+}
+
+/// O `npm` da mesma instalação do `npx` da ficha (`npx.cmd` → `npm.cmd`).
+fn npm_ao_lado(npx: &str) -> String {
+    let caminho = Path::new(npx);
+    let nome = caminho
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(npx)
+        .replacen("npx", "npm", 1);
+    caminho.with_file_name(nome).to_string_lossy().into_owned()
 }
 
 /// Quanto tempo o agente tem para responder ao `initialize` e abrir a sessão.
@@ -188,13 +199,27 @@ impl AgenteExterno for AgenteAcp {
         &self.titulo
     }
 
+    fn le_numa_copia(&self) -> bool {
+        true
+    }
+
     async fn disponivel(&self) -> Disponibilidade {
         let f = &self.ficha;
         let achado = match f.pacote_npx() {
             // O `npx` existir não diz se o adaptador está na máquina: abre o node com ele.
             Some((pacote, false)) => {
                 let args = ["--no", "--package", pacote, "--", "node", "--version"];
-                match versao(&f.comando, &args).await {
+                let mut achou = versao(&f.comando, &args).await;
+                if achou.is_err() {
+                    // Com `--package` o npx não olha a pasta global, onde o `npm install -g` põe o
+                    // adaptador; sem ele, como na ficha, olha (291).
+                    let npm = npm_ao_lado(&f.comando);
+                    let global = ["ls", "-g", "--depth=0", pacote];
+                    if let Ok(v) = versao(&npm, &global).await {
+                        achou = Ok(v);
+                    }
+                }
+                match achou {
                     Ok(_) => Ok((None, "adaptador instalado".to_string())),
                     Err(e) => Err((
                         format!(
@@ -342,6 +367,43 @@ impl AgenteExterno for AgenteAcp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn npm_da_mesma_pasta() {
+        assert_eq!(npm_ao_lado("npx"), "npm");
+        assert_eq!(npm_ao_lado("npx.cmd"), "npm.cmd");
+        let esperado = Path::new("/opt/npx/bin").join("npm");
+        assert_eq!(npm_ao_lado("/opt/npx/bin/npx"), esperado.to_string_lossy());
+    }
+
+    /// 291: o adaptador posto com `npm install -g` é achado, e o que falta continua faltando.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn adaptador_global_conta_como_instalado() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let programa = |nome: &str, corpo: &str| {
+            let p = d.path().join(nome);
+            std::fs::write(&p, format!("#!/bin/sh\n{corpo}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let npx = programa("npx", "exit 1");
+        programa(
+            "npm",
+            "echo /lib; [ \"$1 $2 $3 $4\" = 'ls -g --depth=0 @x/ad@1.0.0' ]",
+        );
+        for (pacote, instalado) in [("@x/ad@1.0.0", true), ("@x/ad@2.0.0", false)] {
+            let ficha = FichaAgente {
+                comando: npx.clone(),
+                args: vec!["--no".into(), pacote.into()],
+                ..zylos_acp::fichas::de_fabrica().remove(0)
+            };
+            // "Text file busy": outro teste pode estar abrindo um processo bem nessa hora.
+            let d = AgenteAcp::novo(ficha).disponivel().await;
+            assert_eq!(d.instalado, instalado, "{pacote}: {d:?}");
+        }
+    }
 
     #[test]
     fn permissoes_por_tipo() {

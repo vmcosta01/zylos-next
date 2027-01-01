@@ -1,7 +1,8 @@
 //! Acha tabelas numa página de PDF pela posição dos textos (34.7). O PDF não diz o que é tabela:
-//! o que se vê são fileiras de textos curtos alinhados em colunas.
+//! o que se vê são bordas ou fileiras de textos curtos alinhados em colunas.
 
-use crate::pdf_xml::{Caixa, Linha};
+use crate::pdf_grade::Grade;
+use crate::pdf_xml::{Caixa, Linha, Pagina};
 
 pub struct TabelaPdf {
     pub caixa: Caixa,
@@ -18,8 +19,96 @@ struct Celula {
 
 type Fileira = Vec<Celula>;
 
-/// As tabelas da página, de cima para baixo.
-pub fn achar(linhas: &[Linha], largura_pagina: f32) -> Vec<TabelaPdf> {
+/// As tabelas da página: as que têm bordas, pelas bordas; as outras, pelo alinhamento.
+pub fn da_pagina(pagina: &Pagina) -> Vec<TabelaPdf> {
+    let mut out: Vec<TabelaPdf> = Vec::new();
+    let mut resto: Vec<usize> = (0..pagina.linhas.len()).collect();
+    for g in &pagina.grades {
+        if let Some(t) = riscada(g, &pagina.linhas, &resto) {
+            resto.retain(|i| !t.usadas.contains(i));
+            out.push(t);
+        }
+    }
+    let linhas: Vec<Linha> = resto.iter().map(|i| pagina.linhas[*i].clone()).collect();
+    for mut t in achar(&linhas, pagina.largura) {
+        t.usadas.iter_mut().for_each(|i| *i = resto[*i]);
+        out.push(t);
+    }
+    out
+}
+
+/// A tabela da grade, com as linhas de texto que ainda estão livres.
+fn riscada(g: &Grade, linhas: &[Linha], livres: &[usize]) -> Option<TabelaPdf> {
+    let mut celulas: Vec<Vec<Vec<usize>>> = vec![vec![Vec::new(); g.colunas()]; g.fileiras()];
+    let mut usadas = Vec::new();
+    for &i in livres {
+        if let Some((f, c)) = g.celula(&linhas[i].caixa) {
+            celulas[f][c].push(i);
+            usadas.push(i);
+        }
+    }
+    let total = g.colunas() * g.fileiras();
+    let cheias = celulas.iter().flatten().filter(|c| !c.is_empty()).count();
+    let fileiras_com_texto = celulas
+        .iter()
+        .filter(|f| f.iter().any(|c| !c.is_empty()))
+        .count();
+    let palavras: usize = usadas
+        .iter()
+        .map(|i| linhas[*i].texto.split_whitespace().count())
+        .sum();
+    // Quase vazia é a malha de um gráfico; com muito texto por célula, é moldura de página.
+    if fileiras_com_texto < 2 || cheias < 3 || cheias * 3 < total || palavras > 40 * cheias {
+        return None;
+    }
+    // Borda dupla dá uma faixa estreita e vazia.
+    let vazia = |c: usize| celulas.iter().all(|f| f[c].is_empty()) && g.estreita(c);
+    let ficam: Vec<usize> = (0..g.colunas()).filter(|c| !vazia(*c)).collect();
+    let grade: Vec<Vec<String>> = celulas
+        .iter()
+        .filter(|f| f.iter().any(|c| !c.is_empty()))
+        .map(|f| ficam.iter().map(|c| texto_da(&f[*c], linhas)).collect())
+        .collect();
+    // Traço de margem e balão de comentário fazem grade com uma coluna só de texto.
+    let colunas_com_texto = ficam
+        .iter()
+        .filter(|c| celulas.iter().any(|f| !f[**c].is_empty()))
+        .count();
+    (colunas_com_texto >= 2).then(|| TabelaPdf {
+        caixa: g.caixa,
+        markdown: markdown(&grade),
+        usadas,
+    })
+}
+
+/// O texto da célula, de cima para baixo e da esquerda para a direita.
+fn texto_da(celula: &[usize], linhas: &[Linha]) -> String {
+    let mut ls: Vec<&Linha> = celula.iter().map(|i| &linhas[*i]).collect();
+    ls.sort_by(|a, b| a.caixa.centro_y().total_cmp(&b.caixa.centro_y()));
+    let mesma = |a: &&Linha, b: &&Linha| {
+        b.caixa.centro_y() - a.caixa.centro_y() < a.caixa.altura().min(b.caixa.altura()) / 2.0
+    };
+    let mut textos = Vec::with_capacity(ls.len());
+    for fileira in ls.chunk_by_mut(mesma) {
+        fileira.sort_by(|a, b| a.caixa.x0.total_cmp(&b.caixa.x0));
+        textos.extend(fileira.iter().map(|l| l.texto.as_str()));
+    }
+    textos.join(" ")
+}
+
+fn markdown(grade: &[Vec<String>]) -> String {
+    let escrever = |f: &Vec<String>| {
+        let campos: Vec<String> = f.iter().map(|c| c.replace('|', "\\|")).collect();
+        format!("| {} |", campos.join(" | "))
+    };
+    let mut saida: Vec<String> = grade.iter().map(escrever).collect();
+    let colunas = grade.first().map_or(0, Vec::len);
+    saida.insert(1, format!("|{}", "---|".repeat(colunas)));
+    saida.join("\n")
+}
+
+/// As tabelas sem borda, de cima para baixo.
+fn achar(linhas: &[Linha], largura_pagina: f32) -> Vec<TabelaPdf> {
     let mut alturas: Vec<f32> = linhas.iter().map(|l| l.caixa.altura()).collect();
     alturas.sort_by(f32::total_cmp);
     let Some(&altura) = alturas.get(alturas.len() / 2).filter(|a| **a > 0.0) else {
@@ -188,18 +277,12 @@ fn tabela(fs: &[Fileira], linhas: &[Linha], altura: f32, largura: f32) -> Option
     if !parece_tabela(&grade) {
         return None;
     }
-    let escrever = |f: &Vec<String>| {
-        let campos: Vec<String> = f.iter().map(|c| c.replace('|', "\\|")).collect();
-        format!("| {} |", campos.join(" | "))
-    };
-    let mut saida: Vec<String> = grade.iter().map(escrever).collect();
-    saida.insert(1, format!("|{}", "---|".repeat(colunas.len())));
     let mut usadas: Vec<usize> = fs.iter().flatten().flat_map(|c| c.linhas.clone()).collect();
     usadas.sort_unstable();
     let caixa = fs.iter().map(|f| caixa_da(f)).reduce(|a, b| a.unir(&b))?;
     Some(TabelaPdf {
         caixa,
-        markdown: saida.join("\n"),
+        markdown: markdown(&grade),
         usadas,
     })
 }
@@ -316,5 +399,43 @@ mod testes {
         assert!(achar(&formulario, 600.0).is_empty());
         let precos = duas((0.0, 50.0), (100.0, 200.0), "Item", "R$ 10,00");
         assert_eq!(achar(&precos, 600.0).len(), 1);
+    }
+
+    #[test]
+    fn tabela_com_bordas_vale_pelas_bordas() {
+        let risco = |x0, y0, x1, y1| Caixa { x0, y0, x1, y1 };
+        let mut riscos: Vec<Caixa> = [0.0, 20.0, 40.0, 60.0]
+            .map(|y| risco(0.0, y, 300.0, y + 1.0))
+            .to_vec();
+        riscos.extend([0.0, 150.0, 300.0].map(|x| risco(x, 0.0, x + 1.0, 60.0)));
+        let grades = crate::pdf_grade::achar(&riscos);
+        let mut linhas = vec![
+            linha("Item", 5.0, 30.0, 5.0),
+            linha("Valor", 155.0, 180.0, 5.0),
+            linha("Descrição que quase", 5.0, 100.0, 21.0),
+            linha("toca a borda", 5.0, 149.0, 30.0),
+            linha("7,00", 151.0, 175.0, 25.0),
+            linha("Total", 5.0, 30.0, 45.0),
+            linha("7,00", 151.0, 175.0, 45.0),
+            linha("Fora da tabela.", 5.0, 100.0, 70.0),
+        ];
+        let mut p = Pagina {
+            largura: 600.0,
+            linhas: linhas.clone(),
+            grades,
+            ..Default::default()
+        };
+        let ts = da_pagina(&p);
+        assert_eq!(ts.len(), 1);
+        assert_eq!(
+            ts[0].markdown,
+            "| Item | Valor |\n|---|---|\n\
+             | Descrição que quase toca a borda | 7,00 |\n| Total | 7,00 |"
+        );
+        assert_eq!(ts[0].usadas, (0..7).collect::<Vec<_>>());
+        // A malha de um gráfico não tem texto dentro.
+        linhas.truncate(1);
+        p.linhas = linhas;
+        assert!(da_pagina(&p).is_empty());
     }
 }

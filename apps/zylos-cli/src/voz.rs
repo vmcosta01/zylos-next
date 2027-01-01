@@ -1,23 +1,37 @@
-//! `zylos voz`: baixa a voz do zylos e fala um texto num arquivo wav, sem o gateway.
+//! `zylos voz`: baixa as vozes do zylos e fala um texto num arquivo wav, sem o gateway.
 //!
-//! A pronúncia vem do `espeak-ng`, um programa à parte que a pessoa instala (`ZYLOS_ESPEAK`
-//! aponta outro executável).
+//! A pronúncia da Faber, da Grace e do Thiago vem do `espeak-ng`, um programa à parte que a
+//! pessoa instala (`ZYLOS_ESPEAK` aponta outro executável).
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
-use zylos_rag::voz::{self, Voz};
+use zylos_contrato::voz::{timbre, Timbre, TIMBRES};
+use zylos_rag::voz::locutor::{self, Locutor};
+use zylos_rag::voz::programa_espeak;
+
+fn ler_voz(id: &str) -> Result<Timbre, String> {
+    timbre(id).ok_or_else(|| {
+        let ids = TIMBRES.map(|t| t.id).join(", ");
+        format!("as vozes são: {ids}")
+    })
+}
 
 #[derive(Subcommand)]
 pub enum VozAcao {
-    /// Baixa a voz Faber e os dados de pronúncia (~100 MB; ficam 64 MB), conferindo o SHA-256
-    Baixar,
-    /// Mostra se a voz está instalada e qual espeak-ng seria usado
+    /// Baixa uma voz (a Faber tem ~100 MB; `estado` mostra as outras), conferindo o SHA-256
+    Baixar {
+        #[arg(default_value = "faber", value_parser = ler_voz)]
+        voz: Timbre,
+    },
+    /// Mostra as vozes, quais já foram baixadas e qual espeak-ng seria usado
     Estado,
     /// Fala um texto e grava o áudio
     Falar {
         texto: String,
+        #[arg(long, default_value = "faber", value_parser = ler_voz)]
+        voz: Timbre,
         /// Onde gravar o áudio
         #[arg(long, default_value = "voz.wav")]
         saida: PathBuf,
@@ -27,35 +41,45 @@ pub enum VozAcao {
 pub async fn rodar(
     json: bool,
     acao: VozAcao,
-    ambiente: &dyn Fn(&str) -> Option<String>,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<()> {
-    let pasta = voz::pasta(ambiente);
-    let programa = voz::programa_espeak(ambiente);
     match acao {
-        VozAcao::Baixar => {
-            voz::baixar(&pasta).await.map_err(anyhow::Error::msg)?;
-            println!("Voz pronta em {}", pasta.display());
+        VozAcao::Baixar { voz } => {
+            locutor::baixar(voz.programa, ambiente)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            println!("Voz {} pronta", voz.nome);
         }
         VozAcao::Estado => {
-            let baixada = voz::presente(&pasta);
+            let baixada = |t: &Timbre| locutor::presente(t.programa, ambiente);
+            let espeak = programa_espeak(ambiente);
             if json {
-                let v = serde_json::json!({
-                    "voz": "faber", "baixada": baixada, "pasta": pasta, "espeak": programa,
+                let vozes = TIMBRES.map(|t| {
+                    serde_json::json!({
+                        "voz": t.id,
+                        "baixada": baixada(&t),
+                        "megabytes": t.programa.megabytes(),
+                        "pasta": locutor::pasta(t.programa, ambiente),
+                    })
                 });
+                let v = serde_json::json!({ "vozes": vozes, "espeak": espeak });
                 println!("{v:#}");
             } else {
-                println!(
-                    "Voz Faber: {}\nPasta: {}\nespeak-ng: {}",
-                    if baixada { "baixada" } else { "não baixada" },
-                    pasta.display(),
-                    programa.display()
-                );
+                for t in TIMBRES {
+                    let estado = if baixada(&t) {
+                        "baixada".to_string()
+                    } else {
+                        format!("não baixada ({} MB)", t.programa.megabytes())
+                    };
+                    println!("{} ({}, {}): {estado}", t.nome, t.id, t.descricao);
+                }
+                println!("espeak-ng: {}", espeak.display());
             }
         }
-        VozAcao::Falar { texto, saida } => {
-            let audio =
-                tokio::task::spawn_blocking(move || Voz::carregar(&pasta, programa)?.falar(&texto))
-                    .await??;
+        VozAcao::Falar { texto, voz, saida } => {
+            let audio = tokio::task::block_in_place(|| {
+                Locutor::carregar(voz.programa, ambiente)?.falar(voz, &texto)
+            })?;
             std::fs::write(&saida, audio).with_context(|| format!("{}", saida.display()))?;
             println!("Áudio em {}", saida.display());
         }

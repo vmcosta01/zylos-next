@@ -11,6 +11,10 @@ name: Desktop E2E
 # medidas (tamanho do instalador, memória, partida) vai para o resumo do job.
 #
 # Roda em x64 e em ARM64 (19.E8, runner `windows-11-arm`, compilação nativa).
+#
+# O teste leva uns 5 minutos; o resto é compilação. Por isso o app daqui sai com menos otimização
+# que o do release.yml, e todo domingo (ou à mão, com `completa`) os mesmos cenários rodam com a
+# otimização inteira do produto.
 
 on:
   pull_request:
@@ -23,10 +27,18 @@ on:
       - '.github/workflows/desktop-e2e.yml'
   push:
     branches: [master]
+  schedule:
+    - cron: '0 7 * * 0' # domingo, 4h de Brasília: a rodada completa
   workflow_dispatch:
+    inputs:
+      completa:
+        description: 'Compilar com a otimização inteira do produto (umas 2 horas)'
+        type: boolean
+        default: false
 
 concurrency:
-  group: desktop-e2e-${{ github.ref }}
+  # A rodada completa tem grupo próprio: um push no master não a cancela, nem ela a ele.
+  group: desktop-e2e-${{ github.ref }}${{ (github.event_name == 'schedule' || inputs.completa) && '-completa' || '' }}
   cancel-in-progress: true
 
 # Só leitura por padrão (F62.3); job que precisa de mais pede no próprio job.
@@ -49,10 +61,15 @@ jobs:
             alvo: aarch64-pc-windows-msvc
             driver: edgedriver_arm64.zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.completa) && 180 || 120 }}
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      # Fora da rodada completa, o gateway compila em paralelo, sem LTO e com menos otimização.
+      # Os valores da completa são os do [profile.release] no Cargo.toml.
+      CARGO_PROFILE_RELEASE_LTO: ${{ (github.event_name == 'schedule' || inputs.completa) && 'fat' || 'off' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (github.event_name == 'schedule' || inputs.completa) && '1' || '16' }}
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ (github.event_name == 'schedule' || inputs.completa) && '3' || '1' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -62,7 +79,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && !(github.event_name == 'schedule' || inputs.completa) }}
           key: desktop-e2e-${{ matrix.arq }}
       # O `ring` precisa do clang para ARM64 no Windows.
       - name: clang (ARM64)
@@ -110,10 +127,16 @@ jobs:
           Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\edgedriver" -Force
           & "$env:RUNNER_TEMP\edgedriver\msedgedriver.exe" --version
 
-      - name: Gateway como sidecar
+      # O painel (WASM) não depende do gateway: os dois compilam ao mesmo tempo. A saída do
+      # painel sai inteira no fim, também quando ele falha.
+      - name: Gateway como sidecar e painel
         shell: bash
         run: |
+          (cd apps/zylos-cockpit && trunk build --release) > "$RUNNER_TEMP/painel.log" 2>&1 &
+          painel=$!
           cargo build --release --locked -p zylos-gateway
+          wait "$painel" || { cat "$RUNNER_TEMP/painel.log"; echo "::error::o painel não compilou"; exit 1; }
+          cat "$RUNNER_TEMP/painel.log"
           mkdir -p apps/zylos-desktop/src-tauri/binaries
           cp target/release/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-${{ matrix.alvo }}.exe
 
@@ -133,8 +156,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/teste.key")"
           export TAURI_SIGNING_PRIVATE_KEY
           export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+          # O painel já está em apps/zylos-cockpit/dist: nenhuma das duas versões o refaz.
+          # A 1.0.0 tem a compressão do produto, porque o relatório mede o tamanho dela; a 1.0.1
+          # só serve para atualizar, e o zlib poupa uns 2 minutos.
           for v in 1.0.0 1.0.1; do
-            cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
+            compressao=lzma; [ "$v" = 1.0.0 ] || compressao=zlib
+            cargo tauri build --config "{\"version\":\"$v\",\"build\":{\"beforeBuildCommand\":null},\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"],\"windows\":{\"nsis\":{\"compression\":\"$compressao\"}}},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
             mkdir -p "$RUNNER_TEMP/v$v"
             cp ../../../target/release/bundle/nsis/Zylos_${v}_${{ matrix.arq }}-setup.exe* "$RUNNER_TEMP/v$v/"
           done

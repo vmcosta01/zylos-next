@@ -33,8 +33,51 @@ pub fn arrumar(texto: &str) -> String {
     saida
 }
 
-/// O valor que começa em `i`, já escrito, e onde ele termina.
+/// O valor que começa em `i`, já escrito e com os centavos falados à parte, e onde ele termina.
 fn valor_em(c: &[char], i: usize) -> Option<(String, usize)> {
+    let (_, inicio) = marcadores(c, i);
+    if let Some((cc, fim)) = centavos_falados(c, inicio) {
+        // Em "20 a 35 centavos" e "dois reais e 35 centavos", escrever só o fim confunde.
+        return (!depois_de_ligacao(c, i)).then(|| (format!("R$ 0,{cc:02}"), fim));
+    }
+    let (valor, fim) = reais_em(c, i)?;
+    if valor.contains(',') {
+        return Some((valor, fim));
+    }
+    let mut resto = pular_espacos(c, fim);
+    let (ligacao, depois) = palavra_em(c, resto);
+    if ligacao == "e" {
+        resto = pular_espacos(c, depois);
+    }
+    Some(match centavos_falados(c, resto) {
+        Some((cc, fim)) => (format!("{valor},{cc:02}"), fim),
+        None => (valor, fim),
+    })
+}
+
+/// "35 centavos" em `i`: quantos e onde termina.
+fn centavos_falados(c: &[char], i: usize) -> Option<(u8, usize)> {
+    let (digitos, None, fim) = numero(c, i)? else {
+        return None;
+    };
+    let cc: u8 = digitos.parse().ok()?;
+    let (palavra, fim) = palavra_em(c, pular_espacos(c, fim));
+    ((1..100).contains(&cc) && e_centavo(&palavra)).then_some((cc, fim))
+}
+
+fn e_centavo(palavra: &str) -> bool {
+    matches!(palavra, "centavo" | "centavos")
+}
+
+/// A palavra antes de `i` é "e", "a" ou "ou"?
+fn depois_de_ligacao(c: &[char], i: usize) -> bool {
+    let antes: String = c[i.saturating_sub(10)..i].iter().collect();
+    let ultima = antes.split_whitespace().next_back().unwrap_or_default();
+    matches!(ultima.to_lowercase().as_str(), "e" | "a" | "ou")
+}
+
+/// O valor em reais que começa em `i`, sem os centavos falados à parte.
+fn reais_em(c: &[char], i: usize) -> Option<(String, usize)> {
     let (antes, inicio) = marcadores(c, i);
     if inicio == i && parte_de_numero(c, i) {
         return None;
@@ -80,7 +123,7 @@ fn com_escala(c: &[char], mut i: usize) -> Option<(u64, usize)> {
         let escala = escala(&palavra);
         // Cada parte cabe na anterior: em "20 mil e 30 mil reais" são dois valores.
         let parte = valor.checked_mul(escala.unwrap_or(1))?;
-        let ano = escala.is_some() && valor > 999; // "em 2026 mil reais"
+        let ano = escala.is_some() && (1900..2100).contains(&valor); // "em 2026 mil reais"
         if centavos.is_some() || valor == 0 || ano || parte >= menor {
             return None;
         }
@@ -282,7 +325,7 @@ pub fn tem_valor(texto: &str) -> bool {
         let algarismo_depois = palavras.get(i + 1).is_some_and(|n| algarismo(n));
         tem_centavos(p)
             || (p == "r" && algarismo_depois)
-            || matches!(p.as_str(), "centavo" | "centavos")
+            || e_centavo(p)
             || (p.strip_prefix('r').is_some_and(algarismo)
                 && palavras.get(i + 1).is_some_and(|n| escala(n).is_some()))
             || (e_real(p) && (algarismo_depois || antes.is_some_and(|n| e_numero(n))))
@@ -387,6 +430,13 @@ mod testes {
             ("de R150 mil reais", "de R$ 150.000"),
             ("foi 17500 $, à vista", "foi R$ 17.500, à vista"),
             ("3 milhões de reais", "R$ 3.000.000"),
+            ("vale 1500 mil reais", "vale R$ 1.500.000"),
+            ("sai por 35 centavos.", "sai por R$ 0,35."),
+            ("R$ 35 centavos", "R$ 0,35"),
+            ("1 centavo", "R$ 0,01"),
+            ("20 reais e 35 centavos", "R$ 20,35"),
+            ("87 mil reais e 5 centavos", "R$ 87.000,05"),
+            ("R$ 20 e 35 pessoas", "R$ 20 e 35 pessoas"),
             ("20 mil e 500 reais", "R$ 20.500"),
             ("R$ 150 mil reais", "R$ 150.000"),
             ("entre 20 mil ou 30 mil reais", "entre 20 mil ou R$ 30.000"),
@@ -406,6 +456,9 @@ mod testes {
             "1,5 milhão de reais",
             "87 mil pessoas reais",
             "em 2026 mil reais",
+            "de 20 a 35 centavos",
+            "dois reais e 35 centavos",
+            "150 centavos",
             "1 milhão e meio de reais",
             "0 mil e 500 reais",
             "US 500 $",

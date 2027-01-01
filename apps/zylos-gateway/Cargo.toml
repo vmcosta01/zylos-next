@@ -63,7 +63,7 @@ zylos-ponte = { workspace = true }
 zylos-juridico = { workspace = true }
 zylos-juridico-ferramentas = { workspace = true }
 zylos-browser-persistent = { workspace = true }
-zylos-rag = { workspace = true }
+zylos-rag = { workspace = true, features = ["vozes"] }
 zylos-fala = { workspace = true }
 zylos-gravacao = { workspace = true }
 zylos-grafo = { workspace = true }

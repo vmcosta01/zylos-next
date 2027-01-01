@@ -361,6 +361,7 @@ fn ler_png(png: &[u8], pagina: &Pagina, modo: &str, tesseract: &str) -> Result<P
         trechos: palavras(&String::from_utf8_lossy(&saida.stdout), escala),
         figuras: Vec::new(),
         ilegiveis: 0,
+        riscos: Vec::new(),
     })
 }
 

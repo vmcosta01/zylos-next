@@ -32,6 +32,19 @@ pub struct ArquivoModelo {
     pub bytes: u64,
 }
 
+impl ArquivoModelo {
+    /// Um arquivo com o mesmo nome aqui e lá.
+    #[cfg(feature = "vozes")]
+    pub(crate) const fn igual(nome: &'static str, sha256: &'static str, bytes: u64) -> Self {
+        ArquivoModelo {
+            nome,
+            remoto: nome,
+            sha256,
+            bytes,
+        }
+    }
+}
+
 /// Um modelo de embeddings local.
 #[derive(Debug, Clone, Copy)]
 pub struct Especificacao {

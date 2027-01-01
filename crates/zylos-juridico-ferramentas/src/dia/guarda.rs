@@ -23,7 +23,7 @@ pub(super) struct Dados {
 }
 
 /// Solta ao cair o arquivo devolvido.
-fn trancar(pasta: &Path) -> Result<File> {
+pub(crate) fn trancar(pasta: &Path) -> Result<File> {
     criar_pasta(pasta)?;
     let trava = abrir_trava(&pasta.join("registros.lock"))?;
     trava.lock().context("trancando registros.lock")?;

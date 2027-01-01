@@ -68,6 +68,36 @@ async fn subir_modelo_falso() -> Result<String> {
     Ok(format!("http://{end}"))
 }
 
+/// O gateway com casa própria em `pasta`: nada vai para o `~/.zylos` de quem roda (execuções,
+/// cofre, evidências e auditoria ficam ali). Espera `bots/`, `provedores.toml`, `hermes/` e
+/// `projeto/` nessa pasta.
+pub fn comando_do_gateway(binario: &Path, pasta: &Path, porta: u16) -> Command {
+    let mut c = Command::new(binario);
+    c.current_dir(pasta)
+        .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
+        .env("ZYLOS_DADOS", pasta)
+        .env("HOME", pasta)
+        .env("USERPROFILE", pasta)
+        .env("ZYLOS_BOTS_DIR", pasta.join("bots"))
+        .env("ZYLOS_PROVEDORES", pasta.join("provedores.toml"))
+        .env("HERMES_HOME", pasta.join("hermes"))
+        .env("ZYLOS_SHUTDOWN_TIMEOUT_SECS", "2")
+        // O teste não roda código; sem isso o gateway baixaria e compilaria o Python
+        // WASM (26 MB, build debug) na casa temporária a cada rodada, disputando CPU
+        // com o Chrome.
+        .env("ZYLOS_RUNTIMES_DOWNLOAD", "0")
+        // A pasta dos gatilhos do teste de Preferências.
+        .env("ZYLOS_PASTAS_APROVADAS", pasta.join("projeto"))
+        // As 49 abas abrem no mesmo navegador (um só IP) e as consultas periódicas das
+        // abas anteriores somam com a rajada da aba nova: com o limite padrão (100 por
+        // segundo) uma aba chegou a levar 429 em tudo no CI.
+        .env("ZYLOS_RATE_LIMIT_RPS", "1000")
+        .env_remove("ZYLOS_AUTH_SECRET")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    c
+}
+
 /// O gateway rodando numa pasta de dados temporária (some junto com o valor).
 pub struct Gateway {
     pub url: String,
@@ -109,35 +139,11 @@ impl Gateway {
         std::fs::create_dir_all(&projeto)?;
         let porta = porta_livre()?;
         let log = std::fs::File::create(saida.join("gateway.log"))?;
-        let filho = Command::new(binario)
-            .current_dir(dados.path())
-            .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
-            .env("ZYLOS_DADOS", dados.path())
+        let filho = comando_do_gateway(binario, dados.path(), porta)
             .env("ZYLOS_COCKPIT_DIR", "")
-            // Casa própria: nada do teste vai para o `~/.zylos` de quem roda (execuções,
-            // cofre, evidências, auditoria ficam na pasta temporária).
-            .env("HOME", dados.path())
-            .env("USERPROFILE", dados.path())
-            .env("ZYLOS_BOTS_DIR", dados.path().join("bots"))
-            .env("ZYLOS_PROVEDORES", dados.path().join("provedores.toml"))
-            .env("HERMES_HOME", &hermes)
-            .env("ZYLOS_SHUTDOWN_TIMEOUT_SECS", "2")
-            // O teste não roda código; sem isso o gateway baixaria e compilaria o Python
-            // WASM (26 MB, build debug) na casa temporária a cada rodada, disputando CPU
-            // com o Chrome.
-            .env("ZYLOS_RUNTIMES_DOWNLOAD", "0")
-            // A pasta dos gatilhos do teste de Preferências.
-            .env("ZYLOS_PASTAS_APROVADAS", &projeto)
-            // As 49 abas abrem no mesmo navegador (um só IP) e as consultas periódicas das
-            // abas anteriores somam com a rajada da aba nova: com o limite padrão (100 por
-            // segundo) uma aba chegou a levar 429 em tudo no CI.
-            .env("ZYLOS_RATE_LIMIT_RPS", "1000")
-            .env_remove("ZYLOS_AUTH_SECRET")
             .env("RUST_LOG", "warn")
-            .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log)
-            .kill_on_drop(true)
             .spawn()
             .with_context(|| format!("rodar {}", binario.display()))?;
         let url = format!("http://127.0.0.1:{porta}");

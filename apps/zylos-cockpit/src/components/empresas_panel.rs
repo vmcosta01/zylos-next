@@ -76,6 +76,40 @@ fn arvore(v: &Value) -> AnyView {
 
 const EXEMPLO: &str = "nome = \"redacao\"\nmissao = \"Publicar um post técnico por semana\"\norcamento_mensal_usd = 10.0\n\n[[cargos]]\nid = \"editor\"\ntitulo = \"Editor-chefe\"\nbot = \"editor\"\n\n[[cargos]]\nid = \"redator\"\ntitulo = \"Redator\"\nbot = \"redator\"\nchefe = \"editor\"\n";
 
+/// A falha que veio numa resposta 200: a tarefa trabalhada, ou as do pulso, que terminaram em
+/// `falhou`. O pedido deu certo, mas o trabalho não.
+fn falha_na_resposta(v: &Value) -> Option<String> {
+    let varias = v["trabalhadas"].as_array().map(Vec::as_slice);
+    let falhas: Vec<&Value> = varias
+        .unwrap_or(std::slice::from_ref(v))
+        .iter()
+        .filter(|t| t["situacao"] == "falhou")
+        .collect();
+    let t = falhas.first()?;
+    let id = &t["id"];
+    let motivo = crate::ui_error::user_message(t["erro"].as_str().unwrap_or_default());
+    // O erro do provedor costuma trazer JSON, que a frase não mostra; o cartão mostra inteiro.
+    let mut frase = if motivo == crate::ui_error::GENERIC_MSG {
+        crate::tf!(
+            "A tarefa #{id} falhou. O motivo está no cartão dela.",
+            "Task #{id} failed. The reason is on its card."
+        )
+    } else {
+        crate::tf!(
+            "A tarefa #{id} falhou: {motivo}",
+            "Task #{id} failed: {motivo}"
+        )
+    };
+    let resto = falhas.len() - 1;
+    if resto > 0 {
+        frase.push_str(&crate::tf!(
+            " Outras que falharam: {resto}.",
+            " Others that failed: {resto}."
+        ));
+    }
+    Some(frase)
+}
+
 #[component]
 pub fn PainelEmpresas() -> impl IntoView {
     let lista = RwSignal::new(Vec::<Value>::new());
@@ -132,8 +166,17 @@ pub fn PainelEmpresas() -> impl IntoView {
         falha.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
-                Ok(_) => aviso.set(Some(ok.into())),
-                Err(e) => falha.set(Some(msg(e))),
+                Ok(v) => match falha_na_resposta(&v) {
+                    Some(f) => {
+                        aviso.set(None);
+                        falha.set(Some(f));
+                    }
+                    None => aviso.set(Some(ok.into())),
+                },
+                Err(e) => {
+                    aviso.set(None);
+                    falha.set(Some(msg(e)));
+                }
             }
             ocupado.set(false);
             atualizar();
@@ -264,16 +307,16 @@ pub fn PainelEmpresas() -> impl IntoView {
                                     })}
                                     {aberta_ou_falhou.then(|| view! {
                                         <button class="btn btn-sm" prop:disabled=move || ocupado.get() on:click=move |_| {
-                                            if let Some(c) = caminho(&format!("/tarefas/{id}/trabalhar")) { acao(c, json!({}), "Tarefa trabalhada."); }
+                                            if let Some(c) = caminho(&format!("/tarefas/{id}/trabalhar")) { acao(c, json!({}), crate::t!("Tarefa trabalhada.", "Task done.")); }
                                         }>{crate::t!("Trabalhar", "Work")}</button>
                                     })}
                                     {(s == "aguardando").then(|| view! {
                                         <div class="timeline-row">
                                             <button class="btn btn-sm btn-primary" on:click=move |_| {
-                                                if let Some(c) = caminho(&format!("/tarefas/{id}/decidir")) { acao(c, json!({"aprovar": true}), "Aprovada."); }
+                                                if let Some(c) = caminho(&format!("/tarefas/{id}/decidir")) { acao(c, json!({"aprovar": true}), crate::t!("Aprovada.", "Approved.")); }
                                             }>{crate::t!("Aprovar", "Approve")}</button>
                                             <button class="btn btn-sm" on:click=move |_| {
-                                                if let Some(c) = caminho(&format!("/tarefas/{id}/decidir")) { acao(c, json!({"aprovar": false}), "Recusada."); }
+                                                if let Some(c) = caminho(&format!("/tarefas/{id}/decidir")) { acao(c, json!({"aprovar": false}), crate::t!("Recusada.", "Rejected.")); }
                                             }>{crate::t!("Recusar", "Reject")}</button>
                                         </div>
                                     })}
@@ -295,12 +338,12 @@ pub fn PainelEmpresas() -> impl IntoView {
                                     prop:value=move || meta.get() on:input=move |ev| meta.set(event_target_value(&ev)) />
                                 <button class="btn btn-primary" prop:disabled=move || ocupado.get() on:click=move |_| {
                                     if let Some(c) = caminho("/metas") {
-                                        acao(c, json!({"texto": meta.get_untracked()}), "O chefe planejou as tarefas.");
+                                        acao(c, json!({"texto": meta.get_untracked()}), crate::t!("O chefe planejou as tarefas.", "The manager planned the tasks."));
                                         meta.set(String::new());
                                     }
                                 }>{crate::t!("Dar a meta", "Give the goal")}</button>
                                 <button class="btn" prop:disabled=move || ocupado.get() on:click=move |_| {
-                                    if let Some(c) = caminho("/pulso") { acao(c, json!({"ate_acabar": true}), "Pulso terminado."); }
+                                    if let Some(c) = caminho("/pulso") { acao(c, json!({"ate_acabar": true}), crate::t!("Pulso terminado.", "Pulse finished.")); }
                                 }>{crate::t!("Pulso", "Pulse")}</button>
                                 <button class="btn" on:click=move |_| {
                                     if let Some(c) = caminho("/relatorio") {
@@ -346,5 +389,29 @@ mod tests {
         assert!(s.contains("25%"), "{s}");
         assert_eq!(uso_orcamento(20.0, Some(10.0)).0, 100.0);
         assert!(uso_orcamento(1.0, None).1.contains("sem limite"));
+    }
+
+    #[test]
+    fn tarefa_que_falhou_nao_vira_sucesso() {
+        let falhou = json!({"id": 2, "situacao": "falhou", "erro": "o bot redator não existe"});
+        let feita = json!({"id": 1, "situacao": "feita"});
+        assert_eq!(
+            falha_na_resposta(&falhou).as_deref(),
+            Some("A tarefa #2 falhou: o bot redator não existe")
+        );
+        assert_eq!(falha_na_resposta(&feita), None);
+        let do_provedor = json!({"id": 3, "situacao": "falhou",
+            "erro": r#"o provedor recusou (HTTP 400): {"error":{"message":"x"}}"#});
+        assert_eq!(
+            falha_na_resposta(&do_provedor).as_deref(),
+            Some("A tarefa #3 falhou. O motivo está no cartão dela.")
+        );
+        let pulso = json!({"trabalhadas": [feita, falhou, falhou]});
+        let f = falha_na_resposta(&pulso).unwrap_or_default();
+        assert!(
+            f.contains("#2") && f.ends_with("Outras que falharam: 1."),
+            "{f}"
+        );
+        assert_eq!(falha_na_resposta(&json!({"trabalhadas": []})), None);
     }
 }

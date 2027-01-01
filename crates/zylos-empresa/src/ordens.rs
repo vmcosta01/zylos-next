@@ -101,7 +101,7 @@ impl Ordens {
 }
 
 fn gasto(q: &Quadro) -> f64 {
-    q.tarefas.iter().map(|t| t.custo_usd).sum()
+    q.tarefas.iter().fold(0.0, |soma, t| soma + t.custo_usd)
 }
 
 /// Todas as conversas acabaram: há ao menos uma tarefa que terminou e nenhuma

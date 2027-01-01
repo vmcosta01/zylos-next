@@ -71,6 +71,20 @@ pub fn texto_do_problema(status: u16, corpo: &str) -> String {
     }
 }
 
+/// O texto de erro das telas que não pedem o motivo: o da recusa (4xx) vem junto assim mesmo,
+/// porque sem ele a pessoa só veria "HTTP 409". Falta de login e falha do servidor seguem só com
+/// o código, que vira frase em [`crate::ui_error::user_message`].
+fn texto_da_recusa(status: u16, corpo: &str) -> String {
+    let motivo = texto_do_problema(status, corpo);
+    let legivel = crate::ui_error::user_message(&motivo) != crate::ui_error::GENERIC_MSG;
+    let recusa = (400..500).contains(&status) && !crate::auth::is_auth_denied(status);
+    if recusa && legivel {
+        motivo
+    } else {
+        format!("HTTP {status}")
+    }
+}
+
 /// O valor de uma resposta sem corpo: `null` (serve para `serde_json::Value`, `Option<_>` e `()`).
 fn sem_corpo<T: DeserializeOwned>() -> Result<T, String> {
     serde_json::from_value(serde_json::Value::Null)
@@ -137,10 +151,11 @@ async fn enviar(
     let resp = mandar(metodo, path, corpo).await?;
     if !resp.ok() {
         let status = resp.status();
+        let corpo = resp.text().await.unwrap_or_default();
         let texto = if detalhado {
-            texto_do_problema(status, &resp.text().await.unwrap_or_default())
+            texto_do_problema(status, &corpo)
         } else {
-            format!("HTTP {status}")
+            texto_da_recusa(status, &corpo)
         };
         return Err(ErroHttp {
             status: Some(status),
@@ -415,5 +430,20 @@ mod testes_sem_corpo {
         );
         assert_eq!(t(502, "<html>"), "HTTP 502");
         assert_eq!(t(500, ""), "HTTP 500");
+    }
+
+    #[test]
+    fn recusa_mostra_o_motivo_do_gateway() {
+        use super::texto_da_recusa as t;
+        let corpo = r#"{"title":"Não deu","detail":"a tarefa 2 espera outras terminarem"}"#;
+        assert_eq!(
+            t(409, corpo),
+            "Não deu: a tarefa 2 espera outras terminarem"
+        );
+        for status in [401, 403, 500] {
+            assert_eq!(t(status, corpo), format!("HTTP {status}"));
+        }
+        assert_eq!(t(404, ""), "HTTP 404");
+        assert_eq!(t(422, r#"{"error":"JsValue(TypeError)"}"#), "HTTP 422");
     }
 }

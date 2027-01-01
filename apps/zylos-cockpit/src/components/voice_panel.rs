@@ -251,10 +251,20 @@ struct AudioDaVoz {
     audio: String,
 }
 
-async fn pedir_audio(texto: &str) -> Result<web_sys::HtmlMediaElement, String> {
+/// Quem fala: a voz de um bot, ou uma voz pelo id (F49.21).
+#[derive(Clone, Copy)]
+enum Quem<'a> {
+    Bot(&'a str),
+    Voz(&'a str),
+}
+
+async fn pedir_audio(texto: &str, quem: Quem<'_>) -> Result<web_sys::HtmlMediaElement, String> {
+    let corpo = match quem {
+        Quem::Bot(b) => serde_json::json!({ "texto": texto, "bot": b }),
+        Quem::Voz(v) => serde_json::json!({ "texto": texto, "voz": v }),
+    };
     let r: AudioDaVoz =
-        crate::gateway_http::post_json("/api/v1/voz/falar", &serde_json::json!({ "texto": texto }))
-            .await?;
+        crate::gateway_http::post_json_detalhado("/api/v1/voz/falar", &corpo).await?;
     let el = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.create_element("audio").ok())
@@ -270,9 +280,16 @@ thread_local! {
     static FALA: Cell<u32> = const { Cell::new(0) };
 }
 
+/// Toca uma frase curta com a voz `voz`, no lugar do que estiver tocando.
+pub(crate) async fn tocar_amostra(voz: &str, texto: &str) -> Result<(), String> {
+    cancel_speech();
+    falar_com_a_voz_do_zylos(texto, Quem::Voz(voz), 1.0, || {}).await
+}
+
 /// Lê o texto com a voz do zylos. `Err` só antes de a fala começar: aí vale a voz do navegador.
 async fn falar_com_a_voz_do_zylos(
     texto: &str,
+    quem: Quem<'_>,
     velocidade: f32,
     comecou: impl Fn(),
 ) -> Result<(), String> {
@@ -283,7 +300,7 @@ async fn falar_com_a_voz_do_zylos(
     let Some(primeira) = partes.first() else {
         return Ok(());
     };
-    let mut audio = pedir_audio(primeira).await?;
+    let mut audio = pedir_audio(primeira, quem).await?;
     for i in 0..partes.len() {
         if !atual() {
             return Ok(());
@@ -315,7 +332,7 @@ async fn falar_com_a_voz_do_zylos(
             comecou();
         }
         let proximo = match partes.get(i + 1) {
-            Some(p) => Some(pedir_audio(p).await),
+            Some(p) => Some(pedir_audio(p, quem).await),
             None => None,
         };
         let _ = JsFuture::from(fim).await;
@@ -481,10 +498,11 @@ pub fn VoicePanel() -> impl IntoView {
                         return;
                     }
                     let velocidade = speed.get_untracked().rate();
-                    let falou = falar_com_a_voz_do_zylos(&r.resposta, velocidade, || {
-                        phase.set(VoicePhase::Speaking)
-                    })
-                    .await;
+                    let falou =
+                        falar_com_a_voz_do_zylos(&r.resposta, Quem::Bot(&name), velocidade, || {
+                            phase.set(VoicePhase::Speaking)
+                        })
+                        .await;
                     match falou {
                         // Parada ou trocada no meio, a fase já é de outra fala.
                         Ok(()) => {

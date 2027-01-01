@@ -16,7 +16,8 @@
 
 | Tarefa | Auditor | Final | Evidência |
 |---|---|---|---|
-| 63.16 | REFUTADO EM PARTE | REFUTADO EM PARTE | `guardas.toml`, `xtask/src/guardas.rs` e `noturno.yml`; ver achados 1 e 2 |
+| 63.16 (29/12, lote 78) | REFUTADO EM PARTE | REFUTADO EM PARTE | `guardas.toml`, `xtask/src/guardas.rs` e `noturno.yml`; ver achados 1 e 2 |
+| 63.16 (01/01, lote 83) | REFUTADO EM PARTE | NÃO-REFUTADO, com ressalva | Defeito 278 consertado; ver a seção 6 |
 
 ## 2. Comandos rodados
 
@@ -33,6 +34,17 @@ Nenhum pelo auditor. Na conferência, só leitura.
 
 ## 5. Situação
 
-O item 63.16 continua 🟡 até as 33 guardas dizerem o teste e o noturno reprovar com guarda morta.
+Em 29/12 o item ficou 🟡, e o veredito foi REPROVADO. A segunda passada está na seção 6.
 
-Veredito: REPROVADO no item 63.16.
+## 6. Segunda passada, 2027-01-01
+
+O conserto do defeito 278 (`7031ed26`) está no master. O Fable 5.2 leu de novo o `8de42c5f`, numa conversa nova, e o Opus 5.6 conferiu no código e na rodada da madrugada.
+
+- **Achado 1 consertado.** Das 46 guardas de hoje, 44 dizem qual teste tem de falhar. As outras 2 são marcadas como redundantes, com o motivo.
+- **Achado 2 consertado.** Uma guarda morta deixa o serviço do `noturno.yml` vermelho.
+- **Rodada de verdade.** No noturno de 31/12 (rodada 52889395182, com o conserto), 39 de 41 sabotagens foram pegas e 2 eram redundantes. As 5 guardas mais novas ainda não tinham entrado.
+- **Baixa, fica como limite.** A conferência acha o teste pelo nome dentro do crate; dois testes com o mesmo nome em módulos diferentes não são separados.
+
+O item 63.16 passa.
+
+Veredito: APROVADO COM RESSALVAS.

@@ -27,7 +27,7 @@ Gerado de [`estado.toml`](estado.toml) por `cargo test -p zylos-exemplos --test 
 | Sala de reunião | 🟡 beta | Vídeo, ata, legendas e cifra de ponta a ponta; falta uso com várias pessoas | F49 do [plano](PLANO-100.md) |
 | Cockpit web | 🟡 beta | Todas as abas ligadas ao gateway; layout de celular e telas de projeto em andamento | F31 do [plano](PLANO-100.md) |
 | App desktop | 🟡 beta | O mesmo cockpit com bandeja, notificações, atualização e controle do computador; instalador de macOS sem assinatura | F19 do [plano](PLANO-100.md) |
-| Daemon | 🟡 beta | Serviço do sistema que levanta o gateway quando ele cai; serviço do Windows em teste de uso | F20 do [plano](PLANO-100.md) |
+| Daemon | 🟢 estável | Serviço do sistema que levanta o gateway quando ele cai; F20 toda provada e auditada (evals/audits/f20-audit.md, 2027-01-01) | — |
 | Imagem Docker | 🟢 estável | Sobe a API e o cockpit na mesma porta, com os dados num volume | — |
 | Provedores locais | 🟢 estável | Ollama, LM Studio e outros achados sozinhos, sem chave | — |
 | Agentes de código, ACP e A2A | 🟡 beta | Delega para Claude Code e Codex, ACP nas duas direções e A2A; falta conferir com cada editor | F27 do [plano](PLANO-100.md) |

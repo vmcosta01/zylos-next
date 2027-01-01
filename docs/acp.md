@@ -129,7 +129,7 @@ Ferramentas de código (todas pedem aprovação e contam como saída da máquina
 | `codigo.aplicar_delegacao` | aplica na pasta real o diff de uma delegação, pelo id (o segundo aceite) |
 
 Permissões (`permissoes`):
-- `so_leitura`: o agente roda na pasta, mas não muda nada.
+- `so_leitura`: o agente não muda nada na pasta. O Claude Code e o Codex pelas ferramentas próprias deles rodam nela com a escrita travada. Um agente ACP lê uma cópia descartável, porque alguns gravam sem perguntar. A cópia tem os arquivos como estão agora e o histórico do git, sem o que o git ignora, até 50 mil arquivos ou 1 GB. Se o agente gravar nela, o resultado avisa.
 - `edicao` (padrão): o agente trabalha numa cópia `git worktree`. O resultado traz o diff e um id, e nada muda na pasta real sem `codigo.aplicar_delegacao`.
 - `edicao_com_comandos`: além de editar, o agente pode rodar comandos.
 
@@ -151,6 +151,7 @@ Outras proteções:
 
 Limites que continuam (confira antes de usar com dados sensíveis):
 - Em `so_leitura`, o Claude Code e o Codex podem **ler** fora da pasta, porque as ferramentas de leitura deles não têm limite de caminho. Só a escrita e os comandos ficam travados.
+- A cópia de só leitura não é um isolamento. O agente roda com as permissões da pessoa: se ela liberou comandos nas configurações dele e ele souber um caminho de fora da cópia, pode gravar lá.
 - Um agente ACP que pede permissão sem informar `locations` não passa pela conferência de caminho.
 - A cópia `git worktree` divide a pasta `.git` (e os hooks) com o repositório real.
 - O `codigo.aplicar_delegacao` aplica o diff guardado, sem conferir um hash dele.
