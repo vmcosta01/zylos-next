@@ -53,6 +53,10 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      # Só neste job: sem LTO e com 16 unidades, o gateway compila em paralelo; o
+      # release.yml segue com a otimização inteira.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
