@@ -2167,10 +2167,10 @@ dialog.janela.cmd-palette-overlay {
 .crawl-page pre { max-height: 28rem; overflow: auto; white-space: pre-wrap; }
 
 /* Fluxos visuais (F8) */
-.fluxos-panel { grid-template-columns: 15rem 1fr 18rem; }
+.fluxos-panel { grid-template-columns: 13rem minmax(0, 1fr) 18rem; }
 .fluxo-centro { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .fluxo-paleta { flex-wrap: wrap; }
-.fluxo-tela { width: 100%; height: 36rem; background: var(--sunken); border: 1px solid var(--border); border-radius: 10px; user-select: none; }
+.fluxo-tela { width: 100%; height: auto; aspect-ratio: 1200 / 640; background: var(--sunken); border: 1px solid var(--border); border-radius: 10px; user-select: none; }
 .fluxo-bloco { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1.5; cursor: grab; }
 .fluxo-bloco.selecionado { stroke: var(--signal); stroke-width: 2.5; }
 .fluxo-bloco.tipo-entrada, .fluxo-bloco.tipo-saida { fill: color-mix(in oklab, var(--ok) 12%, var(--surface)); }
@@ -2182,17 +2182,27 @@ dialog.janela.cmd-palette-overlay {
 .fluxo-bloco.estado-ok { stroke: var(--ok); stroke-width: 2.5; }
 .fluxo-bloco.estado-falhou { stroke: var(--err); stroke-width: 2.5; }
 .fluxo-bloco.estado-pulado { opacity: 0.45; }
-.fluxo-bloco-tipo { fill: var(--ink-2); font-size: 11px; pointer-events: none; }
-.fluxo-bloco-nome { fill: var(--ink); font-size: 14px; font-weight: 600; pointer-events: none; }
+.fluxo-bloco-tipo { fill: var(--ink-2); font-size: 13px; pointer-events: none; }
+.fluxo-bloco-nome { fill: var(--ink); font-size: 16px; font-weight: 600; pointer-events: none; }
 .fluxo-porta { fill: var(--sunken); stroke: var(--signal); stroke-width: 2; }
 .fluxo-porta.saida { cursor: crosshair; }
-.fluxo-porta-rotulo { fill: var(--ink-2); font-size: 10px; pointer-events: none; }
+.fluxo-porta-rotulo { fill: var(--ink-2); font-size: 12px; pointer-events: none; }
 .fluxo-ligacao { fill: none; stroke: var(--ink-2); stroke-width: 2; cursor: pointer; }
 .fluxo-ligacao.selecionada { stroke: var(--signal); stroke-width: 3; }
 .fluxo-props { display: flex; flex-direction: column; gap: 0.5rem; }
 .fluxo-campo { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
 .input.mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
-@media (max-width: 1100px) { .fluxos-panel { grid-template-columns: 1fr; } }
+/* Janela média: as propriedades descem, para o desenho ficar com a largura. */
+@media (max-width: 1600px) {
+  .fluxos-panel { grid-template-columns: 13rem minmax(0, 1fr); }
+  .fluxos-panel > .runs-list { grid-row: 1 / span 2; }
+  .fluxos-panel > :last-child { grid-column: 2; }
+}
+@media (max-width: 1100px) {
+  .fluxos-panel { grid-template-columns: minmax(0, 1fr); }
+  .fluxos-panel > .runs-list { grid-row: auto; }
+  .fluxos-panel > :last-child { grid-column: auto; }
+}
 
 /* Empresa de agentes (F9) */
 .kanban { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
