@@ -418,7 +418,7 @@ pub fn pode_abrir(
         return Err("a melhoria não está aberta".to_string());
     }
     if m.tamanho == Tamanho::Grande && !m.ideia.as_ref().map(|i| i.aprovada).unwrap_or(false) {
-        return Err("função grande sem a ideia aprovada pelo Victor".to_string());
+        return Err("função grande sem a ideia aprovada pelo dono".to_string());
     }
     for (caminho, _) in &m.arquivos {
         if let Some(motivo) = caminho_proibido(caminho) {
@@ -1099,7 +1099,7 @@ mod testes_t3 {
         let m = melhoria(Tamanho::Grande, false, vec![]);
         assert_eq!(
             pode_abrir(&m, &[], 0.0, 0.10).err(),
-            Some("função grande sem a ideia aprovada pelo Victor".to_string())
+            Some("função grande sem a ideia aprovada pelo dono".to_string())
         );
         Ok(())
     }

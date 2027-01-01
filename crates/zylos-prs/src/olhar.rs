@@ -1,4 +1,4 @@
-//! Bloco "o que o Victor precisa olhar" no topo do PR (F58.3, ideia do google/anneal).
+//! Bloco "o que você precisa olhar" no topo do PR (F58.3, ideia do google/anneal).
 //!
 //! A pessoa revisa só uma superfície pequena e declarada (regras, políticas, specs,
 //! configurações, afrouxamentos); o resto é conferido por máquina. Todo PR que muda um arquivo
@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! <!-- zylos:olhar -->
-//! ### O que o Victor precisa olhar
+//! ### O que você precisa olhar
 //! - `AGENTS.md`: muda a regra X para Y
 //! <!-- /zylos:olhar -->
 //! ```
@@ -102,7 +102,7 @@ pub fn conferir(corpo: &str, mudados: &[String], exigir_bloco: bool) -> Vec<Stri
         }
         if exigir_bloco || !superficie.is_empty() {
             return vec![format!(
-                "falta o bloco \"o que o Victor precisa olhar\" ({INICIO})"
+                "falta o bloco \"o que você precisa olhar\" ({INICIO})"
             )];
         }
         return vec![];
@@ -140,7 +140,7 @@ pub fn gerar(mudados: &[String]) -> String {
 pub fn gerar_com_tela(mudados: &[String], tela: &[String]) -> String {
     let mut linhas = vec![
         INICIO.to_string(),
-        "### O que o Victor precisa olhar".to_string(),
+        "### O que você precisa olhar".to_string(),
     ];
     let superficie: Vec<&String> = mudados.iter().filter(|m| e_superficie(m)).collect();
     if superficie.is_empty() && tela.is_empty() {
@@ -174,7 +174,7 @@ mod testes {
     use super::*;
 
     fn bloco(itens: &str) -> String {
-        format!("texto antes\n{INICIO}\n### O que o Victor precisa olhar\n{itens}\n{FIM}\nresto")
+        format!("texto antes\n{INICIO}\n### O que você precisa olhar\n{itens}\n{FIM}\nresto")
     }
 
     fn v(xs: &[&str]) -> Vec<String> {

@@ -2129,7 +2129,7 @@ fn corpo_da_reversao(prs: &str, sha: &str, mudados: Option<&[String]>) -> String
     let bloco = match mudados {
         Some(m) => crate::olhar::gerar(m),
         None => format!(
-            "{}\n### O que o Victor precisa olhar\n- `*`: não consegui listar os arquivos desta reversão; leia o diff inteiro antes do sim.\n{}\n\n",
+            "{}\n### O que você precisa olhar\n- `*`: não consegui listar os arquivos desta reversão; leia o diff inteiro antes do sim.\n{}\n\n",
             crate::olhar::INICIO,
             crate::olhar::FIM
         ),
