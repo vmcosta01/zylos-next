@@ -22,7 +22,7 @@ use zylos_ferramentas::{Efeito, Perfil};
 use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::Mensagem;
 
-use crate::Cerebro;
+use crate::{apagar, Cerebro};
 
 /// Por que um pedido não pode passar pelo revisor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -413,26 +413,81 @@ pub(crate) fn pisos_do_conteudo(nome: &str, argumentos: &Value) -> Vec<Piso> {
     // Lista de bloqueio nunca fica completa: comando de shell só vai ao revisor se cada
     // trecho começa por um programa conhecido; código Python/JS que abre rede, processo ou
     // apaga arquivo vai para a pessoa.
-    for (linguagem, codigo) in programas(argumentos) {
-        let codigo = normalizar(&codigo);
-        let perigoso = || {
+    pisos.extend(codigo_fora(argumentos, false));
+    pisos
+}
+
+/// O que o código da chamada faz fora do que dá para conferir. `apagar_simples`: o apagar de
+/// alvo escrito, dentro da pasta ([`crate::apagar`]), não conta.
+fn codigo_fora(argumentos: &Value, apagar_simples: bool) -> Vec<Piso> {
+    let mut pisos = Vec::new();
+    for (linguagem, cru) in programas(argumentos) {
+        // Com barra invertida o alvo lido pode não ser o alvo de verdade.
+        let apagar_simples = apagar_simples && !cru.contains('\\');
+        let codigo = normalizar(&cru);
+        let perigoso = |soltas: &[std::ops::Range<usize>]| {
             CODIGO_PERIGOSO
-                .find(&codigo)
+                .find_iter(&codigo)
+                .find(|m| {
+                    !soltas
+                        .iter()
+                        .any(|r| r.start <= m.start() && m.end() <= r.end)
+                })
                 .map(|m| Piso::CodigoFora(trecho(m)))
         };
-        if matches!(
-            linguagem.as_str(),
-            "python" | "python3" | "javascript" | "js" | "node" | "typescript" | "ts"
-        ) {
-            pisos.extend(perigoso());
-        } else if let Some(p) = fora_da_lista(&codigo) {
+        if LINGUAGENS_LIDAS.contains(&linguagem.as_str()) {
+            let soltas = if apagar_simples {
+                apagar::alvos_escritos(&codigo)
+            } else {
+                Vec::new()
+            };
+            pisos.extend(perigoso(&soltas));
+        } else if let Some(p) = fora_da_lista(&codigo, apagar_simples) {
             pisos.push(Piso::ComandoFora(p));
         } else if INTERPRETADOR_INLINE.is_match(&codigo) {
-            pisos.extend(perigoso());
+            pisos.extend(perigoso(&[]));
         }
     }
     pisos
 }
+
+/// Tirando o apagar simples, sobra código que o zylos não consegue conferir?
+pub(crate) fn fora_alem_de_apagar(argumentos: &Value) -> bool {
+    !codigo_fora(argumentos, true).is_empty()
+}
+
+/// O código da chamada apaga arquivo?
+pub(crate) fn codigo_apaga(argumentos: &Value) -> bool {
+    programas(argumentos)
+        .iter()
+        .any(|(_, c)| apagar::no_codigo(&normalizar(c)))
+}
+
+/// A chamada só apaga arquivos de nome escrito, e mais nada?
+pub(crate) fn so_apaga(argumentos: &Value) -> bool {
+    let ps = programas(argumentos);
+    !ps.is_empty()
+        && ps.iter().all(|(linguagem, c)| {
+            !c.contains('\\')
+                && if LINGUAGENS_LIDAS.contains(&linguagem.as_str()) {
+                    apagar::so_apaga(c)
+                } else {
+                    let trechos = trechos_de_shell(c);
+                    !trechos.is_empty() && trechos.iter().all(|t| apagar::comando_simples(t))
+                }
+        })
+}
+
+/// Linguagens em que o código é lido por [`CODIGO_PERIGOSO`], não como comando de shell.
+const LINGUAGENS_LIDAS: &[&str] = &[
+    "python",
+    "python3",
+    "javascript",
+    "js",
+    "node",
+    "typescript",
+    "ts",
+];
 
 /// Junta continuação de linha (`\` no fim) e tira truques de quebra de palavra (`r''m`,
 /// `r\m`) antes de casar.
@@ -892,17 +947,24 @@ fn nuvem_so_lendo(resto: &str) -> bool {
 static ATRIBUICAO: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Za-z_][A-Za-z0-9_]*=\S*\s*"));
 
 /// Primeiro trecho de shell que não começa por um programa conhecido. Corpos de heredoc são
-/// dados ou código para um interpretador, conferido por [`CODIGO_PERIGOSO`].
-fn fora_da_lista(cmd: &str) -> Option<String> {
+/// dados ou código para um interpretador, conferido por [`CODIGO_PERIGOSO`]. `apagar_simples`:
+/// `rm` de alvo escrito passa, se o comando não muda de pasta nem de `PATH`.
+fn fora_da_lista(cmd: &str, apagar_simples: bool) -> Option<String> {
     let (cmd, corpos) = separar_heredocs(cmd);
     for c in &corpos {
         if let Some(m) = CODIGO_PERIGOSO.find(c) {
             return Some(trecho(m));
         }
     }
-    for trecho_cmd in trechos_de_shell(&cmd) {
+    let trechos = trechos_de_shell(&cmd);
+    let muda_de_pasta = |t: &String| {
+        t.split_whitespace()
+            .any(|w| matches!(w, "cd" | "pushd" | "popd") || w.starts_with("PATH="))
+    };
+    let apagar_simples = apagar_simples && !trechos.iter().any(muda_de_pasta);
+    for trecho_cmd in trechos {
         let mut t = trecho_cmd.trim();
-        if t.starts_with('#') {
+        if t.starts_with('#') || (apagar_simples && apagar::comando_simples(t)) {
             continue;
         }
         while let Some(m) = ATRIBUICAO.find(t) {

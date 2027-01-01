@@ -20,6 +20,7 @@ pub mod agui_oficial;
 pub mod ajudantes;
 pub mod alvo_aprovado;
 pub mod analise_spec;
+mod apagar;
 mod apoio;
 pub mod arquivo_contexto;
 pub mod arriscada;
@@ -5354,6 +5355,7 @@ impl Agente {
             && revisor::roda_codigo(p, args)
             && precisa_aprovacao_com_args(p, args, cfg, &self.ferramentas)
             && governanca::leitura_da_chamada(&p.nome, args).is_none()
+            && !revisor::so_apaga(args)
             && !cfg.nunca.iter().any(|r| casa_regra(r, &p.nome, args))
             && self.ja_gravou(e)
     }
