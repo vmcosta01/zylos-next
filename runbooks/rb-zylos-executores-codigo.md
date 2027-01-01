@@ -273,3 +273,8 @@ O Docker e o nativo passam do limite de 20% que o plano fixou para criar a caixa
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
 | 17.13 | Medição da abertura e o fechamento na hora no Docker | `crates/zylos-sandbox/benches/sandbox.rs`, `crates/zylos-sandbox/src/executor_conteiner.rs` |
+
+## Ver também
+
+- [Runbook: o assimilador (zylos-assimilator)](rb-zylos-assimilador.md)
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)

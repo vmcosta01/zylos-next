@@ -206,3 +206,8 @@ Sem a variável, vale o que está em Preferências > Ajustes automáticos; de f�
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: D.8, 45.14 e 50.12.
 
 Fim do runbook.
+
+## Ver também
+
+- [Runbook: Autoaprendizado e Evolução do zylos](rb-zylos-evolucao.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)

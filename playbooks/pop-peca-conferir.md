@@ -69,3 +69,7 @@ Se faltar norma ou motivo, corrija a peça e volte ao passo 2.
 - 82.2: Conferência antes de protocolar conforme o tipo de peça | ✅
 - 82.4: Ficha para cada tipo de peça | ✅
 - 82.6: Nenhuma norma do caso esquecida | ✅
+
+## Ver também
+
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](../runbooks/rb-zylos-juridico.md)

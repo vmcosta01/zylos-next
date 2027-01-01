@@ -166,3 +166,8 @@ cd apps/zylos-cockpit && trunk build
 ---
 
 *Documento mantido com a skill `pop-author` v1.0.0. Próxima revisão obrigatória: até 2027-06-14 (180 dias), ou logo depois de qualquer execução que termine em rollback.*
+
+## Ver também
+
+- [POT-WASM-Size-Optimization — Otimização de Tamanho do Bundle WASM](../playbooks/pot-wasm-size-optimization.md)
+- [POP — WASM Source Maps Upload para Sentry](pop-wasm-source-maps.md)

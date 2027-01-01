@@ -138,3 +138,7 @@ gzip -c dist/*_bg.wasm | wc -c
 ---
 
 *Documento gerado conforme skill `rust-performance-tuning`. Próxima revisão: após aplicação de P1/P2 ou upgrade do leptos.*
+
+## Ver também
+
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](../runbooks/rb-zylos-checagens-ci.md)

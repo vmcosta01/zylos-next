@@ -212,3 +212,8 @@ Todo task segue: `READ → UNDERSTAND → PLAN → IMPLEMENT → TEST → REVIEW
 - **CI config**: `.github/workflows/ci.yml`
 - **ADRs**: `DECISIONS.md`
 - **Specs**: `specs/DESIGN.md`, `specs/GOAL-CONTRACT.md`
+
+## Ver também
+
+- [Fase 1: Memory System — Runbook Zylos-Next](fase1-memory-system.md)
+- [Runbook & Playbook: Fase 2 — MEMORY_SYSTEM (ContextGraph + VectorStore + Reranker)](fase2-memory-system.md)

@@ -260,3 +260,9 @@ são checados por `cargo xtask links`, também rodado por `cargo test -p xtask`)
 | C1 | Teste enfraquecido (menos asserções) barra o "terminei" | `crates/zylos-agente/src/catraca.rs` |
 | C6 | Código em esboço barra o "terminei" | `crates/zylos-agente/src/esbocos.rs` |
 | 79.4 | Fechar fase só com prova: conferência em xtask que aponta fase dada como pronta… | `xtask/src/trackrecord.rs`: fase de exemplo sem auditoria reprova e com os dois documentos passa; fases antigas sem prova em `docs/deriva/trackrecord-base.txt` |
+
+## Ver também
+
+- [Runbook & Playbook: Fase 3 — VERIFICATION_PROOF (Ground Enum + Proof Engine + Panel Adversarial)](fase3-verification-proof.md)
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](rb-zylos-checagens-ci.md)
+- [Runbook — zylos-gateway](zylos-gateway.md)

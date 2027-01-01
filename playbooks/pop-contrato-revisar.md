@@ -61,3 +61,7 @@ Se o Word não abrir o arquivo, confira se o arquivo marcado foi gravado no pass
 - 83.1: Ler o contrato como ele é. O leitor de Word mostra o que foi incluído, excluído, comentado e numerado. 🟡 Código pronto, ainda sem prova em uso real.
 - 83.2: Devolver o contrato com marcas de revisão. Cópia marcada e cópia limpa, com as mudanças no nome do advogado.
 - 83.4: Revisar cláusula a cláusula, de um lado declarado. A conferência confere trecho, base na lei, regra vencida e se cada cláusula ganhou parecer. 🟡 Código pronto, ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: contratos em Word, minutas, comparação (zylos)](../runbooks/rb-zylos-contratos-word.md)

@@ -230,3 +230,8 @@ No app, isso aparece na tela Empresas: a tarefa que espera por outra mostra "par
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 96.8 | Tarefa que falha avisa as que dependem dela | `crates/zylos-swarm-orchestrator/src/lib.rs` e `crates/zylos-empresa/src/lib.rs` |
+
+## Ver também
+
+- [Runbook — zylos-goals (Sistema de Metas e OKRs)](zylos-goals.md)
+- [Runbook — zylos-personalities (Personalidades de Agentes)](zylos-personalities.md)

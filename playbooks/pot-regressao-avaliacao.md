@@ -95,3 +95,7 @@ Não há parâmetros de sistema alterados por este POT (só leitura e avaliaçã
 - Tudo aqui roda no PC, no repositório do zylos, sem chave de modelo e sem gastar dinheiro (o replay das regressões usa gravações; o portão só lê execuções já gravadas).
 - Se um comando devolver erro de "nenhuma execução gravada", é porque a pasta não tem `*.json` para avaliar; rode primeiro as execuções noturnas e depois o portão.
 - Para ver os números de custo de verdade dos últimos dias: `zylos custo --desde 7d`.
+
+## Ver também
+
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](../runbooks/rb-zylos-avaliacao-juizes.md)

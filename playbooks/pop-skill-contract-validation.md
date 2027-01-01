@@ -156,3 +156,7 @@ Validação pós-rollback: repita todos os itens de § Validação Pós-Execuç�
 
 - Fatos do código deste repositório (seções Crates e apps e Rotas do gateway).
 - Skill `pop-author` (em `skills/`), que define as 7 seções obrigatórias deste documento.
+
+## Ver também
+
+

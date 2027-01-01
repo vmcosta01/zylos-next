@@ -43,3 +43,7 @@ As duas pedem o administrador da instalação. A mudança fica na auditoria como
 5. Para voltar atrás, clique em **Desligar** e reabra.
 
 Item do plano coberto aqui: 90.5 (tela do que está desligado).
+
+## Ver também
+
+- [Runbook — zylos-gateway](zylos-gateway.md)

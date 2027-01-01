@@ -197,7 +197,7 @@ Variáveis de ambiente têm precedência sobre o arquivo TOML. Prefixo: `ZYLOS_`
 - [Architecture](ARCHITECTURE.md) — Diagramas C4, decisões de design, data flow
 - [Deployment](DEPLOYMENT.md) — Docker, Kubernetes, bare metal, production checklist
 - [Migration](MIGRATION.md) — Guia Hermes v1 → Zylos-Next passo-a-passo
-- [FAQ](FAQ.md) — Top 20 perguntas frequentes
+- [FAQ](FAQ.md) — perguntas frequentes
 - [Contributing](CONTRIBUTING.md) — Guidelines de desenvolvimento e review
 - [API Reference](api/gateway-openapi.yaml) — OpenAPI 3.0 completa
 

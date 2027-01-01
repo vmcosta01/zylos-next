@@ -154,3 +154,8 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - `zylos-cockpit-navegador`: a jornada "caderno" escreve uma nota ligada a outra pelo teclado e abre a busca, o mapa e o que mudou.
 
 Itens do plano cobertos aqui também: 89.13 (segundo modelo confere o sentido da frase), 89.14 (data do acontecimento e validade do fato) e 89.15 (cliente pelo número de processo, e-mail ou CPF).
+
+## Ver também
+
+- [Runbook: prova do segundo cérebro (F89.1)](rb-segundo-cerebro.md)
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](rb-zylos-avaliacao-juizes.md)

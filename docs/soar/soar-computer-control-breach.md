@@ -135,3 +135,9 @@ A automação SOAR para de imediato desligando o laço que executa o playbook. N
 - `crates/zylos-ganchos`
 - Rota do gateway: `/ws/computer-view/:session_id`
 - Variáveis: `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT`, `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`Arquivo final corrigido: a única pendência apontada pelo revisor foi resolvida — a linha de Documentação do Pós-incidente agora cita `crates/zylos-documentos/src/runbook.rs` (antes citava `runbook.yaml`). O resto do documento permanece inalterado.
+
+## Ver também
+
+- [POP — Controle Emergencial de Computer View (Procedimento Operacional Padrão)](../../playbooks/pop-computer-control-emergency.md)
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](../../playbooks/pop-desktop-controle-computador-emergencia.md)
+- [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../../runbooks/rb-zylos-desktop-app.md)

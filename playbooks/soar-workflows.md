@@ -140,3 +140,7 @@ Aqui o executor é o próprio agente zylos, seguindo o passo a passo. A dona só
 - `crates/zylos-approval/src/store.rs` — store de aprovações e grupos equivalentes.
 - **Dashboards:** não existe Grafana nem monitoração externa. A visão é o cockpit web local (`apps/zylos-cockpit`) e as rotas `/sentinel/metrics`, `/sentinel/stats` e `/eventos/painel`.
 - **Versão e revisão:** playbook versão 1.0.0. Última revisão em 2026-12-15. Próxima revisão obrigatória: 2027-01-15, ou imediatamente após qualquer incidente `Critical`.
+
+## Ver também
+
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](../runbooks/rb-zylos-checagens-ci.md)

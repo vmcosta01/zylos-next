@@ -2854,3 +2854,15 @@ Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de ag
 **Ordem.** 99.1, 99.2, 99.3, 99.5, 99.6 e 99.7.
 
 **Fora da fase.** WhatsApp por QR Code, código AGPL do Everything, conta de dinheiro de cliente no modelo americano e grafo de memória pesado.
+
+## F100. O zylos cuida de si mesmo (aprovada pelo Victor em 2027-01-01, 5 itens)
+
+Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa provável e avisa. Reinicia sozinho o que travou; qualquer outro conserto pede o sim da pessoa. Gateway que parou de responder continua com o daemon. A causa sai por regra, sem modelo de IA; o bot `investigador` só entra com um palpite quando a regra não acha.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 100.1 | **Medidas em qualquer sistema.** Processador, memória, erros, demora e fila medidos no Windows, no Linux e no macOS. Aceite: no PC do Victor, as cinco medidas aparecem; medida sem fonte fica ausente, nunca zero. | P1 | 1 |
+| 100.2 | **Registros do próprio zylos.** Avisos e erros guardados num arquivo com teto, sem chave nem senha. Aceite: o arquivo não passa do teto e um erro com chave sai mascarado. | P1 | 1 |
+| 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
+| 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
+| 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |

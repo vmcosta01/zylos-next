@@ -415,3 +415,13 @@ Quando o pedido aceita liberação de sessão, a tela de aprovações mostra, al
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 34.15 | "aprovar nesta execução" por conversa e ferramenta, 8 h; fila de permissões do ACP; link-local e metadados recusados; chave própria do webhook | `apps/zylos-gateway/src/caixa_aprovacoes.rs`; `crates/zylos-acp/src/cliente.rs`; `crates/zylos-a2a/src/enderecos.rs`; `apps/zylos-gateway/src/canais_api.rs` |
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md)
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](../playbooks/pop-desktop-controle-computador-emergencia.md)
+- [POP — Preparar (e Remover) o Executor WSL `zylos-sandbox` (Procedimento Operacional Padrão)](../playbooks/pop-executor-wsl-preparar.md)
+- [POP — Abrir um repositório desconhecido com segurança (Procedimento Operacional Padrão)](../playbooks/pop-repo-hostil-e-comandos.md)
+- [Runbook: delegar a Claude/Codex, ACP nas duas direções, A2A, coordenação de agentes no mesmo repositório (zylos)](rb-zylos-agentes-externos.md)
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](rb-zylos-servidor-mcp.md)

@@ -59,3 +59,8 @@ Guarde o arquivo `target/avaliacao-rag-<modelo>.json` junto com a saída.
 - 22.6: Conjunto de avaliação de 200 perguntas | ✅
 - 22.3: Busca híbrida | ✅
 - 22.1: Embeddings ONNX locais | ✅
+
+## Ver também
+
+- [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](../runbooks/rb-zylos-contexto.md)
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md)

@@ -87,3 +87,8 @@ As respostas dos modelos vão para `P/respostas/`, com o mesmo nome do pedido. D
 | 77.7 | Calibração e comparação de versões; falta quantizar o modelo de verdade. | `crates/zylos-decisor/src/previsao.rs` e `crates/zylos-evolucao/src/decisor_versoes.rs` |
 | 77.10 | Noite do decisor; falta rodar com o treino de verdade. | `apps/zylos-cli/src/decisor_noite.rs` |
 | 77.11 | Um decisor por ponto; faltam os adaptadores treinados. | `crates/zylos-decisor/src/especialistas.rs` |
+
+## Ver também
+
+- [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](rb-zylos-memoria-do-bot.md)
+- [Runbook: provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento (zylos)](rb-zylos-modelos-e-gasto.md)

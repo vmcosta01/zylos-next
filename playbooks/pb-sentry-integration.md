@@ -106,3 +106,8 @@ console_error_panic_hook::set_once();
 ---
 
 *Documento gerado conforme skill `playbook-author`. Próxima revisão: após primeiro evento capturado em produção.*
+
+## Ver também
+
+- [PB-Sentinel-Rules-Authoring — Guia de Criação de Regras de Alerta YAML](pb-sentinel-rules-authoring.md)
+- [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md)

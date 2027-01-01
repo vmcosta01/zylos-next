@@ -206,3 +206,8 @@ Para quem não programa: o que fazer, o que deve aparecer, quando parar e pedir 
 | 65.9 | Memória das tentativas do laço noturno. Cada tentativa guarda o problema que ata… | Em `experimento::memoria` (`memoria.jsonl`): lida antes da primeira ação, `manha.md` lista os palpites primeiro; teste `tests/experimento.rs` |
 
 Nota: itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](rb-zylos-avaliacao-juizes.md)
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](rb-zylos-checagens-ci.md)

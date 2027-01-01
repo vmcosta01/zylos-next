@@ -72,3 +72,7 @@ O binário imprime `RESULTADO: load X ms → PASS (<2s)` ou `FAIL`. Filtros e pr
 - Ruído: builds paralelos e antivírus distorcem números — repita e reporte a faixa.
 - Primeira leitura após ingestão é "fria" no SQLite, mas o arquivo pode estar no cache do SO; `REUSE=1` em processo novo mede a conexão nova com cache quente do SO.
 - Rode `AnalyticsStore::optimize()` após carga em massa: sem `ANALYZE` o planner escolheu planos ruins (load medido 5.8 s antes da otimização).
+
+## Ver também
+
+- [PB: Analytics Dashboard e Relatórios Preset](pb-analytics-preset-reports.md)

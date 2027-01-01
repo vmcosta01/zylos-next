@@ -43,3 +43,7 @@ Se falhar no passo 4 ou 5, reverter `channels_api.rs` para versão DashMap (git 
 - Crate: `crates/zylos-channels/README.md`
 - SOAR: `docs/soar/soar-channel-data-loss.md`
 - Runbook: `runbooks/rb-zylos-channels.md`
+
+## Ver também
+
+- [POT-001: Evolução de Schema do zylos-channels](pot-channels-schema-evolution.md)

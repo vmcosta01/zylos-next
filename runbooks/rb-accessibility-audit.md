@@ -77,3 +77,7 @@ grep -rnE "<(div|span|li)[^>]*on:click" apps/zylos-cockpit/src
 - Rodar axe em runtime em cada uma das 31 abas (requer gateway ativo; combinar com `rb-production-smoke-test.md`).
 - Teste com leitor de tela real (NVDA/VoiceOver) — não executado nesta rodada.
 - Revisar gestão de foco nos painéis com diálogos (HITL approval, skill editor).
+
+## Ver também
+
+

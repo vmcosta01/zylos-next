@@ -3,6 +3,11 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões no
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+Ainda sem versão nova. O que entrou desde a 1.0.0, com data, está em [docs/NOVIDADES.md](docs/NOVIDADES.md); item por item, em
+[docs/TRACKRECORD.md](docs/TRACKRECORD.md).
+
 ## [1.0.0] - 2026-11-29
 
 A primeira versão em que o agente funciona de ponta a ponta: pensa, usa ferramentas de

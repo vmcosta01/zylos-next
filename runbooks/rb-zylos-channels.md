@@ -74,3 +74,8 @@ REINDEX;
 - Problemas de dados → POP: `playbooks/pop-channel-recovery.md`
 - Perda total → SOAR: `docs/soar/soar-channel-data-loss.md`
 - Evolução de schema → POT: `playbooks/pot-channels-schema-evolution.md`
+
+## Ver também
+
+- [POP — Recuperação de Página Deletada em Spaces (Procedimento Operacional Padrão)](../playbooks/pop-space-page-recovery.md)
+- [POT-001: Evolução de Schema do zylos-channels](../playbooks/pot-channels-schema-evolution.md)

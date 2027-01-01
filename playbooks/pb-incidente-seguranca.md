@@ -210,3 +210,12 @@ A rotação acontece no painel do provedor (fora do zylos). Depois de trocar a c
 **Última revisão:** 15 de dezembro de 2026
 **Próxima revisão obrigatória:** 15 de março de 2027
 **Revisão imediata também após:** qualquer incidente SEV-1/SEV-2, qualquer achado novo do red team que mude um gate acima.
+
+## Ver também
+
+- [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](pop-celular-parar-controle.md)
+- [POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)](pop-relay-token-revoke.md)
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](../runbooks/rb-zylos-skills.md)
+- [Modelo: relatório pós-incidente](modelo-pos-incidente.md)
+- [POP: trazer o zylos para um computador novo](pop-computador-novo.md)
+- [Runbook: dados pessoais e privacidade](../runbooks/rb-zylos-dados-pessoais.md)

@@ -263,3 +263,9 @@ O código não oferece um comando de terminal para `web.extrair`. Ela é usada p
 |---|---|---|
 | 75.15 | Catálogo de extratores por site: API oficial antes de HTML; extrator genérico depois; no máximo 2 páginas por site na busca. | `crates/zylos-ferramentas/src/web.rs` |
 | 75.16 | Procedência de cada dado raspado e aviso de prova fraca; o render pago só roda se o caminho simples falhar. | `crates/zylos-ferramentas/src/web.rs` |
+
+## Ver também
+
+- [POP — Página não veio ou bloqueou (Procedimento Operacional Padrão)](../playbooks/pop-raspagem-bloqueada.md)
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](rb-zylos-memoria-semantica.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)

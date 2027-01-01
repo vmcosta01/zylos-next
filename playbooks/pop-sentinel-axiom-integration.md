@@ -130,3 +130,7 @@ Remover `AXIOM_TOKEN` (ou `AXIOM_SENTINEL_DATASET`) e reiniciar: o Sentinel volt
 ```bash
 cargo test -p zylos-gateway --lib sentinel_runtime   # inclui tick_sends_axiom_events_and_soar
 ```
+
+## Ver também
+
+

@@ -1,7 +1,7 @@
 ---
 name: soar-orchestration
-description: "Design SOAR workflows, event schemas and rules."
-version: 1.0.0
+description: "Cria ou muda playbook SOAR do zylos (fluxo com gatilho de incidente)."
+version: 2.0.0
 author: Victor M. Costa, Hermes Agent
 origem: hermes-agent/skills/software-development (portada para o zylos em 2026-12-01)
 license: MIT
@@ -12,47 +12,30 @@ metadata:
     related_skills: [runbook-builder, playbook-author, sop-author, pop-author, aiops-observability]
 ---
 
-# SOAR Orchestration Skill
+# SOAR no zylos
 
-## Overview
-Projeta e implementa componentes do SOAR Zylos: event intake, auto-triage, playbook orchestrator, runbook executor e audit trail. Segue arquitetura definida em `docs/soar/SOAR_ARCHITECTURE.md`.
+## Visão geral
+Playbook SOAR é um **fluxo** (`zylos-fluxos`) com gatilho de incidente, em JSON. O gateway o roda com as mesmas aprovações, versões e execução durável dos outros fluxos.
+O motor antigo (crate próprio, máquina de estados em YAML, `SoarRunnable`, comando de parada na linha de comando) saiu do código: não o use.
 
-## When to Use
-- Criar/modificar workflow SOAR (WF-001, WF-002, WF-003)
-- Definir schema de evento de segurança
-- Implementar regra de auto-triage
-- Configurar integração entre playbook YAML e runbook executável
-- Auditar cadeia de custódia ou evidence store
+## Quando usar
+- Criar ou mudar um playbook em `playbooks/soar/*.json`.
+- Ligar uma origem nova de incidente ou criar uma ação `soar.*`.
 
-Don't use for: escrever runbook/playbook/SOP/POP (use skills específicas: `runbook-builder`, `playbook-author`, `sop-author`, `pop-author`), configurar dashboard (use aiops-observability).
+Para escrever runbook, playbook em texto, SOP ou POP, use `runbook-builder`, `playbook-author`, `sop-author` e `pop-author`.
 
-## Prerequisites
-- `docs/soar/SOAR_ARCHITECTURE.md` lido e compreendido
-- `docs/soar/runbook-schema.yaml` disponível
-- Runbooks YAML criados em `docs/soar/runbooks/`
+## Procedimento
+1. **Leia** `runbooks/rb-zylos-soar.md` e um playbook pronto em `playbooks/soar/`.
+2. **Gatilho:** `incidente.filtro` com `origem`, `categoria` e `severidade`. Confira se outro playbook já escuta o mesmo: dois dão dois avisos.
+3. **Passos:** `ferramenta` (`soar.avisar`, `soar.diagnosticar`, `soar.abrir_issue`, `soar.revogar_segredo`, `soar.reiniciar_zylos`, `soar.reiniciar_travado`), `condicao`, `agente` e `humano`.
+4. **Aprovação:** o que muda o sistema vem depois de um nó `humano`. A ação confere isso sozinha; não conte só com o desenho.
+5. **Decida por regra.** Modelo de IA só para explicar ou dar palpite, e o texto diz que é palpite.
+6. **Embuta e teste:** acrescente em `MODELOS` de `apps/zylos-gateway/src/soar_api.rs`, na tabela de `playbooks/soar/README.md` e um teste de ponta a ponta em `apps/zylos-gateway/tests/soar_api.rs`.
 
-## Procedure
-1. **Event schema:** seguir `ZylosSecurityEvent` struct; normalizar todas as fontes.
-2. **Auto-triage:** regras determinísticas (sem LLM); severidade × categoria → ação.
-3. **Playbook YAML:** máquina de estados com states/next/conditions; approval gates para ações críticas.
-4. **Runbook executor:** implementar `SoarRunnable` trait; validate_preconditions + execute + rollback.
-5. **Audit trail:** append-only + HMAC-SHA256; timestamp UTC ms; hash estado anterior/posterior.
-6. **Kill switch:** `zylos soar halt` paralisa automação em <2s.
-
-## Pitfalls
-- LLM em auto-triage = não determinístico; usar só para enriquecimento
-- Playbook sem approval gate em ação destrutiva = risco inaceitável
-- Audit trail sem assinatura = inadmissível legalmente
-- Rate limiting ausente = loop infinito de automação
-- Secrets em texto plano no YAML = vulnerabilidade crítica
-- Trigger expressions must use serde-serialized field values (e.g. `snake_case`), not Rust enum variant names — `event.category == "breach"` matches but `"Breach"` silently fails because `#[serde(rename_all = "snake_case")]` controls the wire format.
-- Implement `std::fmt::Display` on any enum passed to `IncidentContext` or used in trigger evaluation — `to_string()` requires it and the compiler error only surfaces at the call site, not the definition.
-- Use `BoxFuture<'a, Result<T>>` return types on async trait methods to keep `SoarRunnable` dyn-compatible — bare `async fn` in traits is not object-safe and prevents `Box<dyn SoarRunnable>` registry storage.
-- Test structs constructing `ZylosSecurityEvent` directly must use `received_at`, not `timestamp` — the field was renamed and direct struct construction bypasses the `new()` constructor that would catch it.
-- Bind temporary values to named `let` variables before passing mutable references to constructors — Rust drops temporaries at the end of the statement, causing E0716 when the borrow outlives the expression.
-- Check return types before chaining `.unwrap()` on method calls — void-returning methods (like `register_playbook`) cause E0599; only chain on `Result` or `Option`.
-- Add `tower = { version = "0.5", features = ["util"] }` to `[dev-dependencies]` when using axum's `Router::oneshot()` in tests — the `ServiceExt` trait providing `oneshot` lives in tower, not axum, and is not re-exported.
-- Orchestrator holding `Arc<RwLock<State>>` cannot pass `&mut state.audit_trail` through a read lock — use a local `AuditTrail` instance per execution or redesign with interior mutability (`Mutex<AuditTrail>` inside the shared state).
+## Erros comuns
+- Comparar `severidade` com nome em inglês: os valores são `baixa`, `media`, `alta`, `critica`.
+- Pôr texto do incidente como instrução do bot: ele vem de fora, é dado.
+- Chave ou senha no JSON: use o cofre.
 
 ## No zylos
 - **Onde o resultado mora:** `docs/soar/` e `playbooks/soar/`.
@@ -60,5 +43,5 @@ Don't use for: escrever runbook/playbook/SOP/POP (use skills específicas: `runb
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
 
-## Verification
-Eventos normalizados em <500ms; triagem >95% precisa [regra]; audit trail 100% assinado; kill switch <2s; dry-run passa.
+## Conferência
+`cargo test -p zylos-gateway --lib soar_api` e `cargo test -p zylos-gateway --test soar_api` passam; o playbook aparece em `GET /api/v1/soar/modelos`.

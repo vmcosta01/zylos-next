@@ -88,3 +88,7 @@ Se a causa não for entendida, **não religar**.
 - Controle remoto pelo relay/WebRTC → [`pop-relay-emergency-stop.md`](./pop-relay-emergency-stop.md)
 - Agente pedindo aprovação de `computador.*` que você só quer negar → negue o cartão/notificação ([`pop-approval-decide.md`](./pop-approval-decide.md))
 - Execução sem controle do computador que precisa parar → cancelar a execução (`zylos-cli task cancel <id>` num gateway sem token de processo)
+
+## Ver também
+
+- [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](pop-celular-parar-controle.md)

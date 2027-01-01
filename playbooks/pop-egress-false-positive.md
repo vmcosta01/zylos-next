@@ -129,3 +129,10 @@ Notificação: não existe equipe; a notificação é para você mesma — o cas
 - Você quer cadastrar ou revisar regras de egress de forma geral (não um falso positivo específico) → use `pb-egress-rules-management.md`.
 - O texto foi barrado por injeção de instruções (o detector `injecao.rs` achou ordens escondidas em conteúdo de rede) → isso é o módulo agindo corretamente; não é falso positivo de PII.
 - O problema é erro de comando, configuração ou o gateway não sobe → use o runbook `runbooks/rb-zylos-egress.md` e, para diagnóstico geral, `zylos doutor` / `zylos diagnostico`.
+
+## Ver também
+
+- [SOAR: Egress Block Response](../docs/soar/soar-egress-block-response.md)
+- [POP — Verificação Independente do Livro de Evidências (Procedimento Operacional Padrão)](pop-evidencias-verificacao-independente.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](soar-guardrail-enforcement.md)
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md)

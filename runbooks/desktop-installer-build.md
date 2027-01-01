@@ -117,3 +117,8 @@ O que **não existe ainda**: comando de CLI para gerar o instalador (`zylos... b
 - Atualizador: `apps/zylos-desktop/src-tauri/src/atualizacao.rs` e `tauri.conf.json` (chave pública)
 - Backup/restauração dos bancos: `apps/zylos-gateway/src/backup.rs` (F18.4) e `apps/zylos-desktop/src-tauri/src/backup_gateway.rs`
 - Playbook pai: não existe ainda um playbook de release em `playbooks/`; quando existir, aponte-o aqui.
+
+## Ver também
+
+- [POP — Atualizar o App Desktop e Voltar à Versão Anterior (Procedimento Operacional Padrão)](../playbooks/pop-desktop-atualizacao.md)
+- [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](rb-zylos-desktop-app.md)

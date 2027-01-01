@@ -103,3 +103,11 @@
 - **Código:** `crates/zylos-agent-shield/src/lib.rs` (`AgentShield`, log de auditoria em SQLite), `arquivo/modulos/zylos-personalities/guardrails.rs` (`GuardrailEnforcer`, `GuardrailRule`, `GuardrailDecision`).
 - **Índice:** este documento está listado em `docs/INDICE.md` (`cargo xtask indice`; checagem de links por `cargo xtask links`).
 - **Última revisão:** 2026-12-15 (2.2: substituída a referência a `runbooks/soar-guardrail-enforcement.md`, que não existe, por runbooks e POPs que existem; a 2.1 já descartara integrações inexistentes como Jira, Linear, Slack e rotas `POST /api/v1/soar/workflows/...`).
+
+## Ver também
+
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](pop-desktop-controle-computador-emergencia.md)
+- [POP — Preparar (e Remover) o Executor WSL `zylos-sandbox` (Procedimento Operacional Padrão)](pop-executor-wsl-preparar.md)
+- [POP — Mascaramento de Senha no Transcript (Procedimento Operacional Padrão)](pop-password-masking.md)
+- [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md)
+- [Runbook — zylos-personalities (Personalidades de Agentes)](../runbooks/zylos-personalities.md)

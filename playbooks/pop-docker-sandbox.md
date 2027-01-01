@@ -95,3 +95,9 @@ curl http://127.0.0.1:3000/sandboxes/ID
 - Problema de banco de dados do zylos → `zylos-cli doutor` com `curar`, não este POP.
 - Decidir aprovações pendentes de ferramentas em geral → POP de aprovações HITL (`crates/zylos-approval`); aqui só o caso de sandbox.
 - Ajuste de imagens ou limites de execução de código → é configuração pelas variáveis `ZYLOS_SANDBOX_*` e `ZYLOS_CODIGO_*`, não operação de sandbox.
+
+## Ver também
+
+- [POP — Preparar (e Remover) o Executor WSL `zylos-sandbox` (Procedimento Operacional Padrão)](pop-executor-wsl-preparar.md)
+- [Runbook: Fases 4–7B — Sandbox, Skills, Search e Verificação (padrões CORTEX)](../runbooks/fase4-7b-sandbox-skills-cortex.md)
+- [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md)

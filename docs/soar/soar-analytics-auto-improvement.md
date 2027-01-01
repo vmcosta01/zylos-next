@@ -51,3 +51,7 @@ Resultado medido no benchmark (30 dias sintéticos, 1.02M eventos): **3 recomend
 - [ ] Teste `feedback::tests` passa (`cargo test -p zylos-analytics feedback`)
 - [ ] Skill degradada aparece com `kind = evolve_skill`
 - [ ] Após a correção, a skill deixa de aparecer na janela seguinte
+
+## Ver também
+
+- [PB: Analytics Dashboard e Relatórios Preset](../../playbooks/pb-analytics-preset-reports.md)

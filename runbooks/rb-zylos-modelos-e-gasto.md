@@ -228,3 +228,12 @@ O decisor em modo sombra registra o que teria decidido, sem aplicar. Ele fica de
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 75.4 | Governo por provedor: teto de pedidos simultâneos que encolhe na cota e volta aos poucos. Nos modelos a cota só segura o ritmo; a fonte que falha 3 vezes fica 90 s fora na busca. | `crates/zylos-pensar/src/governo.rs` |
+
+## Ver também
+
+- [Playbook: escolher modelo, quanto gastar e quando parar](../playbooks/pb-escolher-modelo.md)
+- [POP — Fallback de modelo indisponível (Procedimento Operacional Padrão)](../playbooks/pop-model-fallback.md)
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5, 77.7, 77.10 e 77.11)](rb-zylos-decisor.md)
+- [Runbook: delegar trabalho a modelos da GhostCLI](rb-zylos-delegar-ghostcli.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

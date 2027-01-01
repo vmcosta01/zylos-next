@@ -106,3 +106,7 @@ Não existe ainda (não invente comando):
 - Rotas do gateway: `/auth/login`, `/auth/logout`, `/auth/refresh`, `/tokens`, `/tokens/:id`, `/auditoria`, `/evidence/*`, `/crdt/*`, `/sentinel/metrics`.
 - `runbooks/rb-zylos-auth.md` — operação corrente da autenticação no zylos.
 - `docs/soar/runbook-schema.yaml` — formato dos runbooks executáveis do SOAR.
+
+## Ver também
+
+- [Playbook: Auth Setup (pb-auth-setup)](../../playbooks/pb-auth-setup.md)

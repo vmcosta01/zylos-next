@@ -94,3 +94,8 @@ Como saber que está funcionando:
 - Índice geral dos documentos: `docs/INDICE.md` (atualizado por `cargo xtask indice`, checado por `cargo xtask links`).
 - Conceitos e manifesto: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`.
 - Runbooks: o formato `.runbook.yaml` e seus campos obrigatórios estão definidos em `crates/zylos-documentos/src/runbook.rs`; os runbooks do repositório ficam ao lado dos documentos que descrevem.
+
+## Ver também
+
+- [Playbook: Estratégia de Resolução de Conflitos Multi-Agente](../../playbooks/conflict-resolution.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](../../playbooks/soar-guardrail-enforcement.md)

@@ -448,3 +448,10 @@ O zylos guarda o nome, a descrição e o formato de cada ferramenta na primeira 
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 96.1 | Ferramenta mudada para e pergunta | `crates/zylos-ferramentas/src/mcp_lacre.rs` |
+
+## Ver também
+
+- [POP — Conectar e desconectar a conta Google Workspace (MCP) (Procedimento Operacional Padrão)](../playbooks/pop-google-workspace-conectar.md)
+- [POP — adicionar servidor MCP de terceiro (Procedimento Operacional Padrão)](../playbooks/pop-mcp-servidor-adicionar.md)
+- [Runbook: Parallel Search MCP (Task 4.2.3)](parallel-search-mcp.md)
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](rb-zylos-servidor-mcp.md)

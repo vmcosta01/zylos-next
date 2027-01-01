@@ -149,3 +149,9 @@ Não há canal externo corporativo (Slack, PagerDuty): toda comunicação é com
 - **Dashboards de monitoramento:** não existem (sistema pessoal, sem Grafana); o acompanhamento é pelas rotas `GET /evidence/stats` e pela trilha do `crates/zylos-audit-log`.
 - **Última revisão:** 2026-12-15.
 - **Próxima revisão obrigatória:** 2027-03-15, ou imediatamente após qualquer incidente confirmado com verificação de cadeia falha.
+
+## Ver também
+
+- [POP — Verificação Independente do Livro de Evidências (Procedimento Operacional Padrão)](pop-evidencias-verificacao-independente.md)
+- [Runbook: Evidence Ledger — livro de evidências à prova de violação](../runbooks/evidence-ledger.md)
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md)

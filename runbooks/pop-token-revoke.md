@@ -96,3 +96,7 @@ curl http://127.0.0.1:3000/api/v1/health
 - `apps/zylos-gateway/src/tokens_pessoais.rs` — tokens pessoais e as rotas `/api/v1/tokens` e `/api/v1/tokens/:id`.
 - `apps/zylos-gateway/src/auditoria.rs` — a rota `/api/v1/auditoria` e o registro dos eventos de acesso.
 - `apps/zylos-gateway/src/backup.rs` — `zylos-gateway dados backup` e `zylos-gateway dados restaurar`.
+
+## Ver também
+
+

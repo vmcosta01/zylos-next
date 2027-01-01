@@ -80,3 +80,7 @@ Alternativamente, `get_pending()` retorna `ApprovalError::Expired` quando cockpi
 | Avg time to decide | <10 min | >30 min |
 | Pending queue depth | <10 | >50 |
 | Retry-after-expiry rate | <10% | >30% (indica ação importante sendo perdida) |
+
+## Ver também
+
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../../runbooks/rb-zylos-aprovacao-unica.md)

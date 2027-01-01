@@ -68,3 +68,7 @@ DELETE FROM channel_messages WHERE channel_id NOT IN (SELECT id FROM channels);
 - WAL mode sempre ativo (configurado no store)
 - Backups periódicos via cron (ver runbook)
 - Migrations idempotentes (INSERT OR IGNORE no seed)
+
+## Ver também
+
+- [POT-001: Evolução de Schema do zylos-channels](pot-channels-schema-evolution.md)

@@ -248,3 +248,8 @@ Os itens 81.2 e 81.3 foram provados no Qwen4 de verdade, na nuvem. O 81.5 tem a 
 | 81.2 | Alarme de piora palavra por palavra: amplia a zylos-bancada (68.1) para comparar palavra por palavra; versão igual passa, pesos a 2 bits reprovam | `crates/zylos-bancada/src/alarme.rs`, `alarme_lote.rs` |
 | 81.3 | Conversa limpa: cada pergunta é repetida logo em seguida e depois de outras conversas; resposta diferente reprova | `crates/zylos-bancada/src/captura.rs`, `conversa_limpa.rs` |
 | 81.5 | Rascunho rápido: variação medida no nosso modelo, queda maior que ela reprova, e ligar ou não se decide pela velocidade | `crates/zylos-bancada/src/rascunho.rs` |
+
+## Ver também
+
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [Runbook: modelo local e motor próprio, medições na placa (zylos)](rb-zylos-motor-local.md)

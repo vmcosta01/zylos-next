@@ -470,3 +470,11 @@ Quando algo parece errado:
 |---|---|---|
 | 99.5 | Conferência de conflito de interesses | `crates/zylos-juridico/src/conflito.rs`, `crates/zylos-juridico-ferramentas/src/conflito.rs` |
 | 99.6 | Contrato assinado com avisos no painel | `crates/zylos-juridico/src/contrato_assinado.rs`, `crates/zylos-juridico-ferramentas/src/contratos.rs` |
+
+## Ver também
+
+- [Playbook: o que a IA pode fazer no jurídico, sigilo e conferência humana](../playbooks/pb-uso-juridico.md)
+- [POP — Conferir peça e citações antes de protocolar (Procedimento Operacional Padrão)](../playbooks/pop-peca-conferir.md)
+- [Runbook: contratos em Word, minutas, comparação (zylos)](rb-zylos-contratos-word.md)
+- [RB-zylos-pje: ler processos do PJe pelo serviço oficial (85.1 e 85.2)](rb-zylos-pje.md)
+- [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](rb-zylos-prazos-e-processos.md)

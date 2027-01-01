@@ -223,3 +223,8 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 - **Generated index**: `skills/index.json`
 - **Audits**: `evals/audits/fase5-audit-adversarial.md`, `evals/audits/fase5-audit-isolated.md`
 - **Master Plan**: Linhas 199-202 (Fase 5 SKILLS_REGISTRY overview), linhas 1205-1376 (detalhamento)
+
+## Ver também
+
+- [POP — Validação de Skill Contracts (Procedimento Operacional Padrão)](../playbooks/pop-skill-contract-validation.md)
+- [Runbook — Fase 6: LIVE_COMMUNICATION](fase6-live-communication.md)

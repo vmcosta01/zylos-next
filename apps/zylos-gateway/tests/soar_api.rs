@@ -267,7 +267,7 @@ async fn soar_de_ponta_a_ponta() {
     let (_, v) = pedir(app, Method::GET, "/api/v1/soar/playbooks", None).await;
     assert_eq!(v["playbooks"], json!([]));
     let (_, v) = pedir(app, Method::GET, "/api/v1/soar/modelos", None).await;
-    assert_eq!(v["modelos"].as_array().unwrap().len(), 4);
+    assert_eq!(v["modelos"].as_array().unwrap().len(), 5);
 
     // --- 21.2: webhook com assinatura certa e errada -------------------------------------
     let segredo = origem(app, "monitor").await;
@@ -1083,4 +1083,126 @@ async fn alerta_de_saude_do_sentinel_avisa_no_telegram() {
     assert_eq!(recebido.telegram.len(), 1);
     let texto = recebido.telegram[0]["text"].as_str().unwrap();
     assert!(texto.contains("Sentinel: grave"), "{texto}");
+}
+
+/// F100: o Sentinel acusa um problema, o playbook lê os registros, diz a causa e avisa. Um
+/// tropeço pede o sim para reiniciar; quando trava de vez, ele reinicia sem perguntar.
+#[tokio::test]
+async fn zylos_doente_pede_para_reiniciar_e_reinicia_sozinho_o_que_travou() {
+    use zylos_gateway::avisos::{globais, Aviso};
+    use zylos_gateway::sentinel_runtime::SoarForwarder;
+    use zylos_sentinel::remediation::SoarRemediationEvent;
+
+    let a = ambiente().await;
+    let dados = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_DADOS", dados.path());
+    // Sem isto, um computador de teste com o disco cheio teria outra causa na frente.
+    std::env::set_var("ZYLOS_DISCO_MIN_PCT", "0");
+    std::env::set_var("ZYLOS_SUPERVISIONADO", "1");
+    instalar(&a.app, "soar-zylos-doente").await;
+    // Um minuto à frente: só conta como travado o que veio depois de o zylos abrir.
+    let preso = || {
+        globais().guardar(Aviso {
+            em: chrono::Utc::now() + chrono::Duration::seconds(60),
+            nivel: "ERROR".into(),
+            alvo: "zylos_rag".into(),
+            texto: "database is locked".into(),
+        })
+    };
+    preso();
+    let ligado = soar_api::ParaIncidentes::default();
+    assert!(ligado.0.set(a.st.clone()).is_ok());
+    let evento = |titulo: &str| SoarRemediationEvent {
+        source: "zylos-sentinel".into(),
+        severity: "high".into(),
+        category: "anomaly".into(),
+        title: titulo.into(),
+        description: String::new(),
+        affected_assets: vec!["gateway".into()],
+        raw_payload: Value::Null,
+    };
+    ligado.forward(vec![evento("Muitas respostas com erro")]);
+
+    let mut pedido = None;
+    for _ in 0..200 {
+        pedido = a.store.list_pending().await.unwrap().into_iter().next();
+        if pedido.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    if pedido.is_none() {
+        let (_, ex) = pedir(&a.app, Method::GET, "/api/v1/soar/execucoes", None).await;
+        panic!("faltou perguntar se pode reiniciar: {ex}");
+    }
+    let pedido = pedido.unwrap();
+    assert!(
+        pedido.summary.contains("está ocupado"),
+        "{}",
+        pedido.summary
+    );
+    // Só dono ou admin libera o reinício.
+    assert!(pedido.arguments_json.contains("\"exige_papel_amplo\":true"));
+    let (_, v) = pedir(&a.app, Method::GET, "/api/v1/soar/events", None).await;
+    let id = v["incidentes"][0]["id"].as_str().unwrap().to_string();
+    a.store
+        .decide(
+            &pedido.id,
+            zylos_approval::ApprovalDecision::AllowOnce,
+            None,
+        )
+        .await
+        .unwrap();
+    esperar_incidente(&a.app, &id).await;
+
+    let textos: Vec<String> = a
+        .caixa
+        .lock()
+        .unwrap()
+        .telegram
+        .iter()
+        .filter_map(|t| t["text"].as_str().map(str::to_string))
+        .collect();
+    assert!(
+        textos
+            .iter()
+            .any(|t| t.contains("Causa provável: Um arquivo de dados")),
+        "{textos:?}"
+    );
+    let (_, ex) = pedir(&a.app, Method::GET, "/api/v1/soar/execucoes", None).await;
+    let nos = &ex["execucoes"][0]["nos"];
+    assert_eq!(nos["investigar"]["estado"], "pulado", "{nos}");
+    assert_eq!(nos["aprovar"]["estado"], "ok", "{nos}");
+    // O sim chegou até o reinício; este processo acabou de abrir, então ele se recusa.
+    assert!(
+        nos["reiniciar"].to_string().contains("acabou de reiniciar"),
+        "{nos}"
+    );
+    assert_eq!(nos["reiniciar_sozinho"]["estado"], "pulado", "{nos}");
+
+    // Mais dois registros iguais: agora travou. Ninguém é perguntado.
+    preso();
+    preso();
+    ligado.forward(vec![evento("Travou de vez")]);
+    let mut nos = Value::Null;
+    for _ in 0..200 {
+        let (_, ex) = pedir(&a.app, Method::GET, "/api/v1/soar/execucoes", None).await;
+        nos = ex["execucoes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|e| e["nos"].clone())
+            .find(|n| {
+                n["reiniciar_sozinho"]
+                    .to_string()
+                    .contains("acabou de reiniciar")
+            })
+            .unwrap_or_default();
+        if !nos.is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(nos["aprovar"]["estado"], "pulado", "{nos}");
+    assert!(a.store.list_pending().await.unwrap().is_empty());
 }

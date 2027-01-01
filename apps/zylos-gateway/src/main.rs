@@ -54,6 +54,9 @@ async fn main() -> anyhow::Result<()> {
             }),
         )
         .with(camada)
+        .with(zylos_gateway::avisos::Camada(
+            zylos_gateway::avisos::globais(),
+        ))
         .init();
 
     // 133: no Windows, sem console próprio, cada programa aberto daqui deixaria o dele para trás.
@@ -304,7 +307,9 @@ async fn main() -> anyhow::Result<()> {
             tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
                 .await
                 .ok();
-            std::process::exit(zylos_contrato::gateway::saida::PRAZO);
+            std::process::exit(zylos_gateway::encerramento::codigo_de_saida(
+                zylos_contrato::gateway::saida::PRAZO,
+            ));
         });
     }
 
@@ -394,7 +399,10 @@ async fn main() -> anyhow::Result<()> {
         .await
         .ok();
     info!("zylos-gateway stopped cleanly");
-    Ok(())
+    match zylos_gateway::encerramento::codigo_de_saida(0) {
+        0 => Ok(()),
+        codigo => std::process::exit(codigo),
+    }
 }
 
 /// F61.16: com `--mcp-stdio`, a falha na subida não derruba a conexão do cliente: o servidor

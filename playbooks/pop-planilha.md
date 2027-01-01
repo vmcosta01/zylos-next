@@ -67,3 +67,7 @@ cargo test -p zylos-gateway --test projetos_api planilha
 ## Rollback
 
 Desfazer pela ferramenta (passo 3). Para apagar uma planilha, apague `planilhas/<nome>.xlsx` e a pasta `planilhas/.versoes/<nome>/`.
+
+## Ver também
+
+- [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](../runbooks/rb-zylos-integracoes.md)

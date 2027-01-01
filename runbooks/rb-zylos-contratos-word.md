@@ -104,3 +104,8 @@ Limites: os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso 
 | 83.5 | Lista de regras vencidas. Frases que os modelos repetem e já não valem (quórum, prazo, competência). | `crates/zylos-juridico/src/vencidas.rs` |
 | 83.6 | Fichas de contratos, sociedades e família. No formato das fichas da F82: contrato de prestação de serviços, confidencialidade, contrato social, acordo de sócios, divórcio, partilha, guarda e pensão. | `crates/zylos-juridico/src/fichas/` |
 | 83.7 | Da proposta comercial ao contrato. Cada campo da proposta vai para a cláusula certa, com prova literal. | `crates/zylos-minutas` (`contrato.montar`) |
+
+## Ver também
+
+- [POP — Revisar contrato em Word (Procedimento Operacional Padrão)](../playbooks/pop-contrato-revisar.md)
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](rb-zylos-juridico.md)

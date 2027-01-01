@@ -234,3 +234,12 @@ Pare e peça ajuda se:
 | 85.8 | Telas ao vivo no chat: painel, filtros, formulário e botões ligados às ferramentas do bot | `crates/zylos-telas`, `apps/zylos-gateway/src/telas_api.rs`, `apps/zylos-cockpit/src/components/tela_viva.rs` |
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 35.10, 47.7, 47.10, 61.8, 63.23, 65.18, C9, C11, C16, C18, C20, 81.3 e 85.8.
+
+## Ver também
+
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](rb-zylos-avaliacao-juizes.md)
+- [Runbook: zylos-bancada (F68.1)](rb-zylos-bancada.md)
+- [Runbook: Ganchos do laço do agente e modos de permissão](rb-zylos-ganchos-modos.md)
+- [Runbook: Logins dos bots no navegador](rb-zylos-logins-dos-bots.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

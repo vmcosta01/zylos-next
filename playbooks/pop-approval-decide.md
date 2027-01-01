@@ -99,3 +99,14 @@ curl -X POST http://127.0.0.1:3000/aprovacoes/regras/{id_da_regra}/revogar
 - Não existe equipe de plantão nem escalation para "security team" ou "frontend team": quando algo repetir (pedidos expirando seguidos, cards em loop para o mesmo bot), descreva o padrão ao agente zylos e peça investigação; o histórico de decisões está em `/aprovacoes/tratadas` e a auditoria em `/auditoria`.
 - Pedidos vencidos saem da lista de pendentes e são avisados uma única vez pelo gateway; lembretes de meio de prazo também são gerados pelo próprio gateway.
 - A assinatura local (Ed25519) usa a chave de `~/.zylos/aprovacao.chave` (ou `ZYLOS_APROVACAO_CHAVE_ARQUIVO`) e vale tanto para o CLI quanto para o desktop.
+
+## Ver também
+
+- [SOAR: Approval Timeout Response](../docs/soar/soar-approval-timeout.md)
+- [SOAR: Detecção e Resposta a Anomalias no Audit Log](../docs/soar/soar-audit-anomaly.md)
+- [Playbook: Estratégia de Resolução de Conflitos Multi-Agente](conflict-resolution.md)
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](pop-desktop-controle-computador-emergencia.md)
+- [POP — Preparar (e Remover) o Executor WSL `zylos-sandbox` (Procedimento Operacional Padrão)](pop-executor-wsl-preparar.md)
+- [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md)
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../runbooks/rb-zylos-aprovacao-unica.md)
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](../runbooks/rb-zylos-servidor-mcp.md)

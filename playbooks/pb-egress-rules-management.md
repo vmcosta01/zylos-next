@@ -120,3 +120,7 @@ Esperado: a regra sai da lista do Passo 1. Não existe ainda forma de desativar 
 - Observação de monitoramento: o dia a dia do egress aparece nas métricas da frota em `GET /api/v1/fleet/metrics`; não existe ainda painel dedicado às regras de egress.
 
 **Última revisão:** 2026-12-15. **Próxima revisão obrigatória:** após qualquer incidente SEV-1/SEV-2 de egress, ou em 2027-03-15 (trimestral), o que vier primeiro.
+
+## Ver também
+
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md)

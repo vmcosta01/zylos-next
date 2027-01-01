@@ -49,3 +49,7 @@ Se não aparecer: confira se o nome é o mesmo do `mcp.toml`.
 - 47.6: MCP: usar as skills que um servidor MCP oferece (`servidor:skill`, com cache) e…
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: usar servidores MCP de terceiros (zylos)](../runbooks/rb-zylos-mcp-cliente.md)
