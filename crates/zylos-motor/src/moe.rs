@@ -682,6 +682,11 @@ impl CamadaMoeQ4k {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(peca);
     }
 
+    /// Fonte atual dos especialistas roteados.
+    pub fn fonte(&self) -> Arc<dyn FonteEspecialistas> {
+        Arc::clone(&self.especialistas)
+    }
+
     /// Troca a fonte dos especialistas roteados (por exemplo, pelos pesos do LookAtMyQuant,
     /// para medir a qualidade deles). Erro se o número de especialistas for outro.
     pub fn trocar_fonte(&mut self, fonte: Arc<dyn FonteEspecialistas>) -> Result<(), ErroPassada> {

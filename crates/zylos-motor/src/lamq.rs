@@ -1022,6 +1022,89 @@ impl crate::moe::FonteEspecialistas for FonteLamq {
     }
 }
 
+/// Mistura de fontes: os especialistas de `quentes` vêm da fonte do motor (GGUF) e os outros
+/// do LookAtMyQuant. Serve para medir a qualidade de guardar só os frios a ~2,4 bits.
+pub struct FonteMista {
+    gguf: Arc<dyn crate::moe::FonteEspecialistas>,
+    lamq: FonteLamq,
+    quentes: Vec<bool>,
+}
+
+impl std::fmt::Debug for FonteMista {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n = self.quentes.iter().filter(|&&q| q).count();
+        write!(f, "FonteMista({n} quentes do GGUF)")
+    }
+}
+
+impl FonteMista {
+    /// `quentes`: índices que continuam na fonte do GGUF. Erro se as fontes tiverem tamanhos
+    /// diferentes ou um índice não existir.
+    pub fn nova(
+        gguf: Arc<dyn crate::moe::FonteEspecialistas>,
+        lamq: FonteLamq,
+        quentes: &[usize],
+    ) -> Result<Self, ErroLamq> {
+        use crate::moe::FonteEspecialistas;
+        let n = gguf.quantos();
+        if lamq.quantos() != n || quentes.iter().any(|&i| i >= n) {
+            return Err(ErroLamq::TamanhoInvalido(format!(
+                "fontes com {n} e {} especialistas, quentes até {:?}",
+                lamq.quantos(),
+                quentes.iter().max()
+            )));
+        }
+        let mut marcas = vec![false; n];
+        quentes.iter().for_each(|&i| marcas[i] = true);
+        Ok(Self {
+            gguf,
+            lamq,
+            quentes: marcas,
+        })
+    }
+
+    fn so_quentes(&self, indices: &[usize]) -> Vec<usize> {
+        indices
+            .iter()
+            .copied()
+            .filter(|&i| self.quentes.get(i) == Some(&true))
+            .collect()
+    }
+}
+
+impl crate::moe::FonteEspecialistas for FonteMista {
+    fn quantos(&self) -> usize {
+        self.quentes.len()
+    }
+
+    fn especialista(
+        &self,
+        i: usize,
+    ) -> Result<Arc<crate::moe::EspecialistaQ4k>, crate::passada::ErroPassada> {
+        if self.quentes.get(i) == Some(&true) {
+            self.gguf.especialista(i)
+        } else {
+            self.lamq.especialista(i)
+        }
+    }
+
+    fn adiantar(&self, indices: &[usize]) {
+        self.gguf.adiantar(&self.so_quentes(indices));
+    }
+
+    fn aquecer(&self, indices: &[usize]) {
+        self.gguf.aquecer(&self.so_quentes(indices));
+    }
+
+    fn pronto(&self, i: usize) -> bool {
+        self.quentes.get(i) != Some(&true) || self.gguf.pronto(i)
+    }
+
+    fn contar_usos(&self, indices: &[usize]) {
+        self.gguf.contar_usos(&self.so_quentes(indices));
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
