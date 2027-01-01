@@ -2182,7 +2182,9 @@ dialog.janela.cmd-palette-overlay {
 .fluxo-bloco.estado-esperando, .fluxo-bloco.estado-esperando_pessoa { stroke: var(--ink-2); stroke-dasharray: 2 4; }
 .fluxo-bloco.estado-ok { stroke: var(--ok); stroke-width: 2.5; }
 .fluxo-bloco.estado-falhou { stroke: var(--err); stroke-width: 2.5; }
-.fluxo-bloco.estado-pulado { opacity: 0.45; }
+.fluxo-bloco.estado-pulado, .fluxo-bloco.estado-cancelado { opacity: 0.45; }
+/* Antes do texto: à direita, o aviso flutuante da aprovação nova cobria o botão. */
+.timeline-row.fluxo-espera .btn { margin-left: 0; order: -1; }
 .fluxo-bloco-tipo { fill: var(--ink-2); font-size: 13px; pointer-events: none; }
 .fluxo-bloco-nome { fill: var(--ink); font-size: 16px; font-weight: 600; pointer-events: none; }
 .fluxo-porta { fill: var(--sunken); stroke: var(--signal); stroke-width: 2; }
