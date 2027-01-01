@@ -149,7 +149,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F95 Ver e mexer no PC pelo celular | 4 | 2 | 2 | 0 | 🟡 | #683 |
 | F96 Travas mais firmes e resultado confiável | 9 | 4 | 5 | 0 | 🟡 | #690 |
 | F97 A fala entendida na própria máquina | 4 | 0 | 4 | 0 | 🟡 | #697 |
-| F99 Fato que muda, contrato que vence e conflito de interesses | 7 | 0 | 6 | 0 | 🟡 | #LOTE86 |
+| F99 Fato que muda, contrato que vence e conflito de interesses | 7 | 0 | 6 | 0 | 🟡 | #724 |
 | **Total** | **1232** | **864** | **339** | **24** | | |
 
 A coluna "Tarefas" também conta os itens 🔵 (em andamento: 22.9, 27.23 e 27.24) e ➖ (fora do escopo: 19.D4 e F39.23), que não têm coluna própria; por isso ✅ + 🟡 + ⬜ pode ficar abaixo do total.
@@ -2059,13 +2059,13 @@ Aprovada pelo Victor em 2027-01-01 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 99.1 | Não perder o fato novo | 🟡 | #LOTE86 | Em `crates/zylos-ferramentas/src/memoria.rs`: só é repetição a frase que não diz nada que a guardada já não diga, na mesma ordem. | aceite: no PC, um bot ouve a troca de cidade numa frase longa e responde com a nova |
-| 99.2 | Perceber que o fato mudou | 🟡 | #LOTE86 | Em `crates/zylos-ferramentas/src/memoria.rs`: `memoria.lembrar` mostra até três lembranças parecidas e diz como trocar. | aceite: a prova da 99.3 com modelo de verdade |
-| 99.3 | Prova da memória em português | 🟡 | #LOTE86 | Em `evals/memoria-mudancas/casos.jsonl` e `examples/memoria_mudancas.rs`: 60 casos. | aceite: nota com modelo de verdade, antes e depois da 99.2 |
+| 99.1 | Não perder o fato novo | 🟡 | #724 | Em `crates/zylos-ferramentas/src/memoria.rs`: só é repetição a frase que não diz nada que a guardada já não diga, na mesma ordem. | aceite: no PC, um bot ouve a troca de cidade numa frase longa e responde com a nova |
+| 99.2 | Perceber que o fato mudou | 🟡 | #724 | Em `crates/zylos-ferramentas/src/memoria.rs`: `memoria.lembrar` mostra até três lembranças parecidas e diz como trocar. | aceite: a prova da 99.3 com modelo de verdade |
+| 99.3 | Prova da memória em português | 🟡 | #724 | Em `evals/memoria-mudancas/casos.jsonl` e `examples/memoria_mudancas.rs`: 60 casos. | aceite: nota com modelo de verdade, antes e depois da 99.2 |
 | 99.4 | Uma resposta só para mensagens seguidas | ➖ | — | Já feito na 35.10, provado no PC (5 de 5). Nada a programar. | — |
-| 99.5 | Conflito de interesses | 🟡 | #LOTE86 | Em `crates/zylos-juridico/src/conflito.rs` e `crates/zylos-juridico-ferramentas/src/conflito.rs`: procura nome e CPF ou CNPJ em processos, publicações e contratos de honorários, com o lado de cada parte. O caso fictício passa no teste. | aceite: um bot no PC |
-| 99.6 | Contrato depois de assinado | 🟡 | #LOTE86 | Em `crates/zylos-juridico/src/contrato_assinado.rs`, `crates/zylos-juridico-ferramentas/src/contratos.rs` e `apps/zylos-cockpit/src/components/painel_dia.rs`: avisos no Painel do dia, com o trecho conferido. A data do aviso prévio passa no teste. | aceite: um bot no PC |
-| 99.7 | Word mais difícil nos testes | 🟡 | #LOTE86 | Em `crates/zylos-word/src/leitura.rs` e `crates/zylos-word/tests/dificeis.rs`: 2.215 de 2.218 arquivos do Everything lidos; 38 consertados, 14 ficam como teste, 706 viraram PDF sem erro. | aceite: comparar a aparência do PDF com a do Word |
+| 99.5 | Conflito de interesses | 🟡 | #724 | Em `crates/zylos-juridico/src/conflito.rs` e `crates/zylos-juridico-ferramentas/src/conflito.rs`: procura nome e CPF ou CNPJ em processos, publicações e contratos de honorários, com o lado de cada parte. O caso fictício passa no teste. | aceite: um bot no PC |
+| 99.6 | Contrato depois de assinado | 🟡 | #724 | Em `crates/zylos-juridico/src/contrato_assinado.rs`, `crates/zylos-juridico-ferramentas/src/contratos.rs` e `apps/zylos-cockpit/src/components/painel_dia.rs`: avisos no Painel do dia, com o trecho conferido. A data do aviso prévio passa no teste. | aceite: um bot no PC |
+| 99.7 | Word mais difícil nos testes | 🟡 | #724 | Em `crates/zylos-word/src/leitura.rs` e `crates/zylos-word/tests/dificeis.rs`: 2.215 de 2.218 arquivos do Everything lidos; 38 consertados, 14 ficam como teste, 706 viraram PDF sem erro. | aceite: comparar a aparência do PDF com a do Word |
 
 ## Log cronológico
 
@@ -9519,7 +9519,7 @@ Auditoria por outro modelo (Fable 5.2), conferida no código, em `evals/audits/`
 - ✅ **60.5** `f60-audit.md`: um defeito no 60.10, consertado no #715 e repetido; a prova de aceite no PC está no #682.
 - ✅ **63.16** `f63-audit.md`: na rodada da noite de 31/12, 39 de 41 sabotagens pegas e 2 redundantes; guarda morta reprova.
 
-### 2027-01-01 (#LOTE86) — F99: fato que muda, contrato que vence e conflito de interesses (itens 99.1 a 99.7)
+### 2027-01-01 (#724) — F99: fato que muda, contrato que vence e conflito de interesses (itens 99.1 a 99.7)
 
 Programado e testado na nuvem com dados inventados; revisado por outros dois modelos. Nenhum item rodou ainda com modelo de verdade no PC.
 
