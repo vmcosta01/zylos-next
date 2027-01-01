@@ -2854,3 +2854,21 @@ Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de ag
 **Ordem.** 99.1, 99.2, 99.3, 99.5, 99.6 e 99.7.
 
 **Fora da fase.** WhatsApp por QR Code, código AGPL do Everything, conta de dinheiro de cliente no modelo americano e grafo de memória pesado.
+
+---
+
+## F102. Conversar por voz sem esperar a vez (aprovada pelo Victor em 2027-01-01, 7 itens, ~20 dias)
+
+Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que faz isso sozinho fala português e cabe no computador dele, então o zylos junta peças que já tem: o reconhecimento de fala da F97, as vozes dos bots e o cancelador de eco do navegador, o mesmo algoritmo (AEC3) medido no estudo.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 102.1 | **Microfone aberto durante a fala.** O painel de voz usa o reconhecimento do próprio zylos, com cancelador de eco. Sem o modelo baixado, continua com o do navegador e avisa que o som pode sair do computador. Aceite: o bot fala em caixa de som e não se ouve como se fosse a pessoa. | P0 | 4 |
+| 102.2 | **Baixar a voz e calar.** A voz do bot baixa assim que há voz no microfone; volta se era barulho ou "aham", e para se eram palavras. Aceite: baixa em menos de meio segundo. | P0 | 3 |
+| 102.3 | **Calar, corrigir e cancelar.** "Para" só cala e o trabalho segue; "na verdade, é o outro" corrige sem recomeçar; "cancela isso" encerra depois que o bot repete o pedido e ouve um sim. A voz não aprova passo grave: enviar, apagar, protocolar e pagar esperam o botão. Aceite: as três frases, por cima da fala, fazem cada uma só a sua parte. | P0 | 3 |
+| 102.4 | **Perceber que a pessoa terminou.** Pausa curta fecha a vez; frase parada no meio ("veja o contrato de") espera mais. Aceite: uma frase dita com pausa vira um pedido só. | P1 | 2 |
+| 102.5 | **Falar enquanto escreve.** A resposta sai frase a frase, e um aviso curto cobre a demora. Aceite: a primeira frase sai antes de a resposta terminar de ser escrita. | P1 | 3 |
+| 102.6 | **O mesmo na sala de reunião.** O agente baixa a voz e cala para todos; o segundo chamado entra na fila em vez de ser ignorado, e o da mesma pessoa corrige o primeiro. Aceite: numa reunião de dois, um interrompe e os dois param de ouvir o agente. | P1 | 3 |
+| 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
+
+**Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.

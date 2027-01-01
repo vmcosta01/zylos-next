@@ -172,6 +172,7 @@ pub mod sala_guarda;
 pub mod sala_sfu;
 pub mod sala_tela;
 pub mod sala_turn;
+mod sala_vez;
 pub mod sala_voz;
 pub mod sandboxes_api;
 pub mod saude;

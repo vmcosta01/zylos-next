@@ -116,6 +116,9 @@ pub struct AoVivo {
     pub vistos: usize,
     /// O último TEXT_MESSAGE_START pôs o separador "\n\n" (F39.6: o descarte o tira junto).
     separou: bool,
+    /// Número da mensagem que está sendo escrita e onde ela começa em `texto`, para a conversa
+    /// por voz (F102) falar só o que é novo.
+    pub mensagem: (usize, usize),
 }
 
 /// O texto do cartão de espera para um `zylos.esperando_provedor`.
@@ -186,6 +189,7 @@ impl AoVivo {
                 if self.separou {
                     self.texto.push_str("\n\n");
                 }
+                self.mensagem = (self.mensagem.0 + 1, self.texto.len());
             }
             "TEXT_MESSAGE_CONTENT" => self
                 .texto
@@ -568,7 +572,7 @@ pub fn acompanhar(
     Err("só no navegador".into())
 }
 
-async fn acao(id: &str, acao: &str, corpo: Value) -> Result<(), String> {
+pub(crate) async fn acao(id: &str, acao: &str, corpo: Value) -> Result<(), String> {
     let caminho = format!("/api/v1/execucoes/{}/{acao}", crate::auth::url_encode(id));
     crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo)
         .await

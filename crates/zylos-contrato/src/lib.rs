@@ -14,6 +14,7 @@ pub mod crdt {
     pub const PING_TAG: u8 = 100;
 }
 
+pub mod conversa_voz;
 pub mod erros;
 pub mod robo;
 pub mod voz;
