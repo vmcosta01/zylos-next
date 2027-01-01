@@ -661,3 +661,44 @@ async fn sem_supervisao_codigo_depois_de_gravar_pede_o_sim() {
         assert_eq!(e.estado, estado);
     }
 }
+
+/// Roteiro da prova no PC: o bot grava, e com "apagar" liberado apaga o que gravou sem perguntar;
+/// rodar o que gravou ainda pede.
+#[tokio::test]
+async fn sem_supervisao_apagar_liberado_apaga_o_que_o_bot_gravou() {
+    for (comando, liberados, estado) in [
+        ("rm a.txt", &[][..], EstadoExecucao::AguardandoAprovacao),
+        (
+            "rm a.txt",
+            &[PassoGrave::Apagar][..],
+            EstadoExecucao::Concluida,
+        ),
+        (
+            "rm a.txt && python a.py",
+            &[PassoGrave::Apagar][..],
+            EstadoExecucao::AguardandoAprovacao,
+        ),
+    ] {
+        let (mut r, feitas) = registro();
+        r.registrar(Anotar {
+            perfil: Perfil::novo(
+                "terminal.executar",
+                "teste",
+                json!({"type":"object","properties":{"comando":{"type":"string"}}}),
+                Efeito::EscritaExterna,
+            )
+            .que_roda_codigo(),
+            feitas: feitas.clone(),
+        })
+        .unwrap();
+        let c = roteiro(vec![
+            chamadas(&[("1", "arquivos.escrever", json!({"caminho": "a.txt"}))]),
+            chamadas(&[("2", "terminal.executar", json!({ "comando": comando }))]),
+            texto("pronto"),
+        ]);
+        let e = Agente::novo(c, r)
+            .executar(sem_supervisao(liberados), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, estado, "{comando}");
+    }
+}
