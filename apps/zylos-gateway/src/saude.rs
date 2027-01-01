@@ -161,7 +161,6 @@ fn estado_da_verificacao(severidade: Severity) -> EstadoComponente {
     }
 }
 
-/// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
 /// Ok com ao menos um executor disponível; todos fora é degradado; sem dado, desconhecido.
 fn estado_executores(diagnostico: &Value) -> EstadoComponente {
     let disponiveis: Vec<bool> = diagnostico["executores"]
@@ -179,7 +178,18 @@ fn estado_executores(diagnostico: &Value) -> EstadoComponente {
     }
 }
 
+/// Há quanto tempo este gateway está no ar.
+pub fn no_ar_ha() -> Duration {
+    INICIO.get().map_or(Duration::ZERO, Instant::elapsed)
+}
+
+/// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
 async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado>) -> Json<Value> {
+    Json(retrato(&st.aprovacoes).await)
+}
+
+/// O corpo de `GET /health/detalhada`.
+pub async fn retrato(aprovacoes: &zylos_approval::ApprovalStore) -> Value {
     let amb = |n: &str| std::env::var(n).ok();
     let pasta = zylos_pensar::casa_zylos(&amb);
     let p = pasta.clone();
@@ -197,7 +207,7 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
     })
     .await
     .unwrap_or_default();
-    let pendentes = st.aprovacoes.list_pending().await.map(|v| v.len()).ok();
+    let pendentes = aprovacoes.list_pending().await.map(|v| v.len()).ok();
     // 63.18: só conta como verificado o que deixou marcador recente dizendo que verificou.
     let p = pasta.clone();
     let verificacoes = tokio::task::spawn_blocking(move || verificacoes(&p, chrono::Utc::now()))
@@ -259,7 +269,7 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         estado_executores(&executores),
     ));
     let geral = honesto::geral(&componentes);
-    Json(json!({
+    json!({
         "versao": env!("CARGO_PKG_VERSION"),
         "uptime_s": INICIO.get().map(|i| i.elapsed().as_secs()),
         "pasta_dados": pasta,
@@ -271,7 +281,7 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         "verificacoes": verificacoes,
         "geral": geral,
         "componentes": componentes,
-    }))
+    })
 }
 
 /// `GET /health/detalhada` (aninhar em `/api/v1`), só para quem administra a instalação.

@@ -486,6 +486,7 @@ async fn subir_gateway(
     cmd.current_dir(&cfg.dados)
         .env(env::LISTEN, &listen)
         .env(env::DADOS, &cfg.dados)
+        .env(env::SUPERVISIONADO, "1")
         .env(env::SHUTDOWN_TIMEOUT_SECS, "8")
         .args(&cfg.args)
         .stdin(std::process::Stdio::null())

@@ -129,6 +129,9 @@ pub mod gateway {
         /// O prazo de drenagem acabou com conexões ainda abertas.
         pub const PRAZO: i32 = 5;
 
+        /// Aprovaram reiniciar o gateway (F100.4): quem supervisiona sobe de novo, como numa queda.
+        pub const REINICIO: i32 = 6;
+
         /// Como o processo do gateway terminou, visto de quem o supervisiona.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Fim {
@@ -146,6 +149,7 @@ pub mod gateway {
         /// assert_eq!(classificar(Some(0)), Fim::Limpa);
         /// assert_eq!(classificar(Some(4)), Fim::Interrompida);
         /// assert_eq!(classificar(Some(5)), Fim::Prazo);
+        /// assert_eq!(classificar(Some(6)), Fim::Queda);
         /// assert_eq!(classificar(Some(1)), Fim::Queda);
         /// assert_eq!(classificar(None), Fim::Queda);
         /// ```
@@ -199,6 +203,8 @@ pub mod gateway {
                 .or_else(|| casa.map(|c| c.join(".zylos")))
                 .map(|d| d.join("gateway.json"))
         }
+        /// `1` quando quem subiu o gateway sobe outro se ele cair (serviço e aplicativo).
+        pub const SUPERVISIONADO: &str = "ZYLOS_SUPERVISIONADO";
         /// Segundos que o encerramento espera as requisições em andamento.
         pub const SHUTDOWN_TIMEOUT_SECS: &str = "ZYLOS_SHUTDOWN_TIMEOUT_SECS";
     }

@@ -267,7 +267,7 @@ async fn soar_de_ponta_a_ponta() {
     let (_, v) = pedir(app, Method::GET, "/api/v1/soar/playbooks", None).await;
     assert_eq!(v["playbooks"], json!([]));
     let (_, v) = pedir(app, Method::GET, "/api/v1/soar/modelos", None).await;
-    assert_eq!(v["modelos"].as_array().unwrap().len(), 4);
+    assert_eq!(v["modelos"].as_array().unwrap().len(), 5);
 
     // --- 21.2: webhook com assinatura certa e errada -------------------------------------
     let segredo = origem(app, "monitor").await;
@@ -1083,4 +1083,93 @@ async fn alerta_de_saude_do_sentinel_avisa_no_telegram() {
     assert_eq!(recebido.telegram.len(), 1);
     let texto = recebido.telegram[0]["text"].as_str().unwrap();
     assert!(texto.contains("Sentinel: grave"), "{texto}");
+}
+
+/// F100: o Sentinel acusa um problema, o playbook lê os registros, diz a causa, avisa e só
+/// tenta reiniciar depois do sim.
+#[tokio::test]
+async fn zylos_doente_acha_a_causa_avisa_e_pede_para_reiniciar() {
+    use zylos_gateway::avisos::{globais, Aviso};
+    use zylos_gateway::sentinel_runtime::SoarForwarder;
+    use zylos_sentinel::remediation::SoarRemediationEvent;
+
+    let a = ambiente().await;
+    let dados = tempfile::tempdir().unwrap();
+    std::env::set_var("ZYLOS_DADOS", dados.path());
+    // Sem isto, um computador de teste com o disco cheio teria outra causa na frente.
+    std::env::set_var("ZYLOS_DISCO_MIN_PCT", "0");
+    instalar(&a.app, "soar-zylos-doente").await;
+    globais().guardar(Aviso {
+        em: chrono::Utc::now(),
+        nivel: "ERROR".into(),
+        alvo: "zylos_rag".into(),
+        texto: "database is locked".into(),
+    });
+    let ligado = soar_api::ParaIncidentes::default();
+    assert!(ligado.0.set(a.st.clone()).is_ok());
+    ligado.forward(vec![SoarRemediationEvent {
+        source: "zylos-sentinel".into(),
+        severity: "high".into(),
+        category: "anomaly".into(),
+        title: "Muitas respostas com erro".into(),
+        description: String::new(),
+        affected_assets: vec!["gateway".into()],
+        raw_payload: Value::Null,
+    }]);
+
+    let mut pedido = None;
+    for _ in 0..200 {
+        pedido = a.store.list_pending().await.unwrap().into_iter().next();
+        if pedido.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    if pedido.is_none() {
+        let (_, ex) = pedir(&a.app, Method::GET, "/api/v1/soar/execucoes", None).await;
+        panic!("faltou perguntar se pode reiniciar: {ex}");
+    }
+    let pedido = pedido.unwrap();
+    assert!(
+        pedido.summary.contains("está ocupado"),
+        "{}",
+        pedido.summary
+    );
+    // Só dono ou admin libera o reinício.
+    assert!(pedido.arguments_json.contains("\"exige_papel_amplo\":true"));
+    let (_, v) = pedir(&a.app, Method::GET, "/api/v1/soar/events", None).await;
+    let id = v["incidentes"][0]["id"].as_str().unwrap().to_string();
+    a.store
+        .decide(
+            &pedido.id,
+            zylos_approval::ApprovalDecision::AllowOnce,
+            None,
+        )
+        .await
+        .unwrap();
+    esperar_incidente(&a.app, &id).await;
+
+    let textos: Vec<String> = a
+        .caixa
+        .lock()
+        .unwrap()
+        .telegram
+        .iter()
+        .filter_map(|t| t["text"].as_str().map(str::to_string))
+        .collect();
+    assert!(
+        textos
+            .iter()
+            .any(|t| t.contains("Causa provável: Um arquivo de dados")),
+        "{textos:?}"
+    );
+    let (_, ex) = pedir(&a.app, Method::GET, "/api/v1/soar/execucoes", None).await;
+    let nos = &ex["execucoes"][0]["nos"];
+    assert_eq!(nos["investigar"]["estado"], "pulado", "{nos}");
+    assert_eq!(nos["aprovar"]["estado"], "ok", "{nos}");
+    // O sim chegou até o reinício; este processo acabou de abrir, então ele se recusa.
+    assert!(
+        nos["reiniciar"].to_string().contains("acabou de reiniciar"),
+        "{nos}"
+    );
 }

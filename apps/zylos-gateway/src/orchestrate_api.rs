@@ -983,11 +983,18 @@ pub const MAX_ITENS_LACO: usize = 200;
 /// uma ação que mexe no cofre).
 pub const EXIGE_PAPEL_AMPLO: &str = "exige_papel_amplo";
 
-/// O bloco `humano` `id` é ancestral de alguma `soar.revogar_segredo`?
-fn guarda_revogacao(nodes: &[DagNode], id: &str) -> bool {
+/// O bloco `humano` `id` é ancestral de uma ação que só dono ou admin libera (revogar no
+/// cofre, reiniciar o zylos)?
+fn guarda_acao_do_dono(nodes: &[DagNode], id: &str) -> bool {
     nodes
         .iter()
-        .filter(|n| n.subsystem == "ferramenta" && n.action == "soar.revogar_segredo")
+        .filter(|n| {
+            n.subsystem == "ferramenta"
+                && matches!(
+                    n.action.as_str(),
+                    "soar.revogar_segredo" | "soar.reiniciar_zylos"
+                )
+        })
         .any(|n| humanos_ancestrais(nodes, &n.id).iter().any(|h| h == id))
 }
 
@@ -1742,7 +1749,7 @@ async fn executar(
                 if !p.is_object() {
                     p = json!({});
                 }
-                p[EXIGE_PAPEL_AMPLO] = json!(guarda_revogacao(nodes, &n.id));
+                p[EXIGE_PAPEL_AMPLO] = json!(guarda_acao_do_dono(nodes, &n.id));
                 p
             } else {
                 payload
