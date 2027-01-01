@@ -28,6 +28,10 @@ zylos-pensar = { workspace = true }
 zylos-regressao = { workspace = true }
 zylos-ferramentas = { workspace = true }
 zylos-skills = { workspace = true }
+zylos-medicao = { workspace = true }
+zylos-processos = { workspace = true }
+tokio = { workspace = true }
+rusqlite = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

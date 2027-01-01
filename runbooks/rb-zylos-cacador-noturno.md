@@ -34,8 +34,9 @@ Para quem não programa: o que fazer, o que deve aparecer, quando parar e pedir 
 
 1. Rode: `zylos-cli evolucao experimento --alvo docs/experimentos/exemplo-rag-e5.toml --propositor <bot>`
 2. O que deve aparecer: uma tabela no terminal com as tentativas.
-3. Se algo foi mantido e você usou `--pr`, o zylos abre um PR em rascunho. Sem melhoria, não abre PR nenhum.
-4. Se a tabela não aparecer, pare e peça ajuda.
+3. Antes da primeira tentativa, o zylos mede o código sem mudança contra ele mesmo e diz qual é o menor ganho que dá para provar naquele computador.
+4. Se algo foi mantido, o zylos mede tudo de novo no fim, contra o código do começo da noite. Só com o ganho confirmado e `--pr` ele abre um PR em rascunho.
+5. Se a tabela não aparecer, pare e peça ajuda.
 
 ### 2.5. Quando parar e pedir ajuda
 
@@ -109,6 +110,9 @@ Para quem não programa: o que fazer, o que deve aparecer, quando parar e pedir 
 | O PC dorme durante o laço | A execução não passou de 2 min ou o pedido de não dormir não foi feito. | Confira no PC real se o laço ficou acordado. |
 | O ensaio recusa rodar | Encontrou uma chave de API real no ambiente. | Tire a chave do ambiente e rode de novo. |
 | Nenhum PR foi aberto | Sem melhoria mantida. | Não é erro: sem melhoria, não abre PR nenhum. |
+| A tentativa aparece como não provada | O ganho cabe na variação do computador, ou é menor que `ganho_minimo_pct`. | Não é erro: o código voltou ao que era. Se acontece sempre, meça com o PC parado. |
+| A tentativa aparece como resultado mudou | Ficou diferente do original em `prefixo_resultado`, `arquivos_resultado` ou `bancos_resultado`. | Não é erro: mais rápido e errado é desfeito. |
+| O alvo é recusado por falta de resultado a conferir | O arquivo do alvo não diz o que tem de continuar igual. | Preencha um dos três campos, ou escreva o motivo em `sem_conferencia`. |
 | O PR não sai de rascunho | Faltam 3 revisões limpas de pelo menos 2 famílias de modelo. | Espere as revisões no commit atual. |
 
 ## 4. Nível Sênior: decisões, limites e riscos
@@ -133,6 +137,10 @@ Para quem não programa: o que fazer, o que deve aparecer, quando parar e pedir 
 - O laço de experimentos roda local, sem passar pelo gateway.
 - O alvo declara os arquivos que o laço pode mexer. O programa que mede é selado.
 - A nota não é a única conta: cada linha que a tentativa soma custa um pouco de ganho.
+- Ganho só conta com prova (98.1): em cada rodada o original roda duas vezes e a mudança uma, em ordem sorteada, e a mudança tem de vencer as duas. São 7 rodadas, com uma extensão até 21.
+- O original fica numa cópia à parte, compilada na própria pasta. A cópia some no fim da noite.
+- Nota que não depende da sorte, como contagem de bytes, usa `medicao = "exata"`: uma medida só, sem cópia.
+- Comando que estoura o tempo morre com todos os processos que abriu (98.3).
 - Tentativa que apaga código e deixa a nota igual fica, marcada como "simplificada".
 - Tentativa que melhora pouco e soma muitas linhas sai, marcada como "não compensa".
 - Nota pior sempre sai, mesmo apagando código.
@@ -201,6 +209,11 @@ Para quem não programa: o que fazer, o que deve aparecer, quando parar e pedir 
 | 43.15 | Arquivos que o laço pode mexer declarados (reaproveita 36.7) e comando de mediç… | medição selada em `zylos-evolucao` (`tests/experimento.rs`: recusa selado e fora da lista); ver log 2026-12-15 (PR #302) |
 | 43.16 | Regra de simplicidade no portão: ganho pesado contra linhas adicionadas; mesma… | Em `crates/zylos-evolucao/src/experimento/laco.rs` (`decidir`, `custo_por_linha_pct`): testes `decidir_pesa_linhas` e `linhas_a_mais_conta_por_bloco` |
 | 43.17 | Laço de fora que percebe quando o de dentro empacou (ideias repetidas, rodadas… | Em `crates/zylos-evolucao/src/experimento/laco.rs` (`empacou`, `Estrategista`, `max_trocas`, `paciencia`): teste `ideia_repetida_troca_estrategia_antes_da_paciencia` |
+| 98.1 | Só fica o ganho provado em rodadas sorteadas contra o original | `crates/zylos-medicao/src/prova.rs`, `crates/zylos-evolucao/src/experimento/comparar.rs` |
+| 98.2 | O resultado tem de continuar igual: linhas da saída, arquivos e bancos SQLite | `crates/zylos-medicao/src/resultado.rs`, `crates/zylos-evolucao/src/experimento/resultado.rs` |
+| 98.3 | No estouro de tempo morrem todos os processos do comando; pico de memória medido | `crates/zylos-processos/src/arvore.rs`, `crates/zylos-evolucao/src/experimento/medir.rs` |
+| 98.4 | O vencedor da noite é medido de novo antes de virar PR | `crates/zylos-evolucao/src/experimento/banca.rs` |
+| 98.5 | Menor ganho que dá para provar, medido antes de gastar com modelo | `crates/zylos-evolucao/src/experimento/banca.rs` |
 | 63.24 | Construir só depois de N pedidos | `zylos-evolucao::faltou` (3 pedidos viram melhoria em `EsperaIdeia`); `POST /api/v1/evolucao/faltou` |
 | 65.3 | PC acordado enquanto o laço noturno roda. O daemon pede ao Windows para não dorm… | Em `crates/zylos-sandbox/src/acordado.rs`: `PowerCreateRequest` com SystemRequired enquanto uma execução passa de 2 min |
 | 65.9 | Memória das tentativas do laço noturno. Cada tentativa guarda o problema que ata… | Em `experimento::memoria` (`memoria.jsonl`): lida antes da primeira ação, `manha.md` lista os palpites primeiro; teste `tests/experimento.rs` |

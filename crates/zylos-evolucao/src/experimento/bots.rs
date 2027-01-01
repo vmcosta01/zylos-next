@@ -223,6 +223,19 @@ Melhor nota até agora: {}.\n\n",
         "Regra \"Simplicidade desde o início\": a mesma nota com menos código é a vitória. \
 Cada linha a mais custa: um ganho pequeno que soma muitas linhas é desfeito.\n\n",
     );
+    if c.alvo.confere_resultado() {
+        regra.push_str(
+            "O resultado do programa tem de continuar igual ao do original: mais rápido com \
+resultado diferente é desfeito.\n\n",
+        );
+    }
+    if c.alvo.medicao == super::alvo::Medicao::Repetida {
+        regra.push_str(&format!(
+            "Só fica o ganho provado de pelo menos {}% em rodadas repetidas: prefira uma mudança \
+de efeito grande.\n\n",
+            c.alvo.ganho_minimo_pct
+        ));
+    }
     if let Some(d) = c.direcao {
         regra.push_str(&format!(
             "O laço empacou e pediu uma direção nova; siga esta e não repita ideias do diário: {d}\n\n"
@@ -493,21 +506,21 @@ mod testes {
 
     fn contexto_arquivos(arquivos: Vec<(String, String)>) -> Contexto<'static> {
         // O alvo é criado aqui e vazado com Box::leak para ter 'static nos testes.
-        let alvo = Alvo {
-            nome: "teste".into(),
-            objetivo: "diminuir o tempo".into(),
-            direcao: Direcao::Menor,
-            max_tentativas: 5,
-            custo_por_linha_pct: 0.05,
-            paciencia: None,
-            empacou_apos: 3,
-            max_trocas: 2,
-            editaveis: vec!["src/".into()],
-            selados: vec!["selado/medir.sh".into()],
-            comando: vec!["medir".into()],
-            prefixo_nota: "nota:".into(),
-            tempo_limite_s: 60,
-        };
+        let alvo: Alvo = toml::from_str(
+            r#"
+nome = "teste"
+objetivo = "diminuir o tempo"
+comando = ["medir"]
+prefixo_nota = "nota:"
+direcao = "menor"
+tempo_limite_s = 60
+max_tentativas = 5
+sem_conferencia = "teste"
+editaveis = ["src/"]
+selados = ["selado/medir.sh"]
+"#,
+        )
+        .unwrap();
         let alvo: &'static Alvo = Box::leak(Box::new(alvo));
         Contexto {
             alvo,

@@ -40,6 +40,7 @@ pub const PODA: &str = "verificador-poda";
 /// mudou: sem mudança, a chamada não pede testes nem arremate.
 pub const RODAM_CODIGO: &[&str] = &[
     "codigo.executar",
+    "codigo.executar_comparado",
     "codigo.executar_wasm",
     "codigo.executar_wsl",
     zylos_ferramentas::programa::PROGRAMA,
