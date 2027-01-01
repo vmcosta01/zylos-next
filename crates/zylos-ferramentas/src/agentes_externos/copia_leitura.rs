@@ -163,6 +163,22 @@ impl CopiaLeitura {
         if let Ok(canonica) = self.pasta.canonicalize() {
             texto = trocar_caminho(&texto, &limpo(&canonica), &real);
         }
+        // No Windows o agente costuma responder em JSON, com cada `\` escrito como `\\`.
+        for copia in [
+            limpo(&self.pasta),
+            self.pasta
+                .canonicalize()
+                .map(|c| limpo(&c))
+                .unwrap_or_default(),
+        ] {
+            if copia.contains('\\') {
+                texto = trocar_caminho(
+                    &texto,
+                    &copia.replace('\\', r"\\"),
+                    &real.replace('\\', r"\\"),
+                );
+            }
+        }
         texto
     }
 }
@@ -307,6 +323,19 @@ async fn clonar(
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn troca_o_caminho_do_windows_escrito_em_json() {
+        let t = |x: &str| trocar_caminho(x, r"C:\\t\\arvore", r"C:\\repo");
+        assert_eq!(
+            t(r#"{"pasta":"C:\\t\\arvore\\x"}"#),
+            r#"{"pasta":"C:\\repo\\x"}"#
+        );
+        assert_eq!(
+            t(r#"{"pasta":"C:\\t\\arvores"}"#),
+            r#"{"pasta":"C:\\t\\arvores"}"#
+        );
+    }
 
     #[test]
     fn troca_so_o_caminho_inteiro() {

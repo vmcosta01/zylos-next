@@ -372,7 +372,8 @@ mod tests {
     fn npm_da_mesma_pasta() {
         assert_eq!(npm_ao_lado("npx"), "npm");
         assert_eq!(npm_ao_lado("npx.cmd"), "npm.cmd");
-        assert_eq!(npm_ao_lado("/opt/npx/bin/npx"), "/opt/npx/bin/npm");
+        let esperado = Path::new("/opt/npx/bin").join("npm");
+        assert_eq!(npm_ao_lado("/opt/npx/bin/npx"), esperado.to_string_lossy());
     }
 
     /// 291: o adaptador posto com `npm install -g` é achado, e o que falta continua faltando.
