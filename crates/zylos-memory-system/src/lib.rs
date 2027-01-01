@@ -16,7 +16,6 @@ pub mod lapides;
 pub mod lifecycle;
 pub mod memory_agent;
 pub mod memory_kind;
-pub mod migration;
 pub mod origem;
 pub mod tempo;
 pub mod types;
@@ -34,7 +33,6 @@ pub use memory_kind::{
     EvidenceDisposition, ExtractedFact, GcAction, GcDisposition, MemoryKind, ProvenanceOrigin,
     ProvenanceScope, ProvenanceTriple,
 };
-pub use migration::{IntegrityReport, MigrationAdapter, MigrationReport};
 pub use types::{ContextEdge, ContextNode, ContextQuery, MemoryScope, NodeId};
 pub use vector_store::{
     InMemoryVectorStore, SearchParams, SearchResult, VectorDocument, VectorId, VectorStore,

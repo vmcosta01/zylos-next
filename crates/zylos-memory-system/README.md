@@ -14,7 +14,7 @@ Sistema de memória estruturada para agentes Zylos, inspirado no Memanto/LICOES.
 | 1.2.3 | TypedSemanticMemory (OKF) | Arquivado: o tipo da memória vive em `MemoryKind` |
 | 1.3.1 | ContradictionDetection | ✅ Implementado |
 | 1.3.2 | LICOES ProceduralMemory (MemoryKind/ProvenanceTriple/CompressionPipeline/WriteGate/SessionGoals) | ✅ Implementado |
-| 1.3.3 | MigrationAdapter Hermes→Zylos | ✅ Implementado |
+| 1.3.3 | MigrationAdapter Hermes→Zylos | Arquivado: nenhum programa a chamava |
 | 1.4 | Benchmarks | ❌ Ausente |
 
 ## Features Implementadas
@@ -27,7 +27,6 @@ Sistema de memória estruturada para agentes Zylos, inspirado no Memanto/LICOES.
 - **MemoryKind**: Working/Episodic/Semantic/Procedural/Meta
 - **CompressionPipeline**: extract_facts → link_entities → score_decay → schedule_gc (pure stages)
 - **WriteGate**: disposition-based validation (Approved/Rejected/PendingReview)
-- **MigrationAdapter**: JSON/JSONL Hermes import com integrity validation
 - **EvidenceCapsule**: finding/evidence/decision/disposition struct
 
 ## API Pública

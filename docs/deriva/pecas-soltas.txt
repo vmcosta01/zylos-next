@@ -70,9 +70,6 @@ zylos-avaliacao RegistroInicio::confere
 zylos-avaliacao casa_isolada
 zylos-bancada bits_que_cabem
 zylos-bancada conferir_com_intrusa
-zylos-browser WebMcpEvaluator::compliance_mut
-zylos-browser WebMcpEvaluator::generate_secure_polyfill
-zylos-browser WebMcpEvaluator::run_eval_suite
 zylos-browser reproduzir
 zylos-browser-persistent BrowserSessionManager::get_storage_entries
 zylos-browser-persistent BrowserSessionManager::store_storage_entry
@@ -251,8 +248,6 @@ zylos-memory-system ContextNode::with_embedding
 zylos-memory-system ContextQuery::with_embedding
 zylos-memory-system ContextQuery::with_search
 zylos-memory-system GateResult::is_allowed
-zylos-memory-system MigrationAdapter::migrate_from_hermes
-zylos-memory-system MigrationAdapter::validate_integrity
 zylos-modelo-falso ModeloFalso::contadores
 zylos-panel LenteCanonica::alcane
 zylos-panel aggregate_votes
@@ -328,11 +323,6 @@ zylos-skills EvalFlywheel::with_config
 zylos-skills EvalStore::query_by_provider
 zylos-skills EvalStore::query_by_skill
 zylos-skills EvalStore::query_by_tag
-zylos-skills SkillEvolutionGraph::add_validator
-zylos-skills SkillEvolutionGraph::orphans
-zylos-skills SkillEvolutionGraph::predecessors
-zylos-skills SkillEvolutionGraph::retire
-zylos-skills SkillEvolutionGraph::to_json
 zylos-skills SkillRegistry::check_semver_conflicts
 zylos-skills SkillRegistry::dedup_by_digest
 zylos-skills SkillRegistry::metrics

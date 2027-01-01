@@ -342,6 +342,7 @@ impl ContextGraph {
     }
 
     /// Get neighbors of a node (incoming and outgoing edges)
+    // peça solta: só os testes e a medição de desempenho usam.
     pub async fn get_neighbors(&self, id: NodeId) -> Result<Vec<(ContextNode, ContextEdge)>> {
         let graph = self.graph.read().await;
         let node_map = self.node_index_map.read().await;

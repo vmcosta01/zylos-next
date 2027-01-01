@@ -87,6 +87,7 @@ código inicial, e nenhum programa os usava:
 | `zylos-live-comm/outcome.rs` | Resultado "não sei se deu certo" para escrita que caiu no meio. Arquivado em 2027-01-01 | Sem uso neste formato; a execução durável é `zylos-agente::duravel` |
 | `zylos-memory-system/context_room.rs` | Pacote versionado de fontes, decisões e tarefas. Arquivado em 2027-01-01 | Sem uso; a conversa e o projeto guardam o contexto |
 | `zylos-memory-system/document_spaces.rs` | Páginas com versão e dono. Arquivado em 2027-01-01 | Documentos indexados: `documentos_api.rs` |
+| `zylos-memory-system/migration.rs` | Importação das memórias do Hermes. Arquivado em 2027-01-01 | Sem uso; a ponte com o Hermes já tinha saído na F27.7 |
 | `zylos-memory-system/mental_models.rs` | Modelo de cada pessoa, com busca por semelhança. Arquivado em 2027-01-01 | Sem uso; as memórias da pessoa vivem no grafo de contexto |
 | `zylos-memory-system/typed_semantic.rs` | Embrulho da memória por tipo. Arquivado em 2027-01-01 | `MemoryKind`, no próprio grafo |
 | `zylos-personalities/routine_catalog.rs` | Catálogo de rotinas por papel. Arquivado em 2027-01-01 | Os gatilhos: `zylos-gateway::gatilhos_api` |

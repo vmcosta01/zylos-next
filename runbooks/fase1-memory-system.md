@@ -13,7 +13,6 @@ O MEMORY_SYSTEM (`zylos-memory-system`) implementa armazenamento persistente de 
 - `memory_agent` — MemoryAgent com loop de consolidação
 - `write_gate` — WriteGate preventivo com EvidenceCapsule
 - `session_goal` — SessionGoal orientado a critérios
-- `migration` — MigrationAdapter para integridade
 
 **Critério de Saída:** Benchmark Memanto + LongMemEval + MARBLE passa; grafos 100k nós <1GB RAM; traversal 5 hops <50ms.
 
@@ -59,7 +58,6 @@ cargo bench -p zylos-memory-system
 - **Novos VectorStore backends**: Implemente `trait VectorStore` (object-safe) para qualquer backend. Adicione feature flag. Exemplos existentes: `QdrantVectorStore`, `LanceDBVectorStore`.
 - **Novos MemoryKind variants**: Adicione ao enum em `memory_kind.rs`.
 - **Custom ContradictionDetector**: Estenda `ContradictionType` enum para novos tipos de contradição.
-- **Migration adapters**: Implemente `MigrationAdapter` trait para migração entre formatos.
 
 ### Performance Tuning
 
@@ -192,7 +190,6 @@ let ranked = reranker.rerank(&memories, &brief)?;
 
 - Use `graph.stats()` para verificar integridade do grafo
 - Logs de contradiction detection estão em nível `debug` — ative com `RUST_LOG=zylos_memory_system=debug`
-- `MigrationAdapter` tem `integrity_report()` para validar consistência após migrações
 - WriteGate logs rejections em nível `warn` — monitore para detectar premissas falsas recorrentes
 
 ## Troubleshooting

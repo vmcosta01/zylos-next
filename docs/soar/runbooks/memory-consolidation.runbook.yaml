@@ -33,7 +33,6 @@ nivel_senior:
   - "`lifecycle.rs` (MemoryLifecycle: Retain/Consolidate/Refresh — lógica pura, o agendamento é do caller)"
   - "`contradiction.rs` (ContradictionDetector: direta, implícita por embedding e temporal)"
   - "`auto_improvement.rs` (AutoImprovementLoop: detecta candidatas a consolidação por padrão de acesso)"
-  - "`migration.rs` (MigrationAdapter: valida integridade — nós órfãos e arestas quebradas)"
   tabela_de_tradeoffs:
   - escolha: "agente de fundo em vez de comando manual"
     motivo: "não existe subcomando `zylos` para memória; disparo manual não existe ainda"
@@ -163,7 +162,6 @@ referencias_cruzadas:
   - "crates/zylos-memory-system/src/contradiction.rs"
   - "arquivo/modulos/zylos-memory-system/auto_improvement.rs"
   - "crates/zylos-memory-system/src/context_graph.rs"
-  - "crates/zylos-memory-system/src/migration.rs"
   runbook_formato:
   - "crates/zylos-documentos/src/runbook.rs"
   observacao_playbook: "Não existe playbook pai nem workflow SOAR correspondente a memória — não existe ainda."
