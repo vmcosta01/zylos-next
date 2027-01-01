@@ -748,8 +748,49 @@ impl Aba {
         })
     }
 
+    /// Espera a navegação que o clique ou a tecla pode ter disparado. Dorme 300 ms e, se o
+    /// quadro principal começou a carregar, espera o fim do carregamento (no máximo 10 s).
+    async fn esperar_navegacao(&self, mut ev: broadcast::Receiver<Evento>) {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut carregando = false;
+        while let Ok((sessao, metodo, params)) = ev.try_recv() {
+            if sessao.as_deref() != Some(self.sessao.as_str()) {
+                continue;
+            }
+            if params.get("frameId").and_then(Value::as_str) != Some(self.alvo.as_str()) {
+                continue;
+            }
+            match metodo.as_str() {
+                "Page.frameStartedLoading" | "Page.frameStartedNavigating" => carregando = true,
+                "Page.frameStoppedLoading" => carregando = false,
+                _ => {}
+            }
+        }
+        if !carregando {
+            return;
+        }
+        let esperar = async {
+            loop {
+                match ev.recv().await {
+                    Ok((sessao, metodo, params))
+                        if sessao.as_deref() == Some(self.sessao.as_str())
+                            && params.get("frameId").and_then(Value::as_str)
+                                == Some(self.alvo.as_str())
+                            && metodo == "Page.frameStoppedLoading" =>
+                    {
+                        break;
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(10), esperar).await;
+    }
+
     /// Clique de mouse de verdade no centro do elemento.
     pub async fn clicar(&self, el: &Elemento) -> Resultado<()> {
+        let ev = self.conexao.eventos.subscribe();
         for tipo in ["mouseMoved", "mousePressed", "mouseReleased"] {
             self.cmd(
                 "Input.dispatchMouseEvent",
@@ -757,8 +798,7 @@ impl Aba {
             )
             .await?;
         }
-        // Dá tempo para navegação ou script reagirem.
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.esperar_navegacao(ev).await;
         Ok(())
     }
 
@@ -943,6 +983,7 @@ impl Aba {
             "Backspace" => (8, ""),
             outra => return Err(ErroCdp::Protocolo(format!("tecla não suportada: {outra}"))),
         };
+        let ev = self.conexao.eventos.subscribe();
         let mut baixo = json!({"type": "keyDown", "key": tecla, "code": tecla, "windowsVirtualKeyCode": codigo});
         if !texto.is_empty() {
             baixo["text"] = json!(texto);
@@ -953,7 +994,7 @@ impl Aba {
             json!({"type": "keyUp", "key": tecla, "code": tecla, "windowsVirtualKeyCode": codigo}),
         )
         .await?;
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.esperar_navegacao(ev).await;
         Ok(())
     }
 

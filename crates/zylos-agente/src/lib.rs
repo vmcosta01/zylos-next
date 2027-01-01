@@ -4393,6 +4393,7 @@ impl Agente {
                     conversa: e.conversa_id.clone(),
                     tarefa: None,
                     apoio: None,
+                    sem_confirmar_alvo: Vec::new(),
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4994,6 +4995,13 @@ impl Agente {
                     barradas.insert(c.id.clone());
                 }
                 if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
+                    // O mesmo botão pode ser outro na página de agora: o sim de antes não vale.
+                    if m.starts_with(zylos_ferramentas::PAGINA_PEDE) {
+                        if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                            let a = p.assinatura(&c.argumentos);
+                            e.aprovadas.retain(|x| *x != a);
+                        }
+                    }
                     motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
             }
@@ -5760,6 +5768,13 @@ impl Agente {
                     precificador: self.precificador.clone(),
                 }) as Arc<dyn zylos_ferramentas::busca_sentido::ModeloDeApoio>
             }),
+            sem_confirmar_alvo: e
+                .aprovacao
+                .nunca
+                .iter()
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty() && p != "*")
+                .collect(),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -6606,6 +6621,11 @@ impl Agente {
                 }
             }
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
+            // Depois de ler de fora algo com cara de ordem, os passos graves que a pessoa liberou
+            // voltam a pedir o sim nesta execução.
+            if externo && suspeita {
+                e.aprovacao.liberados.clear();
+            }
             let marcador_cerca = if suspeita {
                 Some(marcar_nao_confiavel(
                     &mut partes,

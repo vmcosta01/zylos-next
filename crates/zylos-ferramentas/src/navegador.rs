@@ -132,6 +132,9 @@ pub struct Sessoes {
     codigos: Mutex<HashMap<String, Vec<String>>>,
     /// O que cada execução fez no site aberto, para virar roteiro (F93.7).
     passos: Mutex<HashMap<String, site::Gravacao>>,
+    /// Os motivos mostrados na última pergunta de cada chamada (execução e chamada): a ação só
+    /// sai se nada novo apareceu na página desde então.
+    perguntados: Mutex<HashMap<(String, String), Vec<String>>>,
     /// Toda conexão do navegador passa por uma trava que confere e fixa o IP (F69.1).
     travado: bool,
     trava: Mutex<Option<TravaNavegador>>,
@@ -206,6 +209,7 @@ impl Sessoes {
             refs: Mutex::new(HashMap::new()),
             codigos: Mutex::default(),
             passos: Mutex::default(),
+            perguntados: Mutex::default(),
             travado,
             trava: Mutex::default(),
             leve,
@@ -971,10 +975,20 @@ impl Sessoes {
     }
 }
 
+/// `(el) => bool`: dá para digitar nele? Digitar em outra coisa é só um clique.
+macro_rules! campo_js {
+    () => {
+        r#"(x) => x.isContentEditable || (!!x.matches && x.matches('textarea,select,iframe,input:not([type=button],[type=submit],[type=reset],[type=image],[type=checkbox],[type=radio],[type=file],[type=range],[type=color])'))"#
+    };
+}
+const CAMPO_JS: &str = campo_js!();
+
 /// F65.14: o elemento pede confirmação pelo que ele é na página, não pelo nome da ação.
 /// `modo` é "clicar", "digitar" ou "enter". Devolve o motivo ou `null`.
-const RISCO_JS: &str = r#"(el, modo) => {
-  if (!el) return null;
+const RISCO_JS: &str = concat!(
+    "(el, modo) => {\n  if (!el) return null;\n  const campo = ",
+    campo_js!(),
+    r#";
   const tira = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const texto = (x) => ((x.innerText || x.textContent || x.value || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
   // Botão só com ícone: id, data-testid e classe também dizem o que ele faz.
@@ -996,9 +1010,10 @@ const RISCO_JS: &str = r#"(el, modo) => {
   // "Agendar consulta" abre o formulário, quem marca é o botão dele.
   const compromisso = (x) => !(x.matches('a[href]') && /^https?:/.test(x.href) && !x.getAttribute('href').startsWith('#') && !x.onclick && x.getAttribute('role') !== 'button')
     && /\b(agendar|agende|reservar|reserve|marcar (a |o )?(consulta|horario|exame|sessao|visita|retorno)|confirmar|confirme|confirm|fazer pedido|enviar pedido|pedir|peca (agora|ja)|encomendar|solicitar|solicite|chamar|chame|contratar|contrate|protocolar|autorizar|autorizo|assine|assinatura|sign(?! (in|up|out|on)\b)|order now|book now|book (an )?appointment|request (a )?ride)\b/.test(tira(texto(x)));
-  if (modo === 'digitar') return sensivel(el);
+  if (modo === 'digitar' && (campo(el) || sensivel(el))) return sensivel(el);
   const alvo = (el.closest && el.closest('button,a,input,[role=button],[role=link]')) || el;
-  if (modo === 'clicar') {
+  // Enter aciona o botão ou link em foco, e digitar fora de um campo começa por um clique.
+  if (modo !== 'enter' || (el.matches && el.matches('button,a[href],summary,[role=button],[role=link],input[type=submit],input[type=button],input[type=image]'))) {
     const t = tira(texto(alvo) + ' ' + nomes(alvo));
     if (/\b(pagar|pague|pagamento|pay|payment|comprar|compre|buy|checkout|finalizar compra|finalizar pedido|completar compra|confirmar compra|confirmar pedido|confirmar pagamento|place (your )?order|assinar|subscribe|excluir|exclua|deletar|delete|apagar|apague|remover|remova|remove|publicar|publique|publish|postar|poste|post|transferir|transfer|enviar pix|doar|donate)\b/.test(t))
       return 'botão "' + texto(alvo).slice(0, 40) + '"';
@@ -1019,7 +1034,8 @@ const RISCO_JS: &str = r#"(el, modo) => {
     }
   }
   return null;
-}"#;
+}"#
+);
 
 /// O elemento é só um link comum para outra página? Link com botão dentro, com ação própria ou
 /// para a mesma página (`#`) costuma agir em vez de abrir.
@@ -1031,42 +1047,86 @@ const SO_LINK_JS: &str = r#"(el) => {
     && !el.closest(age) && !a.querySelector(age);
 }"#;
 
+/// `(el, modo) => {x, y, riscos, so_link, campo}`: onde clicar e o que pede confirmação, na mesma
+/// avaliação. Conta também o que está por cima, que é o que recebe o clique. `com_enter`: a
+/// digitação termina com Enter no campo.
+fn guarda_js(com_enter: bool) -> String {
+    format!(
+        r#"(el, modo) => {{
+  if (!el) return null;
+  const RISCO = {RISCO_JS};
+  const riscos = [RISCO(el, modo)];
+  let x = 0, y = 0;
+  if (modo !== 'enter') {{
+    el.scrollIntoView({{block: 'center', inline: 'center', behavior: 'instant'}});
+    const r = el.getBoundingClientRect();
+    x = r.left + r.width / 2;
+    y = r.top + r.height / 2;
+    const topo = document.elementFromPoint(x, y);
+    const recebe = topo && topo.closest('button,a,input,select,textarea,summary,[role=button],[role=link],[onclick]');
+    if (recebe && recebe !== el && !recebe.contains(el)) riscos.push(RISCO(recebe, modo));
+    if ({com_enter}) riscos.push(RISCO(el, 'enter'));
+  }}
+  return {{x, y, riscos: riscos.filter(Boolean), so_link: ({SO_LINK_JS})(el), campo: ({CAMPO_JS})(el)}};
+}}"#
+    )
+}
+
+/// O que a página mostrou do elemento de uma ação, logo antes dela.
+struct Olhada {
+    x: f64,
+    y: f64,
+    /// A própria página pede confirmação, com ou sem login.
+    risco: bool,
+    /// Tudo o que precisa do sim da pessoa, no texto que ela vê.
+    motivos: Vec<String>,
+}
+
+fn motivo_do_login(o_que: &str, site: &str) -> String {
+    format!("{o_que} em {site}, com o login que você deu ao bot")
+}
+
 impl Sessoes {
     /// Por que esta ação na página pede confirmação (F65.14), olhando o elemento de verdade.
-    /// `None` também quando não dá para olhar: a própria ação vai falhar e dizer por quê.
-    async fn risco_do_alvo(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
-        let v = self.olhar_alvo(id, acao, a, RISCO_JS).await?;
-        v.as_str()
-            .map(|m| format!("a página pede confirmação: {m}"))
-    }
-
     /// Com o login da pessoa aberto (F32.14), só abrir link corre solto: o resto age em nome
-    /// dela. Na dúvida, pede.
-    async fn risco_no_login(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
-        let site = self.site_do_login(id).await?;
-        let o_que = match acao {
-            Acao::Clicar if self.olhar_alvo(id, acao, a, SO_LINK_JS).await == Some(json!(true)) => {
-                return None
-            }
-            Acao::Clicar => "clicar",
-            Acao::Tecla if aperta_enter(a) => "apertar Enter",
-            _ => return None,
-        };
-        Some(format!(
-            "{o_que} em {site}, com o login que você deu ao bot"
-        ))
-    }
-
-    /// O valor de `funcao(elemento, modo)`, avaliada no elemento desta ação.
-    async fn olhar_alvo(&self, id: &str, acao: Acao, a: &Value, funcao: &str) -> Option<Value> {
+    /// dela. `None` quando não deu para olhar: isso não quer dizer "sem risco".
+    async fn olhar_alvo(&self, id: &str, acao: Acao, a: &Value) -> Option<Olhada> {
         let aba = self.aba_existente(id).await.ok()?;
+        let enter = aperta_enter(a) || a["enter"] == true;
         let modo = match acao {
             Acao::Clicar => "clicar",
             Acao::Digitar => "digitar",
-            Acao::Tecla if aperta_enter(a) => "enter",
+            Acao::Tecla if enter => "enter",
             _ => return None,
         };
-        self.no_alvo(id, &aba, a, funcao, modo).await
+        let v = self.no_alvo(id, &aba, a, &guarda_js(enter), modo).await?;
+        let mut motivos: Vec<String> = v["riscos"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|m| format!("{}{m}", crate::PAGINA_PEDE))
+            .collect();
+        motivos.dedup();
+        let risco = !motivos.is_empty();
+        if let Some(site) = self.site_do_login(id).await {
+            let clica = match acao {
+                Acao::Clicar => v["so_link"] != true,
+                Acao::Digitar => v["campo"] != true,
+                _ => false,
+            };
+            if clica {
+                motivos.push(motivo_do_login("clicar", &site));
+            }
+            if enter {
+                motivos.push(motivo_do_login("apertar Enter", &site));
+            }
+        }
+        Some(Olhada {
+            x: v["x"].as_f64()?,
+            y: v["y"].as_f64()?,
+            risco,
+            motivos,
+        })
     }
 
     /// Abre o endereço na aba da execução, com o login que a pessoa deu ao bot, se houver.
@@ -1122,7 +1182,7 @@ impl Sessoes {
                 )
                 .await
                 .ok()?;
-            return Some(r["result"]["value"].clone());
+            return Some(r["result"]["value"].clone()).filter(|v| !v.is_null());
         }
         let (sel, txt) = alvo(a);
         let achar = if modo == "enter" {
@@ -1147,20 +1207,7 @@ impl Sessoes {
         aba.avaliar(&format!("({funcao})({achar}, {})", js(modo)))
             .await
             .ok()
-    }
-
-    /// Aperta a tecla e anota se, com ela, a página pedia confirmação.
-    async fn apertar(&self, id: &str, aba: &Aba, tecla: &str) -> Result<(), ErroFerramenta> {
-        let para = tecla.eq_ignore_ascii_case("enter")
-            && self
-                .no_alvo(id, aba, &Value::Null, RISCO_JS, "enter")
-                .await
-                .is_some_and(|r| !r.is_null());
-        let origem = aba.avaliar("location.origin").await.unwrap_or_default();
-        let origem = origem.as_str().unwrap_or_default().to_string();
-        aba.tecla(tecla).await.map_err(falha)?;
-        self.anotar(id, |g| g.apertou(tecla, origem, para)).await;
-        Ok(())
+            .filter(|v| !v.is_null())
     }
 
     async fn anotar(&self, id: &str, f: impl FnOnce(&mut site::Gravacao)) {
@@ -1214,10 +1261,35 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             execucao
         };
-        match self.sessoes.risco_do_alvo(id, self.acao, a).await {
-            Some(motivo) => Some(motivo),
-            None => self.sessoes.risco_no_login(id, self.acao, a).await,
+        if !self.confere(a) {
+            return None;
         }
+        let s = &self.sessoes;
+        let motivos = match s.olhar_alvo(id, self.acao, a).await {
+            Some(o) => o.motivos,
+            // Não achou: com o login da pessoa, pede assim mesmo. Sem ele não incomoda à toa; se
+            // o elemento aparecer depois e tiver risco, a execução recusa.
+            None => {
+                let o_que = match self.acao {
+                    Acao::Clicar => Some("clicar"),
+                    Acao::Tecla => Some("apertar Enter"),
+                    _ => None,
+                };
+                let site = s.site_do_login(id).await;
+                o_que
+                    .zip(site)
+                    .map(|(o, site)| motivo_do_login(o, &site))
+                    .into_iter()
+                    .collect()
+            }
+        };
+        let pedido = (!motivos.is_empty()).then(|| motivos.join("; "));
+        let mut perguntados = s.perguntados.lock().await;
+        if perguntados.len() >= MAX_PERGUNTADOS {
+            perguntados.clear();
+        }
+        perguntados.insert((id.to_string(), self.chamada(a)), motivos);
+        pedido
     }
 
     async fn valor_secreto(&self, execucao: &str, a: &Value) -> Option<String> {
@@ -1229,8 +1301,13 @@ impl Ferramenta for FerramentaNavegador {
         } else {
             execucao
         };
-        // Ao digitar, o único risco que a página aponta é o campo ser de senha, cartão ou código.
-        self.sessoes.risco_do_alvo(id, self.acao, a).await?;
+        // Num campo, o único risco que a página aponta é ele ser de senha, cartão ou código.
+        let aba = self.sessoes.aba_existente(id).await.ok()?;
+        let funcao =
+            format!("(el, modo) => el && ({CAMPO_JS})(el) ? ({RISCO_JS})(el, modo) : null");
+        self.sessoes
+            .no_alvo(id, &aba, a, &funcao, "digitar")
+            .await?;
         a["texto"].as_str().map(str::to_string)
     }
 
@@ -1250,9 +1327,85 @@ impl Ferramenta for FerramentaNavegador {
     }
 }
 
+/// Perguntas guardadas ao mesmo tempo. Passou disso, esquece todas: o que tiver risco é
+/// perguntado de novo.
+const MAX_PERGUNTADOS: usize = 1000;
+
 impl FerramentaNavegador {
+    /// Esta ação passa pela conferência do alvo?
+    fn confere(&self, a: &Value) -> bool {
+        match self.acao {
+            Acao::Clicar | Acao::Digitar => true,
+            Acao::Tecla => aperta_enter(a),
+            _ => false,
+        }
+    }
+
+    fn chamada(&self, a: &Value) -> String {
+        format!("{} {a}", self.perfil.nome)
+    }
+
+    /// Olha de novo o elemento, na hora de agir, e recusa o que a pessoa não viu: entre a
+    /// pergunta e a ação a página pode ter carregado ou mudado, e numa resposta com várias
+    /// chamadas todas são perguntadas antes de a primeira rodar.
+    async fn conferir_na_hora(
+        &self,
+        id: &str,
+        acao: Acao,
+        a: &Value,
+        vistos: &[String],
+        ctx: &Contexto,
+    ) -> Result<Olhada, ErroFerramenta> {
+        let o = self.sessoes.olhar_alvo(id, acao, a).await.ok_or_else(|| {
+            ErroFerramenta::falhou("a página mudou nesta hora; leia a página e tente de novo")
+        })?;
+        let dispensa = ctx
+            .sem_confirmar_alvo
+            .iter()
+            .any(|p| crate::casa_padrao(p, &self.perfil.nome));
+        match o.motivos.iter().find(|m| !vistos.contains(m)) {
+            Some(m) if !dispensa => Err(ErroFerramenta::Negada(format!(
+                "precisa do sim da pessoa, que ainda não foi pedido ({m}). Leia a página e chame {} de novo, direto, para ela decidir",
+                self.perfil.nome
+            ))),
+            _ => Ok(o),
+        }
+    }
+
+    /// Aperta a tecla e anota se, com ela, a página pedia confirmação.
+    async fn apertar(
+        &self,
+        id: &str,
+        aba: &Aba,
+        tecla: &str,
+        vistos: &[String],
+        ctx: &Contexto,
+    ) -> Result<(), ErroFerramenta> {
+        let origem = aba.avaliar("location.origin").await.unwrap_or_default();
+        let origem = origem.as_str().unwrap_or_default().to_string();
+        let a = json!({"tecla": tecla});
+        let para = aperta_enter(&a)
+            && self
+                .conferir_na_hora(id, Acao::Tecla, &a, vistos, ctx)
+                .await?
+                .risco;
+        aba.tecla(tecla).await.map_err(falha)?;
+        self.sessoes
+            .anotar(id, |g| g.apertou(tecla, origem, para))
+            .await;
+        Ok(())
+    }
+
     async fn agir(&self, id: &str, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let s = &self.sessoes;
+        // Cada pergunta vale para uma ação só.
+        let chave = (id.to_string(), self.chamada(&a));
+        let vistos = s
+            .perguntados
+            .lock()
+            .await
+            .remove(&chave)
+            .unwrap_or_default();
         match self.acao {
             Acao::Abrir => {
                 let u = s.checar_url(a["url"].as_str().unwrap_or_default()).await?;
@@ -1278,8 +1431,12 @@ impl FerramentaNavegador {
             }
             Acao::Clicar => {
                 let aba = s.aba_existente(id).await?;
-                let el = s.elemento(id, &aba, &a).await?;
+                let mut el = s.elemento(id, &aba, &a).await?;
                 let passo = s.passo_do_alvo(id, &aba, &a, "clicar").await;
+                let o = self
+                    .conferir_na_hora(id, self.acao, &a, &vistos, ctx)
+                    .await?;
+                (el.x, el.y) = (o.x, o.y);
                 aba.clicar(&el).await.map_err(falha)?;
                 s.anotar(id, |g| g.clicou(passo)).await;
                 let url = aba.url().await.map_err(falha)?;
@@ -1290,7 +1447,7 @@ impl FerramentaNavegador {
             }
             Acao::Digitar => {
                 let aba = s.aba_existente(id).await?;
-                let el = s.elemento(id, &aba, &a).await?;
+                let mut el = s.elemento(id, &aba, &a).await?;
                 let texto = a["texto"].as_str().unwrap_or_default();
                 if texto.contains(crate::VALOR_ESCONDIDO) {
                     return Err(ErroFerramenta::falhou(
@@ -1298,6 +1455,10 @@ impl FerramentaNavegador {
                     ));
                 }
                 let passo = s.passo_do_alvo(id, &aba, &a, "digitar").await;
+                let o = self
+                    .conferir_na_hora(id, self.acao, &a, &vistos, ctx)
+                    .await?;
+                (el.x, el.y) = (o.x, o.y);
                 let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
                 let aviso = if limpar {
                     aba.digitar_conferindo(&el, texto).await.map_err(falha)?
@@ -1307,7 +1468,16 @@ impl FerramentaNavegador {
                 };
                 s.anotar(id, |g| g.digitou(passo)).await;
                 if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
-                    s.apertar(id, &aba, "Enter").await?;
+                    self.apertar(id, &aba, "Enter", &vistos, ctx)
+                        .await
+                        .map_err(|e| {
+                            let m =
+                                format!("o texto foi digitado, mas o Enter não foi apertado: {e}");
+                            match e {
+                                ErroFerramenta::Negada(_) => ErroFerramenta::Negada(m),
+                                _ => ErroFerramenta::falhou(m),
+                            }
+                        })?;
                 }
                 Ok(Saida::texto(format!(
                     "Digitei {} caracteres em {}. {}",
@@ -1318,8 +1488,8 @@ impl FerramentaNavegador {
             }
             Acao::Tecla => {
                 let aba = s.aba_existente(id).await?;
-                s.apertar(id, &aba, a["tecla"].as_str().unwrap_or_default())
-                    .await?;
+                let tecla = a["tecla"].as_str().unwrap_or_default();
+                self.apertar(id, &aba, tecla, &vistos, ctx).await?;
                 Ok(Saida::texto("Feito."))
             }
             Acao::Captura => {
@@ -1353,6 +1523,7 @@ impl FerramentaNavegador {
                 s.refs.lock().await.remove(id);
                 s.codigos.lock().await.remove(id);
                 s.passos.lock().await.remove(id);
+                s.perguntados.lock().await.retain(|(e, _), _| e != id);
                 Ok(Saida::texto("Página fechada."))
             }
         }

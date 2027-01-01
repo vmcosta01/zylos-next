@@ -132,6 +132,12 @@ impl Bancada {
     }
 
     async fn usar(&self, nome: &str, a: Value) -> Saida {
+        if matches!(nome, "clicar" | "digitar" | "tecla") {
+            let _ = self
+                .f(nome)
+                .aprovacao_pelo_alvo_na_execucao("ex-937", &a, &Cancelamento::new())
+                .await;
+        }
         self.tentar(nome, a).await.unwrap()
     }
 

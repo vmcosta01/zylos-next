@@ -446,6 +446,7 @@ async fn chamar_dentro(
         passo_a_passo: None,
         profundidade_chamada: ctx.profundidade_chamada + 1,
         sozinho: ctx.sozinho,
+        entradas_de_fora: ctx.entradas_de_fora,
     };
     let r = executar_fluxo_com(motor, &nodes, false, &filho)
         .await
@@ -527,6 +528,7 @@ pub fn lancar_com(
     }
     let st = st.clone();
     let sozinho = origem != "manual";
+    let entradas_de_fora = matches!(origem, "webhook" | "evento" | "incidente");
     let id_exec = eid.clone();
     let fl2 = fl.clone();
     let fim = tokio::spawn(async move {
@@ -563,6 +565,7 @@ pub fn lancar_com(
             passo_a_passo: passo,
             profundidade_chamada: 0,
             sozinho,
+            entradas_de_fora,
         };
         // Fluxo derivado: roda a base com os encaixes dele (F60.11).
         // A base pode ter mudado depois de o derivado ser gravado: confere de novo.
