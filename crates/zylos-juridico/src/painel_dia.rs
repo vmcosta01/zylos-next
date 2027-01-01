@@ -160,6 +160,9 @@ pub struct Painel {
     /// "sem novidade": quer dizer que todos foram consultados.
     #[serde(default)]
     pub nao_consultados: Vec<NaoConsultado>,
+    /// Contratos assinados com renovação, aviso prévio ou obrigação perto (F99.6).
+    #[serde(default)]
+    pub contratos: Vec<crate::contrato_assinado::Aviso>,
     pub nada_a_fazer: bool,
     /// Até quantos dias um andamento é recente para virar aviso.
     pub aviso_dias: i64,
@@ -570,6 +573,7 @@ pub fn montar(
         fontes: fontes_vistas,
         nada_a_fazer,
         nao_consultados: Vec::new(),
+        contratos: Vec::new(),
         aviso_dias: crate::aviso_cliente::RECENTE_DIAS,
     }
 }

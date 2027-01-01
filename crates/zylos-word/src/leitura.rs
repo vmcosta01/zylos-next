@@ -162,28 +162,30 @@ impl Leitor<'_> {
             marca_linha = com_revisao(&marca_linha, revisao);
         }
         let mut celulas: Vec<Vec<Paragrafo>> = Vec::new();
-        for filho in tr.elementos() {
-            if filho.nome == "w:tc" {
-                let mut blocos_celula: Vec<Bloco> = Vec::new();
-                self.blocos(filho, &marca_linha, &mut blocos_celula);
-                let mut paragrafos: Vec<Paragrafo> = Vec::new();
-                for bloco in blocos_celula {
-                    match bloco {
-                        Bloco::Paragrafo(p) => paragrafos.push(p),
-                        Bloco::Linha { celulas, .. } => {
-                            for cel in celulas {
-                                paragrafos.extend(cel);
-                            }
-                        }
-                    }
-                }
-                celulas.push(paragrafos);
-            }
-        }
+        self.celulas(tr, &marca_linha, &mut celulas);
         saida.push(Bloco::Linha {
             celulas,
             marca: marca_linha,
         });
+    }
+
+    /// As células da linha, também as que estão dentro de um campo de preencher.
+    fn celulas(&mut self, pai: &Elemento, marca: &Marca, saida: &mut Vec<Vec<Paragrafo>>) {
+        for filho in pai.elementos() {
+            match filho.nome.as_str() {
+                "w:tc" => {
+                    let mut blocos = Vec::new();
+                    self.blocos(filho, marca, &mut blocos);
+                    let paragrafos = blocos.into_iter().flat_map(|b| match b {
+                        Bloco::Paragrafo(p) => vec![p],
+                        Bloco::Linha { celulas, .. } => celulas.into_iter().flatten().collect(),
+                    });
+                    saida.push(paragrafos.collect());
+                }
+                "w:sdt" | "w:sdtContent" | "w:customXml" => self.celulas(filho, marca, saida),
+                _ => {}
+            }
+        }
     }
 
     /// Monta um Paragrafo a partir de um w:p.
@@ -262,8 +264,12 @@ impl Leitor<'_> {
                         _ => Some(filho),
                     };
                     let vaga = desenho.and_then(|d| self.figuras.as_mut()?.vaga(d));
-                    let texto = desenho.and_then(caixa_de_texto);
-                    adicionar(pedacos, texto.unwrap_or_default(), &m);
+                    // A versão escolhida pode trazer só texto, sem desenho.
+                    let texto = match filho.nome.as_str() {
+                        "mc:AlternateContent" => desenho.map(texto_vivo).unwrap_or_default(),
+                        _ => caixas_de_texto(filho),
+                    };
+                    adicionar(pedacos, texto, &m);
                     adicionar(pedacos, vaga.unwrap_or_default(), &m);
                 }
                 _ => adicionar(pedacos, texto_simples(filho), &m),
@@ -308,7 +314,10 @@ fn texto_simples(item: &Elemento) -> String {
         "w:br" | "w:cr" => "\n".to_string(),
         "w:noBreakHyphen" => "-".to_string(),
         "w:sym" => simbolo(item).map(String::from).unwrap_or_default(),
-        "w:drawing" | "w:pict" => caixa_de_texto(item).unwrap_or_default(),
+        "w:drawing" | "w:pict" | "w:object" => caixas_de_texto(item),
+        "mc:AlternateContent" => escolha(item).map(texto_vivo).unwrap_or_default(),
+        // A guia de pronúncia fica de fora: o texto é o da base.
+        "w:ruby" => item.filho("w:rubyBase").map(texto_vivo).unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -455,12 +464,15 @@ fn ligado(el: Option<&Elemento>) -> bool {
     }
 }
 
-/// O texto dos w:p de dentro, unidos por espaço, sem o que foi excluído.
+/// O texto dos w:p de dentro, também os de tabela, unidos por espaço, sem o que foi excluído.
 fn texto_de_paragrafos(el: &Elemento) -> String {
     let partes: Vec<String> = el
         .elementos()
-        .filter(|p| p.nome == "w:p")
-        .map(|p| texto_vivo(p).trim().to_string())
+        .map(|f| match f.nome.as_str() {
+            "w:p" => texto_vivo(f).trim().to_string(),
+            "w:del" | "w:moveFrom" => String::new(),
+            _ => texto_de_paragrafos(f),
+        })
         .filter(|t| !t.is_empty())
         .collect();
     partes.join(" ")
@@ -477,13 +489,16 @@ fn texto_vivo(el: &Elemento) -> String {
         .collect()
 }
 
-/// O texto da primeira caixa de texto que houver dentro do elemento.
-fn caixa_de_texto(el: &Elemento) -> Option<String> {
-    el.elementos().find_map(|f| {
-        if f.nome == "w:txbxContent" {
-            let texto = texto_de_paragrafos(f);
-            return (!texto.is_empty()).then(|| format!("[caixa de texto: {texto}]"));
-        }
-        caixa_de_texto(f)
-    })
+/// O texto de cada caixa de texto que houver dentro do elemento: um grupo de formas tem várias.
+fn caixas_de_texto(el: &Elemento) -> String {
+    el.elementos()
+        .map(|f| match f.nome.as_str() {
+            "w:txbxContent" => match texto_de_paragrafos(f) {
+                t if t.is_empty() => t,
+                t => format!("[caixa de texto: {t}]"),
+            },
+            "mc:AlternateContent" => escolha(f).map(caixas_de_texto).unwrap_or_default(),
+            _ => caixas_de_texto(f),
+        })
+        .collect()
 }

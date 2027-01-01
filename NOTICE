@@ -125,3 +125,8 @@ faz falar está em `crates/zylos-rag/src/voz`.
 - O motor de Grace, Thiago, Inês, Caio e Rafael é o ONNX Runtime, da Microsoft (MIT).
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+---
+
+Os documentos de teste de `crates/zylos-word/tests/dados/everything/` vêm do HeyPuter/everything
+(`src/documents`, commit 29453aee), sob a licença MIT. Copyright (c) 2026 Puter Technologies Inc.

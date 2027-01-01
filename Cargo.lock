@@ -19163,6 +19163,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-gateway",
+ "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
  "zylos-regua-cerebro",

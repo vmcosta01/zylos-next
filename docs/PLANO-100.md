@@ -2836,3 +2836,21 @@ O reconhecedor é o TinyASR (Apache-2.0, em Rust), copiado em `crates/tinyasr`. 
 | 97.2 | **Rascunho rápido** em `zylos audiencia` e no roteiro da gravação de tela. O arquivo diz que é rascunho e que a versão final é a do whisper. Aceite: áudio real de audiência, com o rascunho comparado à versão do whisper. | P1 | 1 |
 | 97.3 | **Sala de reunião sem serviço de fora.** Sem `ZYLOS_TRANSCRICAO_URL`, a fala é transcrita no próprio PC. O serviço de fora só entra se a pessoa configurar. Aceite: reunião de teste em português, com a fala na tela em até 2 s. | P1 | 1 |
 | 97.4 | **Ditado no chat, no computador e no celular.** O texto aparece enquanto a pessoa fala, e o som vai só até o PC dela. Sem o modelo, fica o ditado do navegador. A página do zylos passa a poder pedir o microfone fora da sala, por escolha do Victor em 2026-12-30 (muda a 49.1); a câmera não. Aceite: ditar pelo PC e pelo celular, com o primeiro texto em até 1,5 s. | P1 | 3 |
+
+## F99. Fato que muda, contrato que vence e conflito de interesses (aprovada pelo Victor em 2027-01-01, 7 itens, ~15 dias)
+
+Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de agentes, o ZapFlow (MIT) e o Everything, da Puter (só os programas MIT; os 15 com AGPL ficam de fora). Entram ideias e, na 99.7, arquivos de teste com o crédito. O estudo achou um defeito: `memoria.lembrar` tomava por repetição uma frase longa em que só a cidade ou o dia mudava, e o fato novo se perdia.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 99.1 | **Não perder o fato novo.** Só é repetição a frase que não diz nada que a guardada já não diga, com as palavras na mesma ordem. Aceite: no PC, um bot ouve a troca de cidade numa frase longa e responde com a nova. | P0 | 1 |
+| 99.2 | **Perceber que o fato mudou.** Ao guardar, `memoria.lembrar` mostra as lembranças parecidas e diz como trocar; a troca deixa uma só, com a antiga no histórico. Na dúvida, o bot pergunta. Aceite: a prova da 99.3 com modelo de verdade. | P1 | 3 |
+| 99.3 | **Prova da memória em português.** Umas 60 perguntas sobre fatos que mudam ao longo de várias conversas, sobre fatos parecidos que não mudaram e sobre o que valia antes. Aceite: nota com modelo de verdade, antes e depois da 99.2. | P1 | 2 |
+| 99.4 | **Uma resposta só para mensagens seguidas.** Já feito na 35.10, provado no PC (5 de 5): a mensagem nova cancela a que ainda roda, e as duas ficam na conversa. Nada a programar. | ➖ | 0 |
+| 99.5 | **Conflito de interesses.** Antes de aceitar um cliente, procura o nome e o CPF ou CNPJ entre as partes dos casos do escritório e mostra de que lado cada uma estava. Só avisa: quem decide é a pessoa. Aceite: um caso fictício com a parte contrária é apontado. | P1 | 3 |
+| 99.6 | **Contrato depois de assinado.** Guarda vigência, renovação automática, aviso prévio e obrigações que se repetem, com o trecho do contrato, e avisa no Painel do dia. Aceite: um contrato fictício avisa na data certa do aviso prévio. | P1 | 4 |
+| 99.7 | **Word mais difícil nos testes.** Uma seleção dos arquivos de teste do editor de documentos do Everything (MIT, com crédito) passa a provar o Word para PDF e a leitura de .docx. Aceite: a seleção passa, e o que falhar vira conserto ou limite escrito. | P2 | 2 |
+
+**Ordem.** 99.1, 99.2, 99.3, 99.5, 99.6 e 99.7.
+
+**Fora da fase.** WhatsApp por QR Code, código AGPL do Everything, conta de dinheiro de cliente no modelo americano e grafo de memória pesado.
