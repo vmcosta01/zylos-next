@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1279 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1283 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -13,7 +13,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
 | Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
+| Plano e prova | 96 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 55 |
 | Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
 | Referência (fora das famílias) | 853 | guias, README de pacote, pesquisa, histórico |
 
@@ -27,7 +27,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (137)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (141)
 - [Operação: runbooks](#operação-runbooks) (107)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
@@ -131,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F97)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F99)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -216,6 +216,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria isolada da F16 "Isolamento por tenant"](../evals/audits/f16-audit.md) · `evals/audits/f16-audit.md`
 - [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
 - [Auditoria isolada da F18 "Estado persistente"](../evals/audits/f18-audit.md) · `evals/audits/f18-audit.md`
+- [Auditoria isolada da F20 "Daemon real: serviço do sistema"](../evals/audits/f20-audit.md) · `evals/audits/f20-audit.md`
 - [Auditoria isolada da F21 (SOAR real de ponta a ponta), segunda rodada](../evals/audits/f21-audit-v2.md) · `evals/audits/f21-audit-v2.md`
 - [Auditoria F21 v3 (juiz isolado, sem ter escrito o código)](../evals/audits/f21-audit-v3.md) · `evals/audits/f21-audit-v3.md`
 - [Auditoria adversarial da F21 (SOAR real de ponta a ponta)](../evals/audits/f21-audit.md) · `evals/audits/f21-audit.md`
@@ -226,8 +227,11 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Segunda conferência da F29 etapas E a G](../evals/audits/f29-audit-v2.md) · `evals/audits/f29-audit-v2.md`
 - [Auditoria da F29 etapas E a G (app do celular)](../evals/audits/f29-audit.md) · `evals/audits/f29-audit.md`
 - [Auditoria isolada da F36 "Laço de melhoria"](../evals/audits/f36-audit.md) · `evals/audits/f36-audit.md`
+- [Auditoria isolada da F38 "Lições da rodada de repositórios de 2026-12-03"](../evals/audits/f38-audit.md) · `evals/audits/f38-audit.md`
+- [Auditoria isolada da F45 "Ideias do icm-architect: etapas com contrato e checagem"](../evals/audits/f45-audit.md) · `evals/audits/f45-audit.md`
 - [Auditoria isolada da F48 "Ideias do CodeRabbit para a revisão de PRs"](../evals/audits/f48-audit.md) · `evals/audits/f48-audit.md`
 - [Auditoria isolada da F56 "Ideias da rodada de 40 repositórios"](../evals/audits/f56-audit.md) · `evals/audits/f56-audit.md`
+- [Auditoria isolada da F60 "Especificar antes de programar"](../evals/audits/f60-audit.md) · `evals/audits/f60-audit.md`
 - [Auditoria isolada da F63 "Lições do CÓRTEX"](../evals/audits/f63-audit.md) · `evals/audits/f63-audit.md`
 - [Auditoria isolada da F70 "Julgar com prova"](../evals/audits/f70-audit.md) · `evals/audits/f70-audit.md`
 - [Auditoria isolada da F76 "Agir na tela sem susto"](../evals/audits/f76-audit.md) · `evals/audits/f76-audit.md`
@@ -1387,6 +1391,7 @@ Arquivos que ainda não têm seção própria.
 - [F95: contratos entre o PC e o app](f95-pc-no-celular/CONTRATOS.md) · `docs/f95-pc-no-celular/CONTRATOS.md`
 - [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
+- [O alarme de piora no Qwen4 de verdade](motor-local/alarme-qwen4-real.md) · `docs/motor-local/alarme-qwen4-real.md`
 - [O que a comunidade já fez com o Qwen4-35B-A3B em poucos bits (24/12/2026)](motor-local/comunidade-poucos-bits.md) · `docs/motor-local/comunidade-poucos-bits.md`
 - [F68: lista de tarefas pequenas (itens 68.1 a 68.3)](motor-local/f68-tarefas.md) · `docs/motor-local/f68-tarefas.md`
 - [F81.1: gabarito do Qwen4 em Rust (Fase 1 do plano)](motor-local/f81-1-tarefas.md) · `docs/motor-local/f81-1-tarefas.md`
@@ -1405,6 +1410,5 @@ Arquivos que ainda não têm seção própria.
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
-- [717.md](trackrecord.d/717.md) · `docs/trackrecord.d/717.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

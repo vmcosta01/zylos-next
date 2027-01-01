@@ -75,6 +75,14 @@ O último comando também aceita `word_pdf`, `apresentacao`, `antigos` e `photos
 
 Pare e peça ajuda se a cópia tarjada ainda mostrar algo que devia sumir. Não a envie.
 
+## Word difícil nos testes (99.7)
+
+Os documentos de teste de `crates/zylos-word/tests/dados/everything/` vêm do HeyPuter/everything (MIT,
+crédito no `NOTICE`). `cargo test -p zylos-word --test dificeis` lê os 14 que já derrubaram a leitura:
+texto de campo, grupo de formas e caixa com tabela. Dos 2.218 arquivos da coleção, 2.215 são lidos; os 3
+com XML de prefixo fora do comum são recusados com mensagem. A aparência do PDF ainda não foi comparada
+com a do Word.
+
 ## Referências cruzadas
 
 - [Documentos e busca](../docs/documentos.md)

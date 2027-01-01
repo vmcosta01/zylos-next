@@ -256,7 +256,7 @@ A linha boa não espera a duvidosa, e o arquivo não muda até o sim. Uma linha 
 ### Como funciona
 
 - Frase quase igual à guardada só conta como repetição quando não diz nada novo. "Mora em Colatina" não repete "mora em Vitória".
-- Ao guardar um fato, `memoria.lembrar` mostra até três lembranças parecidas. Se o fato mudou, o bot chama de novo com `substitui`: fica uma só, com a antiga no histórico.
+- Ao guardar um fato, `memoria.lembrar` mostra até três lembranças parecidas (99.2). Se o fato mudou, o bot chama de novo com `substitui`: fica uma só, com a antiga no histórico.
 - Na dúvida, o bot pergunta à pessoa qual vale.
 
 ### Limites
