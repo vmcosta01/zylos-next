@@ -221,3 +221,30 @@ fn valor_fora_da_lista_mostra_o_que_veio_e_o_que_serve() {
         "/modo: \"azul\" não serve; deve ser um de: claro, escuro"
     );
 }
+
+#[test]
+fn lista_de_linhas_vira_texto_so_nos_campos_de_linhas() {
+    let texto = json!({ "type": "string" });
+    let esquema = json!({
+      "type": "object",
+      "properties": {
+       "caminho": texto,
+       "slides": {
+        "type": "array",
+        "items": { "type": "object", "properties": { "texto": texto, "titulo": texto } }
+       }
+      }
+    });
+    let mut argumentos = json!({
+      "caminho": ["a", "b"],
+      "slides": [{ "texto": ["um", "\tdois"], "titulo": ["x"] }, { "texto": ["um", 2] }]
+    });
+    traduzir(&esquema, &mut argumentos);
+    assert_eq!(
+        argumentos,
+        json!({
+          "caminho": ["a", "b"],
+          "slides": [{ "texto": "um\n\tdois", "titulo": ["x"] }, { "texto": ["um", 2] }]
+        })
+    );
+}

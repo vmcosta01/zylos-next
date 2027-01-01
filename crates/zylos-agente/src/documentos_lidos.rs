@@ -368,7 +368,9 @@ pub fn decidir(docs: &[Documento], tarefa: &str, ja_voltou: &mut bool) -> Decisa
     let quer_tudo = quer_tudo(tarefa);
     let pendentes: Vec<&Documento> = docs
         .iter()
-        .filter(|d| !d.completo() && (quer_tudo || (d.partes > 0 && !d.procurou)))
+        .filter(|d| !d.completo())
+        // Quem só abriu (para fazer o PDF dele, por exemplo) não disse nada do conteúdo.
+        .filter(|d| quer_tudo || (d.partes > 0 && !d.procurou && d.conta().lidas > 0))
         .collect();
     if pendentes.is_empty() {
         return Decisao::Entregar(None);
@@ -435,6 +437,9 @@ fn aviso(docs: &[&Documento]) -> String {
             let c = d.conta();
             let nome = nome_limpo(&d.nome);
             let [singular, plural] = c.unidade;
+            if c.lidas == 0 && c.total == 1 {
+                return format!("⚠️ Aviso: não li \"{nome}\".");
+            }
             if c.lidas == 0 {
                 return format!(
                     "⚠️ Aviso: não li nenhuma das {} {plural} de \"{nome}\".",
@@ -606,6 +611,24 @@ mod testes {
         match decidir(&docs, "o que diz o documento?", &mut ja_voltou) {
             Decisao::Entregar(None) => {}
             _ => panic!("esperava Entregar(None)"),
+        }
+    }
+
+    #[test]
+    fn documento_so_aberto_nao_avisa_sem_pedido_do_inteiro() {
+        for partes in [1, 40] {
+            let r = rastro("ab12", partes, "abrir", 1, partes, None, None);
+            let docs = juntar(&[Leitura {
+                rastro: &r,
+                no_programa: false,
+            }]);
+            let d = decidir(&docs, "Faça o PDF do contrato.", &mut false);
+            assert!(matches!(d, Decisao::Entregar(None)));
+            let Decisao::Entregar(Some(aviso)) = decidir(&docs, "resuma", &mut true) else {
+                panic!("esperava o aviso");
+            };
+            assert!(!aviso.contains("das 1 partes"), "{aviso}");
+            assert!(aviso.contains("não li"), "{aviso}");
         }
     }
 

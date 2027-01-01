@@ -50,6 +50,9 @@ pub const APELIDOS: &[(&str, &[&str])] = &[
     ("arquivos", &["files"]),
 ];
 
+/// Campos de várias linhas: o modelo às vezes manda uma lista de linhas no lugar do texto.
+const DE_LINHAS: &[&str] = &["texto", "texto2", "notas"];
+
 /// Um campo com os nomes presentes no objeto, na ordem do esquema.
 struct Campo {
     nome: &'static str,
@@ -95,6 +98,20 @@ fn traduzir_nivel(properties: &Map<String, Value>, objeto: &mut Map<String, Valu
             objeto.insert(campo.nome.to_string(), valor);
         }
     }
+    for nome in DE_LINHAS {
+        if properties.get(*nome).is_none_or(|p| p["type"] != "string") {
+            continue;
+        }
+        let Some(valor) = objeto.get_mut(*nome) else {
+            continue;
+        };
+        let linhas: Option<Vec<&str>> = valor
+            .as_array()
+            .and_then(|lista| lista.iter().map(Value::as_str).collect());
+        if let Some(linhas) = linhas {
+            *valor = linhas.join("\n").into();
+        }
+    }
     for (nome, subesquema) in properties {
         let Some(subobjeto) = objeto.get_mut(nome).and_then(Value::as_object_mut) else {
             continue;
@@ -122,7 +139,7 @@ fn traduzir_nivel(properties: &Map<String, Value>, objeto: &mut Map<String, Valu
     }
 }
 
-/// Traduz os apelidos do objeto conforme o esquema.
+/// Traduz os apelidos do objeto conforme o esquema, e junta em texto a lista de linhas.
 pub fn traduzir(esquema: &Value, argumentos: &mut Value) {
     let Some(properties) = esquema.get("properties").and_then(Value::as_object) else {
         return;
