@@ -84,12 +84,7 @@ impl Sessoes {
             self.conferir_final(&aba).await?;
             assentar(&aba).await;
             for acao in acoes {
-                if let Some(motivo) = risco(&aba, acao).await? {
-                    return Err(ErroFerramenta::Negada(format!(
-                        "não repito ação de risco sozinho: {motivo}"
-                    )));
-                }
-                fazer_acoes(&aba, std::slice::from_ref(acao)).await?;
+                agir_sem_risco(&aba, acao).await?;
             }
             if !acoes.is_empty() {
                 assentar(&aba).await;
@@ -142,9 +137,10 @@ impl Sessoes {
     }
 }
 
-/// Por que esta ação pediria aprovação, se pedir.
-async fn risco(aba: &Aba, acao: &AcaoPagina) -> Result<Option<String>, ErroFerramenta> {
-    let (elemento, modo) = match acao {
+/// Faz a ação se a página não pedir confirmação, olhando antes de cada clique e agindo no mesmo
+/// elemento que olhou. Elemento que ainda não apareceu é esperado; sem ele, nada é feito.
+async fn agir_sem_risco(aba: &Aba, acao: &AcaoPagina) -> Result<(), ErroFerramenta> {
+    let (alvo, modo) = match acao {
         AcaoPagina::Clicar {
             seletor,
             texto_visivel,
@@ -158,15 +154,81 @@ async fn risco(aba: &Aba, acao: &AcaoPagina) -> Result<Option<String>, ErroFerra
         AcaoPagina::Tecla { tecla } if tecla == "Enter" => {
             ("document.activeElement".to_string(), "enter")
         }
-        _ => return Ok(None),
+        _ => return fazer_acoes(aba, std::slice::from_ref(acao)).await,
     };
-    let v = aba
-        .avaliar(&format!(
-            "(() => {{ const el = {elemento}; return el ? ({RISCO_JS})(el, '{modo}') : null; }})()"
-        ))
-        .await
-        .map_err(falha)?;
-    Ok(v.as_str().map(str::to_string))
+    let js = format!(
+        "((el) => el && el.getClientRects().length ? ({})(el, '{modo}') : null)({alvo})",
+        guarda_js(false)
+    );
+    match acao {
+        AcaoPagina::Clicar {
+            vezes,
+            espera_ms,
+            opcional,
+            ..
+        } => {
+            for k in 0..(*vezes).clamp(1, 100) {
+                let pode_faltar = k > 0 || *opcional;
+                let Some(el) = olhar_sem_risco(aba, &js, !pode_faltar).await? else {
+                    if pode_faltar {
+                        break;
+                    }
+                    return Err(sem_elemento());
+                };
+                aba.clicar(&el).await.map_err(falha)?;
+                tokio::time::sleep(Duration::from_millis((*espera_ms).min(10_000))).await;
+            }
+        }
+        AcaoPagina::Digitar { texto, .. } => {
+            let el = olhar_sem_risco(aba, &js, true)
+                .await?
+                .ok_or_else(sem_elemento)?;
+            if let Some(aviso) = aba.digitar_conferindo(&el, texto).await.map_err(falha)? {
+                tracing::warn!("observar (digitar): {aviso}");
+            }
+        }
+        _ => {
+            olhar_sem_risco(aba, &js, true)
+                .await?
+                .ok_or_else(sem_elemento)?;
+            aba.tecla("Enter").await.map_err(falha)?;
+        }
+    }
+    Ok(())
+}
+
+fn sem_elemento() -> ErroFerramenta {
+    ErroFerramenta::falhou("não achei na página o elemento da ação")
+}
+
+/// O elemento da ação, recusado se a página pede confirmação nele. `None` = não está na página,
+/// depois de esperar até 10 s quando `esperar`.
+async fn olhar_sem_risco(
+    aba: &Aba,
+    js: &str,
+    esperar: bool,
+) -> Result<Option<zylos_browser::cdp::Elemento>, ErroFerramenta> {
+    let inicio = Instant::now();
+    loop {
+        // No meio de uma troca de página não há quem responda: tenta de novo.
+        let v = aba.avaliar(js).await.unwrap_or_default();
+        if let Some(riscos) = v["riscos"].as_array() {
+            if let Some(motivo) = riscos.iter().find_map(Value::as_str) {
+                return Err(ErroFerramenta::Negada(format!(
+                    "não repito ação de risco sozinho: {motivo}"
+                )));
+            }
+            return Ok(Some(zylos_browser::cdp::Elemento {
+                x: v["x"].as_f64().unwrap_or_default(),
+                y: v["y"].as_f64().unwrap_or_default(),
+                descricao: String::new(),
+            }));
+        }
+        if !esperar || inicio.elapsed() >= Duration::from_secs(10) {
+            return Ok(None);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 fn achar(seletor: &str, texto_visivel: &Option<String>) -> String {
@@ -286,12 +348,16 @@ mod tests {
             .route(
                 "/",
                 axum::routing::get(|| async {
-                        axum::response::Html(
-                            r#"<html><body><button id="pagar">Pagar</button><script>
-                            document.getElementById('pagar').addEventListener('click', () => fetch('/pago'));
+                    axum::response::Html(
+                        r#"<html><body><button id="pagar">Ver mais</button><script>
+                            // O primeiro clique só mostra o preço; o segundo pagaria.
+                            document.getElementById('pagar').addEventListener('click', (e) => {
+                              if (e.target.textContent === 'Pagar') fetch('/pago');
+                              e.target.textContent = 'Pagar';
+                            });
                             </script></body></html>"#
-                                .to_string(),
-                        )
+                            .to_string(),
+                    )
                 }),
             );
         let (base, handle) = servidor(app).await;
@@ -302,7 +368,7 @@ mod tests {
                 &[AcaoPagina::Clicar {
                     seletor: "#pagar".to_string(),
                     texto_visivel: None,
-                    vezes: 1,
+                    vezes: 3,
                     espera_ms: 0,
                     opcional: false,
                 }],

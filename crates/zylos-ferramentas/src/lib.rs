@@ -611,7 +611,14 @@ pub struct Contexto {
     /// Modelo barato que uma ferramenta pode consultar (F92.1). Só o laço do agente preenche,
     /// quando o bot tem um.
     pub apoio: Option<std::sync::Arc<dyn busca_sentido::ModeloDeApoio>>,
+    /// Padrões do `[aprovacao] nunca` do bot que dispensam a confirmação pelo alvo; só quem
+    /// executa pelo bot preenche.
+    pub sem_confirmar_alvo: Vec<String>,
 }
+
+/// Começo do motivo quando a própria página pede confirmação (pagar, apagar, enviar senha). O sim
+/// a uma ação dessas vale para ela só.
+pub const PAGINA_PEDE: &str = "a página pede confirmação: ";
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
 #[derive(Debug, Clone)]

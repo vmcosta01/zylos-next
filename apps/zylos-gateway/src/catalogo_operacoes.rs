@@ -294,10 +294,22 @@ pub async fn chamar(
         let _ = gov.depois(&chamada, &feito, &cg).await;
         return Fim::Recusada(format!("bloqueado pelo egress: {motivo}"));
     }
-    let motivos = match &decisao.veredito {
+    let mut motivos = match &decisao.veredito {
         Veredito::ExigirAprovacao { motivos } => motivos.clone(),
         _ => Vec::new(),
     };
+    let dispensa = match &amb.regras {
+        Some(r) => zylos_agente::dispensa_aprovacao_pelo_alvo(nome, r.aprovacao),
+        None => false,
+    };
+    if !dispensa {
+        if let Some(m) = registro
+            .aprovacao_pelo_alvo(nome, &amb.execucao_id, &args, &amb.cancelar)
+            .await
+        {
+            motivos.push(m);
+        }
+    }
     let mut aprovado_por: Option<String> = None;
     let pergunta = match &amb.regras {
         Some(r) => match zylos_agente::escolha_da_chamada(
@@ -339,6 +351,16 @@ pub async fn chamar(
         tenant: Some(quem.tenant.clone()),
         dono: Some(quem.dono.clone()),
         segredos,
+        sem_confirmar_alvo: match &amb.regras {
+            Some(r) => r
+                .aprovacao
+                .nunca
+                .iter()
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty() && p != "*")
+                .collect(),
+            None => Vec::new(),
+        },
         ..Default::default()
     };
     let (partes, dados, erro) = match registro.chamar(nome, args, &contexto).await {

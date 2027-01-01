@@ -5056,6 +5056,9 @@ impl Ferramenta for TocarCelular {
         Ok(Saida::texto("toquei"))
     }
     async fn aprovacao_pelo_alvo(&self, a: &Value, _: &CancellationToken) -> Option<String> {
+        if let Some(botao) = a["botao"].as_str() {
+            return Some(format!("{}{botao}", zylos_ferramentas::PAGINA_PEDE));
+        }
         let s = a["aparelho"].as_str().unwrap_or_default();
         (!s.starts_with("emulator-")).then(|| format!("ação num celular de verdade ({s})"))
     }
@@ -5113,6 +5116,47 @@ async fn avisos_do_texto_vao_no_pedido_de_aprovacao() {
             let avisos = avisos.unwrap();
             assert!(avisos.contains("começa com #") && !avisos.contains("OAB"));
         }
+    }
+}
+
+/// O sim a um botão que a página pede para confirmar vale uma vez; o sim ao aparelho fica lembrado.
+#[tokio::test]
+async fn botao_da_pagina_pede_o_sim_a_cada_vez() {
+    for (args, pede_de_novo) in [
+        (json!({"botao": "Pagar"}), true),
+        (json!({"aparelho": "192.168.0.7:5555"}), false),
+    ] {
+        let (r, feitas) = com_tocar();
+        let a = Agente::novo(
+            Roteiro::com(vec![
+                chamadas(&[("t1", "mobile.tocar", args.clone())]),
+                chamadas(&[("t2", "mobile.tocar", args)]),
+                texto("ok"),
+            ]),
+            r,
+        );
+        let mut e = a.executar(pedido("toca"), CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+        let sim = Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("ana".into()),
+            resposta: None,
+            valor_usd: None,
+            pedido: None,
+        };
+        a.retomar(&mut e, sim.clone(), CancellationToken::new())
+            .await
+            .unwrap();
+        if pede_de_novo {
+            assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+            assert_eq!(feitas.lock().unwrap().len(), 1);
+            a.retomar(&mut e, sim, CancellationToken::new())
+                .await
+                .unwrap();
+        }
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        assert_eq!(feitas.lock().unwrap().len(), 2);
     }
 }
 
