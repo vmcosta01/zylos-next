@@ -1234,8 +1234,8 @@ F39.108 runbooks/rb-zylos-documentos.md
 99.5 runbooks/rb-zylos-juridico.md
 99.6 runbooks/rb-zylos-juridico.md
 99.7 runbooks/rb-zylos-arquivos-office.md
-100.1 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md
-100.2 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md
-100.3 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
-100.4 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
-100.5 pendente # documento pronto; ao dobrar o registro no TRACKRECORD, trocar por: runbooks/sentinel-aiops.md
+100.1 runbooks/sentinel-aiops.md
+100.2 runbooks/sentinel-aiops.md
+100.3 runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
+100.4 runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
+100.5 runbooks/sentinel-aiops.md
