@@ -41,8 +41,16 @@ const OUVINTE: &str = r#"(() => {
     }
     return partes.join(' > ');
   };
-  const rotulo = (el) => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label')
-    || el.placeholder || el.innerText || el.value || el.name || '').trim().slice(0, 80);
+  // O rótulo que envolve a lista traria junto o texto de todas as opções.
+  const doRotulo = (l) => {
+    if (!l.querySelector('select,textarea')) return l.innerText;
+    const c = l.cloneNode(true);
+    c.querySelectorAll('select,textarea,script,style').forEach(x => x.remove());
+    return c.textContent.replace(/\s+/g, ' ');
+  };
+  const lista = (el) => el.tagName === 'SELECT';
+  const rotulo = (el) => ((el.labels && el.labels[0] && doRotulo(el.labels[0])) || el.getAttribute('aria-label')
+    || el.placeholder || (lista(el) ? '' : el.innerText || el.value) || el.name || '').trim().slice(0, 80);
   // F65.13: outros jeitos de achar o mesmo elemento, para quando a página mudar.
   const alts = (el) => {
     const v = [];
@@ -59,7 +67,7 @@ const OUVINTE: &str = r#"(() => {
   };
   const mandar = (o) => { try { window.zylosGravar(JSON.stringify(o)); } catch (e) {} };
   const campo = (el) => el && el.matches && el.matches('input:not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]),textarea,select');
-  const preenchido = (el) => mandar({acao: 'digitar', seletor: sel(el), alternativos: alts(el), rotulo: rotulo(el), valor: el.value, senha: el.type === 'password'});
+  const preenchido = (el) => mandar({acao: 'digitar', seletor: sel(el), alternativos: alts(el), rotulo: rotulo(el), valor: lista(el) && el.selectedOptions[0] ? el.selectedOptions[0].text : el.value, senha: el.type === 'password'});
   document.addEventListener('change', e => { if (campo(e.target)) preenchido(e.target); }, true);
   document.addEventListener('click', e => {
     if (campo(e.target)) return;
@@ -706,7 +714,7 @@ async fn vale(aba: &Aba, cond: &Condicao, antes: &[String]) -> Resultado<bool> {
             js(texto)
         ),
         Condicao::Valor { seletor, valor } => format!(
-            "(() => {{ const e = document.querySelector({}); return !!e && e.value === {}; }})()",
+            "(() => {{ const e = document.querySelector({}); const v = {}; return !!e && (e.value === v || (e.tagName === 'SELECT' && [...e.selectedOptions].some(o => o.text === v || o.text.toLowerCase() === v.trim().toLowerCase()))); }})()",
             js(seletor),
             js(valor)
         ),
