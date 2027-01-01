@@ -12,6 +12,10 @@ use super::{comando, imprimir_json, pasta_atual, Leitura, Opcoes};
 const ABRIR: Duration = Duration::from_secs(120);
 /// Descanso antes de olhar a memória, para o que foi solto voltar ao sistema.
 const DESCANSO: Duration = Duration::from_millis(300);
+/// Leituras por lote; vale a mediana. Um serviço que abre outro programa aparece, por um
+/// instante, com a memória em dobro.
+const LEITURAS: usize = 9;
+const ENTRE_LEITURAS: Duration = Duration::from_millis(20);
 
 pub async fn rodar(mut o: Opcoes) -> Result<bool, String> {
     let servico = o.comando("--servico")?.ok_or("falta --servico")?;
@@ -53,11 +57,7 @@ pub async fn rodar(mut o: Opcoes) -> Result<bool, String> {
         if let Ok(Some(s)) = filho.try_wait() {
             return Err(format!("o serviço fechou no meio ({s})"));
         }
-        kb.push(
-            arvore
-                .memoria_agora_kb()
-                .ok_or("este sistema não diz a memória do serviço")?,
-        );
+        kb.push(memoria_tipica(&arvore).await?);
     }
     let laudo = julgar(&kb, minimo_kb)?;
     if json {
@@ -74,4 +74,16 @@ pub async fn rodar(mut o: Opcoes) -> Result<bool, String> {
         }
     }
     Ok(!laudo.cresce)
+}
+
+async fn memoria_tipica(arvore: &Arvore) -> Result<u64, String> {
+    let mut kb = [0; LEITURAS];
+    for k in &mut kb {
+        tokio::time::sleep(ENTRE_LEITURAS).await;
+        *k = arvore
+            .memoria_agora_kb()
+            .ok_or("este sistema não diz a memória do serviço")?;
+    }
+    kb.sort_unstable();
+    Ok(kb[LEITURAS / 2])
 }
