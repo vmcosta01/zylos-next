@@ -26,6 +26,7 @@ ignore = [
     # travar (só Linux; aqui vem pelos plugins do Tauri e pelo xcap). As versões corrigidas (5.19.3 e
     # 6.12.0) saíram em 31/12/2026 e ficam na quarentena de 72 h até 03/01/2027. Aceito pelo Victor em
     # 01/01/2027 até 04/01/2027: nessa data, subir o zbus e tirar esta linha.
+    # Aviso: https://rustsec.org/advisories/RUSTSEC-2026-0752
     { id = "RUSTSEC-2026-0752", reason = "zbus, só Linux; correção na quarentena até 03/01; aceito até 04/01/2027" },
     # libcrux preso pelo openmls_libcrux_crypto 0.4 (a correção só existe no openmls 0.10, ainda rc).
     # São travamentos, não vazamento: a sala usa a suíte X25519/Ed25519 (não a chave híbrida
