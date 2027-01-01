@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1276 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1279 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -14,8 +14,8 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 92 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 51 |
-| Manifesto | 48 | manifesto 1, regras do agente 2, skill 45 |
-| Referência (fora das famílias) | 851 | guias, README de pacote, pesquisa, histórico |
+| Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
+| Referência (fora das famílias) | 853 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -33,12 +33,12 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: POPs e POTs](#operação-pops-e-pots) (64)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
-- [Skills documentais](#skills-documentais) (45)
+- [Skills documentais](#skills-documentais) (46)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (182)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (108)
-- [Outros documentos](#outros-documentos) (40)
+- [Outros documentos](#outros-documentos) (42)
 
 ## Manifesto e regras do agente
 
@@ -573,6 +573,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Anti-Slop Filter Skill](../skills/anti-slop-filter/SKILL.md) · `skills/anti-slop-filter/SKILL.md`
 - [APP_FLOW Author Skill](../skills/app-flow-author/SKILL.md) · `skills/app-flow-author/SKILL.md`
 - [Architecture Author Skill](../skills/architecture-author/SKILL.md) · `skills/architecture-author/SKILL.md`
+- [Conferir pronto](../skills/conferir-pronto/SKILL.md) · `skills/conferir-pronto/SKILL.md`
 - [Continuous Monitoring Skill](../skills/continuous-monitoring/SKILL.md) · `skills/continuous-monitoring/SKILL.md`
 - [Coordenar subagentes](../skills/coordenar-subagentes/SKILL.md) · `skills/coordenar-subagentes/SKILL.md`
 - [Dashboard Author Skill](../skills/dashboard-author/SKILL.md) · `skills/dashboard-author/SKILL.md`
@@ -1365,6 +1366,7 @@ Documentos de fases antigas, mantidos para consulta.
 
 Arquivos que ainda não têm seção própria.
 
+- [SKILL.md](../.claude/skills/conferir-pronto/SKILL.md) · `.claude/skills/conferir-pronto/SKILL.md`
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`
@@ -1404,4 +1406,5 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [claude-project-thread-1k7e90.md](trackrecord.d/claude-project-thread-1k7e90.md) · `docs/trackrecord.d/claude-project-thread-1k7e90.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`
