@@ -33,6 +33,7 @@ Se não aparecer, confira se a revisão está em JSON e se o arquivo é .docx.
 A conferência verifica se o trecho existe no contrato, se a base existe na lei e se a redação sugerida não usa regra vencida.
 O que não passa vira aviso.
 O relatório traz o parecer de cada cláusula e diz quais o modelo não mostrou ter lido: leia você essas.
+O ponto "Falta no contrato" pede uma regra nova: a cláusula citada em "Onde entra" é só o lugar dela, e não está errada.
 Se aparecer aviso, corrija a revisão e rode o passo 4 de novo.
 6. Abra o resultado no Word do PC.
 Abra o contrato marcado no Word.

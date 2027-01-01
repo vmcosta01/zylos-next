@@ -1,0 +1,35 @@
+CONTRATO DE PRESTAÇÃO DE SERVIÇO DE INTERNET EMPRESARIAL
+
+PROVEDORA: Rede Veloz Ltda. CLIENTE: Arquitetura Prumo Ltda., pequena empresa de projetos.
+
+1. OBJETO
+
+1.1 A PROVEDORA fornecerá à CLIENTE acesso à internet de 500 Mbps por fibra, no endereço do escritório.
+
+1.2 A velocidade entregue poderá ser qualquer uma, sem mínimo garantido e sem desconto no preço.
+
+2. EQUIPAMENTO
+
+2.1 O roteador é da PROVEDORA, emprestado sem custo, e a CLIENTE o devolve no fim do contrato, no estado em que recebeu, salvo o desgaste normal.
+
+3. PREÇO
+
+3.1 A mensalidade é de R$ 400,00, com vencimento no dia 10, reajustada uma vez por ano pelo IPCA.
+
+3.2 A PROVEDORA poderá criar novas tarifas a qualquer tempo, e a CLIENTE as pagará sem direito de encerrar o contrato.
+
+4. SUSPENSÃO
+
+4.1 Com atraso acima de 30 dias, a PROVEDORA poderá suspender o serviço, depois de aviso escrito com 15 dias de antecedência.
+
+4.2 Durante as falhas da própria rede, por mais longas que sejam, a mensalidade continua devida por inteiro.
+
+5. PRAZO
+
+5.1 O prazo é de 12 meses, e qualquer das partes poderá sair no fim dele com aviso de 30 dias.
+
+6. DISPOSIÇÕES GERAIS
+
+6.1 As comunicações entre as partes serão feitas por escrito, por e-mail.
+
+6.2 Fica eleito o foro da comarca de Vitória/ES, onde o serviço é prestado.
