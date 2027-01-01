@@ -57,6 +57,7 @@ jobs:
       # release.yml segue com a otimização inteira.
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -144,8 +145,11 @@ jobs:
           export TAURI_SIGNING_PRIVATE_KEY
           export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
           # O painel já está em apps/zylos-cockpit/dist: nenhuma das duas versões o refaz.
+          # A 1.0.0 tem a compressão do produto, porque o relatório mede o tamanho dela; a 1.0.1
+          # só serve para atualizar, e o zlib poupa uns 2 minutos.
           for v in 1.0.0 1.0.1; do
-            cargo tauri build --config "{\"version\":\"$v\",\"build\":{\"beforeBuildCommand\":null},\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
+            compressao=lzma; [ "$v" = 1.0.0 ] || compressao=zlib
+            cargo tauri build --config "{\"version\":\"$v\",\"build\":{\"beforeBuildCommand\":null},\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"],\"windows\":{\"nsis\":{\"compression\":\"$compressao\"}}},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
             mkdir -p "$RUNNER_TEMP/v$v"
             cp ../../../target/release/bundle/nsis/Zylos_${v}_${{ matrix.arq }}-setup.exe* "$RUNNER_TEMP/v$v/"
           done
