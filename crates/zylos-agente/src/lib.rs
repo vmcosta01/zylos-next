@@ -83,6 +83,7 @@ pub mod f52_poda;
 pub mod f52_sombra;
 pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
+mod trechos_a_vista;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
 pub mod forma;
@@ -888,6 +889,31 @@ fn guardar_trava(onde: &std::sync::Mutex<Option<Trava>>, t: Trava) {
     }
 }
 
+/// O que a execução sabe sem contar as próprias respostas (as instruções, a conversa e o que as
+/// ferramentas trouxeram) e, à parte, só o que a pessoa disse. As notas do laço repetem os dados
+/// que elas acusam, e não são fonte.
+fn o_que_ja_se_sabia(e: &Execucao) -> (String, String) {
+    let mut sabido = e.sistema.clone();
+    let mut da_pessoa = e.tarefa.clone();
+    for m in &e.mensagens {
+        let (partes, pessoa) = match m {
+            Mensagem::Usuario { partes } => (partes, true),
+            Mensagem::ResultadoFerramenta { partes, .. } => (partes, false),
+            _ => continue,
+        };
+        let t = texto_de(partes);
+        if pessoa && objetivo::nota_do_laco(&t) {
+            continue;
+        }
+        let onde = if pessoa { &mut da_pessoa } else { &mut sabido };
+        onde.push('\n');
+        onde.push_str(&t);
+    }
+    sabido.push('\n');
+    sabido.push_str(&da_pessoa);
+    (sabido, da_pessoa)
+}
+
 impl Agente {
     /// Resume os resultados antigos com este modelo em vez de só apagá-los.
     pub fn com_resumidor(mut self, c: Arc<dyn Cerebro>) -> Self {
@@ -917,7 +943,11 @@ impl Agente {
         so_a_busca: bool,
         cancelar: &CancellationToken,
     ) -> origens::Problemas {
-        let mut p = origens::conferir(&e.origens, texto, &e.tarefa, so_a_busca);
+        let (sabido, da_pessoa) = o_que_ja_se_sabia(e);
+        let mut p = origens::conferir(&e.origens, texto, &e.tarefa, so_a_busca, &sabido);
+        // A busca não trouxe nada e o dado não está em lugar nenhum: a resposta é "não achei".
+        let fato = p.sem_origem && e.origens.voltou && fato_sem_fonte::pergunta_de_fato(&e.tarefa);
+        p.nao_achou = fato && e.origens.trechos.is_empty() && !p.sem_fonte.is_empty();
         let Some(c) = &self.conferente else { return p };
         if !p.nenhum() && !e.origens.voltou {
             return p;
@@ -927,15 +957,28 @@ impl Agente {
             tokio::join!(
                 origens::conferir_sentido(c, o, texto, &e.tarefa),
                 origens::conferir_valores(c, o, texto, &e.tarefa, &p.outros),
+                async {
+                    if fato && !p.nao_achou {
+                        origens::conferir_sem_marca(c, o, texto, &e.tarefa, &da_pessoa).await
+                    } else {
+                        None
+                    }
+                },
             )
         };
-        let (sentido, valores) = tokio::select! {
+        let (sentido, valores, sem_marca) = tokio::select! {
             () = cancelar.cancelled() => return p,
             feitas = conferencias => feitas,
         };
         if let Some(f) = sentido {
             self.anotar_conferencia(e, c, "sentido", &f);
-            p.sentido = f.reprovados;
+            let (fora, exagera): (Vec<_>, Vec<_>) = f.reprovados.into_iter().partition(|r| r.fora);
+            p.fora = fora.into_iter().map(|r| r.frase).collect();
+            p.sentido = exagera.into_iter().map(|r| r.frase).collect();
+        }
+        if let Some(f) = sem_marca {
+            self.anotar_conferencia(e, c, "sem_marca", &f);
+            p.nao_achou = f.reprovados.iter().any(|r| r.fora);
         }
         if let Some(f) = valores {
             self.anotar_conferencia(e, c, "valores", &f);
@@ -3862,6 +3905,7 @@ impl Agente {
             degradacao::proteger_execucao("economia", e, |e| {
                 economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos)
             });
+            degradacao::proteger_execucao("trechos_a_vista", e, trechos_a_vista::renovar);
             // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
             if !e.ferramentas_podadas.is_empty() {
                 let chamadas: Vec<String> = e
@@ -4634,8 +4678,8 @@ impl Agente {
                         }
                     }
                 }
-                // F89.5: o que saiu da busca única diz de onde veio, e a origem é conferida.
-                if !recusa && e.origens.buscas > 0 {
+                // F89.5: o que saiu de uma busca diz de onde veio, e a origem é conferida.
+                if !recusa && (e.origens.buscas > 0 || !e.origens.trechos.is_empty()) {
                     if e.formato.is_some() {
                         texto = origens::sem_marcas(&texto);
                     } else {
@@ -8349,7 +8393,7 @@ async fn resumir(
     }
     let msgs = [Mensagem::Usuario {
         partes: vec![Parte::texto(format!(
-            "{}{}\n\n{corpo}",
+            "{} Mantenha as marcas de origem (`[c-1a2b3c]`) junto do que veio delas.{}\n\n{corpo}",
             if literal {
                 "Resuma em até 400 palavras estes resultados de ferramentas copiando trechos \
                  LITERAIS: números, nomes, caminhos, mensagens de erro e decisões exatamente \

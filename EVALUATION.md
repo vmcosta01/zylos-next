@@ -143,7 +143,7 @@ artefato e comentário no issue "Saúde noturna". Fonte: TRACKRECORD 13.7:
 | Métrica | Situação |
 |---|---|
 | Taxa de sucesso por agente/bot em tarefas reais | **não medido** (só o noturno, sem agregado) |
-| Fidelidade e alucinação das respostas com fontes | **não medido**; o RAG mede recuperação (§1), não a resposta |
+| Fidelidade e alucinação das respostas com fontes | Medido à mão no PC com a prova de 120 perguntas, 20 delas sem resposta nos registros: origem certa, origem inventada e "não achei" ([evals/cerebro/RESULTADO.md](./evals/cerebro/RESULTADO.md)). Não roda no CI nem bloqueia promoção |
 | Custo por tarefa | O cockpit mostra o custo por execução e por bot em 7 dias (`linha_do_tempo.rs`, `GET /api/v1/custos?dias=7`), mas não há baseline guardado |
 | Latência p95 do agente com provedor real | **não medido** (§2.1 usa provedor falso) |
 | Regressão > 5% bloqueia promoção | **não existe** gate automático; só o limite de 85% do RAG e os limites de tamanho do WASM bloqueiam |

@@ -107,6 +107,15 @@ async fn rodar_sobre(
     falas: Vec<RespostaConversa>,
     conferente: Option<Vec<RespostaConversa>>,
 ) -> (Execucao, String) {
+    perguntar("qual foi o reajuste?", trechos, falas, conferente).await
+}
+
+async fn perguntar(
+    tarefa: &str,
+    trechos: Vec<[&'static str; 3]>,
+    falas: Vec<RespostaConversa>,
+    conferente: Option<Vec<RespostaConversa>>,
+) -> (Execucao, String) {
     let mut r = Registro::com_embutidas();
     let perfil = Perfil::novo(
         "cerebro.buscar",
@@ -125,7 +134,7 @@ async fn rodar_sobre(
     let pedido = PedidoExecucao {
         bot: "ana".into(),
         sistema: "teste".into(),
-        tarefa: "qual foi o reajuste?".into(),
+        tarefa: tarefa.into(),
         historico: vec![],
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
@@ -200,10 +209,61 @@ async fn frase_que_diz_mais_que_o_trecho_volta_e_depois_sai_com_aviso() {
     );
     // Repetida: sai com o aviso.
     let falas = vec![busca(), texto(exagero), texto(exagero)];
-    let juizos = vec![juizo("exagera"), juizo("nao_esta")];
+    let juizos = vec![juizo("exagera"), juizo("exagera")];
     let (e, _) = rodar_com(falas, Some(juizos)).await;
     let r = e.resposta.unwrap();
     assert!(r.contains("⚠️ Aviso: confira no trecho citado"), "{r}");
+}
+
+#[tokio::test]
+async fn frase_que_o_trecho_nao_diz_sai_da_resposta() {
+    let inventada = "O dono perdoou a dívida [c-aaaaaa].";
+    let falas = vec![busca(), texto(inventada), texto(inventada)];
+    let juizos = vec![juizo("nao_esta"), juizo("nao_esta")];
+    let (e, _) = rodar_com(falas, Some(juizos)).await;
+    let r = e.resposta.unwrap();
+    assert!(r.starts_with("Não achei a resposta nos trechos"), "{r}");
+    let (corpo, aviso) = r.split_once("⚠️ Aviso: tirei").expect("com aviso");
+    assert!(
+        !corpo.contains("perdoou") && aviso.contains("perdoou"),
+        "{r}"
+    );
+    assert!(!r.contains("De onde veio"), "{r}");
+    // A cópia ao lado dela fica, com a origem.
+    let duas = format!("{} [c-aaaaaa]\n- {inventada}", REAJUSTE[2]);
+    let falas = vec![busca(), texto(&duas), texto(&duas)];
+    let juizos = vec![juizo("nao_esta"), juizo("nao_esta")];
+    let (e, _) = rodar_com(falas, Some(juizos)).await;
+    let r = e.resposta.unwrap();
+    let corpo = "O reajuste ficou em 5%. [1]\n- (tirei daqui uma frase que a fonte não diz).";
+    assert!(r.starts_with(corpo) && r.contains("De onde veio"), "{r}");
+}
+
+#[tokio::test]
+async fn fato_que_os_registros_nao_trazem_sai_como_nao_achei() {
+    let quando = "em que ano o contrato foi assinado?";
+    let chute = "Foi assinado em 2019.";
+    // A busca não trouxe nada.
+    let falas = vec![busca(), texto(chute), texto(chute)];
+    let (e, ultimo) = perguntar(quando, vec![], falas, None).await;
+    assert!(ultimo.contains("[origem da resposta]"), "{ultimo}");
+    let r = e.resposta.unwrap();
+    assert!(r.starts_with("Não achei a resposta nos registros"), "{r}");
+    assert!(r.ends_with("\n\n> Foi assinado em 2019."), "{r}");
+    // Trouxe outra coisa, e o segundo modelo diz que a resposta não está lá.
+    for (j, nao_achou) in [("nao_esta", true), ("confirma", false)] {
+        let falas = vec![busca(), texto(chute), texto(chute)];
+        let (e, _) = perguntar(quando, vec![REAJUSTE], falas, Some(vec![juizo(j)])).await;
+        let r = e.resposta.unwrap();
+        assert_eq!(r.starts_with("Não achei"), nao_achou, "{r}");
+        assert!(r.contains("⚠️ Aviso"), "{r}");
+    }
+    // A pessoa já tinha dito o ano: não é chute.
+    let dito = "o contrato é de 2019. em que ano ele foi assinado?";
+    let falas = vec![busca(), texto(chute), texto(chute)];
+    let (e, _) = perguntar(dito, vec![], falas, None).await;
+    let r = e.resposta.unwrap();
+    assert!(r.starts_with(chute), "{r}");
 }
 
 #[tokio::test]
