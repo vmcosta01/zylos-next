@@ -321,6 +321,11 @@ pub(crate) struct Leitura {
 }
 
 impl Leitura {
+    /// Estado da leitura em andamento (para trazê-lo da placa antes de soltá-la).
+    pub(crate) fn estado_mut(&mut self) -> &mut EstadoMotor {
+        &mut self.estado
+    }
+
     /// Começa a ler `prompt`, retomando do ponto mais fundo do dono que serve. `molde` é um
     /// estado zerado do modelo.
     pub(crate) fn abrir(

@@ -78,6 +78,11 @@ pub trait Gerador {
     fn esquecer(&mut self, dono: &str, conversa: Option<&str>) -> Result<(), ErroServidor>;
     /// O motor está parado, ou vai fechar: grava no SSD as conversas que só estão na RAM.
     fn descansar(&mut self) {}
+    /// Solta a placa de vídeo até reiniciar. Roda na linha do motor, entre duas passadas,
+    /// para nada ser largado no meio de uma conta da placa.
+    fn soltar_placa(&mut self) {
+        crate::acelerador::soltar_placa();
+    }
     /// Situação das conversas no SSD; nulo sem SSD.
     fn conversas_no_ssd(&self) -> Value {
         Value::Null
@@ -381,6 +386,21 @@ impl Gerador for GeradorTronco {
         let c = &self.vagas[self.atual];
         self.comecos.guardar_fim(dono, &c.tokens, &c.estado, fim);
         self.gravar_tirados();
+    }
+
+    fn soltar_placa(&mut self) {
+        // Primeiro os estados das conversas voltam para a RAM; depois a placa é esquecida e
+        // cada camada larga os especialistas fixos lá, para a memória dela voltar já.
+        for c in &mut self.vagas {
+            let _ = c.estado.trazer_da_placa();
+            if let Some(l) = &mut c.lendo {
+                let _ = l.estado_mut().trazer_da_placa();
+            }
+        }
+        crate::acelerador::soltar_placa();
+        for camada in &self.modelo.camadas {
+            camada.moe.soltar_da_placa();
+        }
     }
 
     fn descansar(&mut self) {

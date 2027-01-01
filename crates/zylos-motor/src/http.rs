@@ -177,8 +177,9 @@ fn atender_com(
         ("GET", "/placa") => (200, estado_da_placa()),
         ("POST", "/placa/soltar") => {
             // Pedido de quem usa o PC (por exemplo, para um jogo): a placa só
-            // volta reiniciando o motor; as contas seguem na CPU.
-            crate::acelerador::soltar_placa();
+            // volta reiniciando o motor; as contas seguem na CPU. Vai pela linha do motor,
+            // entre duas passadas: soltar daqui, no meio de uma conta, quebrava o pedido.
+            gerador.soltar_placa();
             (200, estado_da_placa())
         }
         ("POST", "/descansar") => {

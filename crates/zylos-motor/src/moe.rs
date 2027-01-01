@@ -658,6 +658,14 @@ impl CamadaMoeQ4k {
 
     /// A peça desta camada na placa, se houver. Com a placa pausada, nenhuma;
     /// com a placa solta, a peça é largada aqui, para a memória dela voltar.
+    /// Larga a peça desta camada na placa (os especialistas fixos lá), se houver.
+    pub fn soltar_da_placa(&self) {
+        self.na_placa
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
+
     fn placa(&self) -> Option<Arc<dyn EspecialistasNaPlaca>> {
         if !crate::acelerador::placa_em_uso() {
             if crate::acelerador::placa_solta() {
