@@ -820,8 +820,7 @@ async fn noite(
         let j = banca
             .julgar(r.melhor, linhas_a_mais(&proposta.blocos))
             .await;
-        repo.descartar()?;
-        let j = match j {
+        let j = match repo.descartar().and(j) {
             Ok(j) => j,
             Err(e) => {
                 // Sem julgamento, a mudança não fica.
