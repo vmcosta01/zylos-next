@@ -31,6 +31,7 @@ pub mod guarda;
 pub mod hiperconexoes;
 pub mod http;
 pub mod indexador;
+pub mod lamq;
 pub mod leitura;
 pub mod linear;
 pub mod lote;
