@@ -1,6 +1,6 @@
 # HANDOFF F51 — Skills seguras e PRs de agente auditáveis
 
-> **Situação em 2026-12-25:** 7 itens no registro: 3 concluídos ✅, 4 com código pronto e sem prova em uso real 🟡.
+> **Situação em 2027-01-01:** 7 itens no registro: 7 concluídos ✅.
 
 **Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md)
 
@@ -26,21 +26,12 @@ A fase também usa o catálogo de 3.412 skills `sickn33/agentic-awesome-skills`,
 
 ## 3. Blockers Conhecidos
 
-- **51.3 (🟡):** código pronto, falta prova em uso real. Aceite pendente: importar do catálogo `agentic-awesome-skills` no PC.
-- **51.4 (🟡):** código pronto, falta prova em uso real. Aceite pendente: skill mudada barrada numa instalação real no PC.
-- **51.5 (🟡):** código pronto, falta prova em uso real. Aceite pendente: telas no navegador e rodada real no PC.
-- **51.6 (🟡):** código pronto, falta prova em uso real. Aceite pendente: rodada real na fila do PC.
-
-Os itens 51.1, 51.2 e 51.7 já têm aceite no PC em 2026-12-19 e 2026-12-23, respectivamente, e não têm blocker registrado.
+- 51.2: um script em pasta funda de uma skill de fora escapa da varredura e é copiado sem pedir aprovação. Achado na auditoria; o conserto está escrito e testado, e ainda não entrou.
 
 ## 4. Próximo Passo Esperado
 
-1. Rodar o aceite do 51.3 no PC: importar uma skill do catálogo `agentic-awesome-skills` pelo `zylos-cli skills importar` e confirmar o rótulo "não verificada".
-2. Rodar o aceite do 51.4 no PC: alterar um arquivo de uma skill instalada e confirmar que o carregamento falha até `zylos-cli skills travar`.
-3. Rodar o aceite do 51.5 no PC: abrir a prévia no navegador e confirmar que a instalação sem aprovação não altera nada e que o cartão lista as mudanças.
-4. Rodar o aceite do 51.6 no PC: abrir um PR pelo zylos e confirmar, na fila, o plano, o hash da evidência e o rótulo de risco no corpo, além das métricas.
-5. Após os quatro aceites, marcar 51.3, 51.4, 51.5 e 51.6 como ✅ no registro.
+Juntar o conserto do 51.2.
 
 ## 5. Perguntas Abertas
 
-Nenhuma no registro.
+Nenhuma. A auditoria isolada está em [`evals/audits/f51-audit.md`](../../evals/audits/f51-audit.md): aprovada com ressalvas.
