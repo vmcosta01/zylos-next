@@ -38,13 +38,14 @@ impl Drop for Pasta {
 }
 
 pub async fn rodada(op: &Opcoes) -> Result<BTreeMap<String, f64>> {
+    let tokens_por_segundo = if op.atraso.is_zero() {
+        200.0
+    } else {
+        f64::from(TOKENS) / op.atraso.as_secs_f64()
+    };
     let modelo = ModeloFalso::iniciar(Config {
         tokens_resposta: TOKENS,
-        tokens_por_segundo: if op.atraso.is_zero() {
-            200.0
-        } else {
-            f64::from(TOKENS) / op.atraso.as_secs_f64()
-        },
+        tokens_por_segundo,
         prefill_tokens_por_segundo: 1_000_000.0,
         resposta_fixa: Some(RESPOSTA.into()),
         ..Default::default()
@@ -71,9 +72,9 @@ pub async fn rodada(op: &Opcoes) -> Result<BTreeMap<String, f64>> {
     let pid = gateway.id().context("o gateway não deu pid")?;
     medir::esperar_saude(&cliente, &base).await?;
     // A primeira conversa abre bancos e arquivos: fica fora da conta, mas tem de dar certo.
-    if !conversa(&cliente, &base, "aquecimento").await {
-        bail!("a conversa de aquecimento do teste de carga não deu certo");
-    }
+    conversa(&cliente, &base, "aquecimento")
+        .await
+        .context("a conversa de aquecimento do teste de carga")?;
 
     let mut mapa = BTreeMap::new();
     let mut falhas = 0;
@@ -138,20 +139,27 @@ async fn leva(
         conversas.spawn(async move {
             largada.wait().await;
             let inicio = Instant::now();
-            let certa = conversa(&cliente, &base, &tarefa).await;
-            certa.then(|| inicio.elapsed().as_secs_f64() * 1000.0)
+            conversa(&cliente, &base, &tarefa)
+                .await
+                .map(|()| inicio.elapsed().as_secs_f64() * 1000.0)
+                .with_context(|| tarefa)
         });
     }
     let mut sys = sysinfo::System::new();
     let mut pico: Option<f64> = None;
     let mut relogio = tokio::time::interval(Duration::from_millis(200));
-    let (mut tempos, mut falhas) = (Vec::new(), 0);
+    let mut tempos = Vec::new();
+    let mut falhas = 0;
     loop {
         tokio::select! {
             fim = conversas.join_next() => match fim {
                 None => break,
-                Some(Ok(Some(ms))) => tempos.push(ms),
-                Some(_) => falhas += 1,
+                Some(Ok(Ok(ms))) => tempos.push(ms),
+                Some(Ok(Err(e))) => {
+                    println!("  conversa que falhou: {e:#}");
+                    falhas += 1;
+                }
+                Some(Err(e)) => bail!("a conversa de teste parou no meio: {e}"),
             },
             _ = relogio.tick() => {
                 if let Some(m) = medir::memoria_mb(&mut sys, pid) {
@@ -165,45 +173,41 @@ async fn leva(
     Ok((tempos, falhas, pico))
 }
 
-/// Manda a tarefa e espera a resposta. `true` só se ela veio, e certa.
-async fn conversa(cliente: &reqwest::Client, base: &str, tarefa: &str) -> bool {
-    let espera = async {
-        let corpo = json!({"tarefa": tarefa, "conversa_id": tarefa.replace([' ', ':'], "-")});
-        let pedido = cliente
-            .post(format!("{base}/api/v1/bots/carga/executar"))
-            .json(&corpo);
-        let v: Value = pedido.send().await?.error_for_status()?.json().await?;
-        let id = v["execucao_id"].as_str().unwrap_or_default();
-        let url = format!("{base}/api/v1/execucoes/{id}");
-        loop {
-            let e: Value = cliente
-                .get(&url)
-                .send()
-                .await?
-                .error_for_status()?
-                .json()
-                .await?;
-            match e["estado"].as_str() {
-                Some("concluida") => return reqwest::Result::Ok(e["resposta"] == RESPOSTA),
-                Some("pendente" | "rodando") => {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-                _ => return Ok(false),
-            }
-        }
-    };
-    matches!(tokio::time::timeout(PRAZO, espera).await, Ok(Ok(true)))
+/// Manda a tarefa e espera a resposta, que tem de vir certa.
+async fn conversa(cliente: &reqwest::Client, base: &str, tarefa: &str) -> Result<()> {
+    let corpo = json!({"tarefa": tarefa, "conversa_id": tarefa.replace([' ', ':'], "-")});
+    let pedido = cliente
+        .post(format!("{base}/api/v1/bots/carga/executar"))
+        .json(&corpo);
+    let v = corpo_certo(pedido).await?;
+    let id = v["execucao_id"].as_str().context("sem execucao_id")?;
+    let url = format!("{base}/api/v1/execucoes/{id}");
+    // Acompanha pelo fluxo de eventos, como o cockpit, que fecha no fim da execução. Perguntar
+    // o estado de 50 em 50 ms batia no limite de pedidos por segundo do gateway.
+    let eventos = cliente.get(format!("{url}/eventos")).timeout(PRAZO).send();
+    eventos.await?.error_for_status()?.bytes().await?;
+    let e = corpo_certo(cliente.get(&url)).await?;
+    if e["estado"] != "concluida" || e["resposta"] != RESPOSTA {
+        bail!("{} {} {}", e["estado"], e["erro"], e["resposta"]);
+    }
+    Ok(())
+}
+
+/// O JSON da resposta; fora do 2xx, o erro leva o motivo que o gateway deu.
+async fn corpo_certo(pedido: reqwest::RequestBuilder) -> Result<Value> {
+    let r = pedido.send().await?;
+    let status = r.status();
+    let v: Value = r.json().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!("HTTP {status}: {}", v["detail"]);
+    }
+    Ok(v)
 }
 
 /// As tarefas que o gateway diz ter recebido.
 async fn listar(cliente: &reqwest::Client, base: &str) -> Result<Vec<String>> {
-    let v: Value = cliente
-        .get(format!("{base}/api/v1/execucoes?bot=carga&limite=200"))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let url = format!("{base}/api/v1/execucoes?bot=carga&limite=200");
+    let v = corpo_certo(cliente.get(url)).await?;
     let lista = v["execucoes"].as_array().context("lista de execuções")?;
     Ok(lista
         .iter()

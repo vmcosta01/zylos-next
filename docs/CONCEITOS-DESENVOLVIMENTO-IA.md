@@ -139,14 +139,14 @@ Os 22 conceitos mantêm a numeração #1..#22. Cada um traz **Regra**, **Arquivo
 **Regra:** "Compilou" ≠ "está correto". Código de IA passa por análise estruturada: complexidade, dependências entre crates, cobertura de testes e mordida. Parte que atende várias pessoas, bots ou pedidos ao mesmo tempo passa por **teste de carga**: o teste diz quantos pedidos simultâneos usou, a latência p95, a taxa de erro e o limite de aprovação, com número escolhido antes de rodar, e o resultado fica em `docs/BENCHMARKS.md`. Achado de revisor é conferido no código antes de corrigir. Fim de fase exige auditoria isolada que tenta REFUTAR, não confirmar.
 **Arquivo:** `evals/audits/fNN-audit.md`
 **Fontes:** F2 Steps 22-23 · Workflow Victor
-**Como se verifica:** `cargo xtask guardas`, `cargo xtask travas` e `cargo xtask provas` (as provas formais não pioram) rodam no CI. Auditoria de fase: skill `isolated-audit` com Fable. **LACUNA:** não há teste de carga. **LACUNA:** o AGENTS.md exige duas auditorias por fase e só F17, F21, F22 e F23 têm arquivo em `evals/audits/`.
+**Como se verifica:** `cargo xtask guardas`, `cargo xtask travas` e `cargo xtask provas` (as provas formais não pioram) rodam no CI. Auditoria de fase: skill `isolated-audit` com Fable. Teste de carga: `cargo xtask orcamento`, toda noite, com 1, 10 e 50 conversas juntas e os limites em `docs/orcamentos.toml`. **LACUNA:** o AGENTS.md exige duas auditorias por fase e só F17, F21, F22 e F23 têm arquivo em `evals/audits/`.
 **Contra-exemplo:** "Os testes passam" sem auditoria isolada = confiança cega. Rota que só foi testada com um pedido por vez = trava no primeiro dia cheio. Corrigir achado sem conferir no código = conserto imaginário.
 
 ### 11. Agentes de Monitoramento Contínuo
 **Regra:** Monitoramento não é opcional. Uma rodada noturna automática roda os testes com modelo real e registra o resultado. Todo dia o zylos também confere se ele está funcionando, se a cópia de segurança foi feita e abre, se alguma mensagem de usuário ficou sem resposta e se as assinaturas dos serviços pagos ligados a ele (provedores de modelo e conectores) estão válidas. Tudo sai em **um relatório diário único**, que diz também o que não pôde ser conferido. Se algo não está visível, não existe. Métrica sem alerta é ruído. Sinal repetido vira item numerado em `docs/PLANO-100.md`.
 **Arquivo:** `EVALUATION.md`, `docs/BENCHMARKS.md`; achados em `docs/trackrecord.d/<PR>.md`
 **Fontes:** F2 · Workflow Victor · Requisito Victor
-**Como se verifica:** `noturno.yml` roda todo dia na máquina de testes. A cópia de segurança agendada já confere o próprio arquivo (`apps/zylos-gateway/src/backup.rs`). **LACUNA:** não há relatório diário único no cockpit, nem conferência diária das respostas a usuários e das assinaturas.
+**Como se verifica:** `noturno.yml` roda todo dia na máquina de testes. A cópia de segurança agendada já confere o próprio arquivo (`apps/zylos-gateway/src/backup.rs`). O relatório diário único (`apps/zylos-gateway/src/relatorio_diario.rs`) junta funcionamento, cópia, mensagens sem resposta, chaves e conectores; sai de manhã e fica no painel do Sentinel. Ele confere se a chave vale, não a data de vencimento da assinatura, que os provedores não informam.
 **Contra-exemplo:** Monitorar só quando quebra = reação tardia. Relatório que ninguém lê = sinal perdido.
 
 ### 12. Segurança como Camada Zero (Não Afterthought)
@@ -338,8 +338,8 @@ Colunas F1–F7 como na v3.1. A última coluna deixou de ser "Diferencial CÓRTE
 | #7 Documentos Vivos | | ✓ | | ✓ | ✓ | | | CI: `trackrecord`, `deriva`, `cobertura`, `documentos` |
 | #8 Orquestração + Handoff | | ✓ | | | | ✓ | ✓ | `cargo xtask trackrecord` (CI) |
 | #9 Review juiz ≠ gerador | | ✓ | | | | | | `revisao.yml` (LACUNA: só relatório) |
-| #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit`. LACUNA: teste de carga |
-| #11 Monitoramento | | ✓ | | | | | ✓ | `noturno.yml`. LACUNA: relatório diário único no cockpit |
+| #10 Qualidade de código IA | | ✓ | | | | | ✓ | CI: `guardas`, `travas`, `provas`; `isolated-audit`, teste de carga no `orcamento` da noite |
+| #11 Monitoramento | | ✓ | | | | | ✓ | `noturno.yml` e o relatório diário único |
 | #12 Segurança | | ✓ | ✓ | | | | | CI: `segredos.yml`, `manifesto`, `guardas` |
 | #13 Multiusuário | | | | | | | | CI: testes de isolamento por tenant do gateway (suíte de testes do `ci.yml`) |
 | #14 Cockpit vivo | | | | | | | | `desktop-e2e.yml`, `capturas`. LACUNA: frescor dos dados |

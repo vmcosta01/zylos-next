@@ -61,12 +61,13 @@ fn montar(partes: &[Parte]) -> String {
         .filter(|p| p.atencao.is_empty() && p.nao_conferido.is_empty())
         .map(|p| p.nome)
         .collect();
-    let mut blocos = vec![match atencao.len() {
+    let cabecalho = match atencao.len() {
         0 if nao_conferido.is_empty() => "Relatório do zylos: está tudo certo.".to_string(),
         0 => "Relatório do zylos: nenhum problema no que deu para conferir.".to_string(),
         1 => "Relatório do zylos: 1 ponto pede atenção.".to_string(),
         n => format!("Relatório do zylos: {n} pontos pedem atenção."),
-    }];
+    };
+    let mut blocos = vec![cabecalho];
     if !atencao.is_empty() {
         blocos.push(format!("Pede atenção\n{}", atencao.join("\n")));
     }
@@ -116,16 +117,18 @@ fn parte_do_zylos(
 /// `v` é `None` quando a cópia automática está desligada.
 fn parte_da_copia(v: Option<&HealthCheck>) -> Parte {
     let mut p = Parte::nova("Cópia de segurança");
-    match v.map(|v| (v.severity, v.reason.as_str())) {
-        None => p
-            .nao_conferido
-            .push("a cópia automática está desligada".into()),
-        Some((Severity::Healthy, _)) => {}
-        Some((Severity::Warning, _)) => p.nao_conferido.push("a última não foi conferida".into()),
-        Some((_, "marcador_ausente")) => p.atencao.push("nenhuma foi feita ainda".into()),
-        Some((_, "verificacao_parou")) => p.atencao.push("a última está atrasada".into()),
-        Some((_, "verificacao_falhou")) => p.atencao.push("a última deu errado".into()),
-        Some(_) => p
+    let Some(v) = v else {
+        p.nao_conferido
+            .push("a cópia automática está desligada".into());
+        return p;
+    };
+    match (v.severity, v.reason.as_str()) {
+        (Severity::Healthy, _) => {}
+        (Severity::Warning, _) => p.nao_conferido.push("a última não foi conferida".into()),
+        (_, "marcador_ausente") => p.atencao.push("nenhuma foi feita ainda".into()),
+        (_, "verificacao_parou") => p.atencao.push("a última está atrasada".into()),
+        (_, "verificacao_falhou") => p.atencao.push("a última deu errado".into()),
+        _ => p
             .atencao
             .push("não dá para confiar no registro da última".into()),
     }
@@ -140,12 +143,15 @@ fn parte_das_mensagens(
 ) -> Parte {
     let mut p = Parte::nova("Mensagens");
     match abertas {
-        Ok(v) => p.atencao.extend(v.iter().map(|a| {
-            let quando = DateTime::<Utc>::from_timestamp(a.desde, 0)
-                .map(|d| d.with_timezone(&fuso).format("%d/%m às %H:%M").to_string())
-                .unwrap_or_default();
-            format!("uma no {} de {quando} ficou sem resposta", a.canal)
-        })),
+        Ok(v) => {
+            for a in v {
+                let quando = DateTime::<Utc>::from_timestamp(a.desde, 0)
+                    .map(|d| d.with_timezone(&fuso).format("%d/%m às %H:%M").to_string())
+                    .unwrap_or_default();
+                p.atencao
+                    .push(format!("uma no {} de {quando} ficou sem resposta", a.canal));
+            }
+        }
         Err(_) => p
             .nao_conferido
             .push("o registro das mensagens recebidas falhou".into()),
@@ -182,23 +188,16 @@ fn paradas(execucoes: &[Execucao], agora: DateTime<Utc>) -> Vec<String> {
         .collect()
 }
 
-fn parte_dos_servicos(servicos: Result<Vec<Servico>, String>) -> Parte {
+fn parte_dos_servicos(servicos: Vec<Servico>) -> Parte {
     let mut p = Parte::nova("Serviços ligados");
-    match servicos {
-        Ok(v) if v.is_empty() => p.nao_conferido.push("nenhum serviço está ligado".into()),
-        Ok(v) => {
-            for s in v {
-                match s.situacao {
-                    Situacao::Ok => {}
-                    Situacao::Falhou(m) => p.atencao.push(format!("{}, {m}", s.nome)),
-                    Situacao::NaoConferido(m) => p.nao_conferido.push(format!("{}, {m}", s.nome)),
-                }
-            }
-        }
-        Err(e) => {
-            tracing::warn!(erro = %e, "relatório diário: serviços não conferidos");
-            p.nao_conferido
-                .push("não consegui ler a lista de serviços".into());
+    if servicos.is_empty() {
+        p.nao_conferido.push("nenhum serviço está ligado".into());
+    }
+    for s in servicos {
+        match s.situacao {
+            Situacao::Ok => {}
+            Situacao::Falhou(m) => p.atencao.push(format!("{}, {m}", s.nome)),
+            Situacao::NaoConferido(m) => p.nao_conferido.push(format!("{}, {m}", s.nome)),
         }
     }
     p
@@ -208,7 +207,7 @@ fn parte_dos_servicos(servicos: Result<Vec<Servico>, String>) -> Parte {
 pub(crate) async fn fazer(st: &ExecucoesState, agora: DateTime<FixedOffset>) -> String {
     let utc = agora.with_timezone(&Utc);
     let locais = tokio::task::spawn_blocking(move || {
-        let casa = zylos_pensar::casa_zylos(&|n| std::env::var(n).ok());
+        let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
         let (bancos, pasta_ilegivel) = crate::saude::bancos_da_pasta(&casa);
         let zylos = parte_do_zylos(
             &bancos,
@@ -325,11 +324,11 @@ mod testes {
         for p in [
             parte_da_copia(None),
             parte_das_mensagens(Err("disco".into()), 0, &[], fuso()),
-            parte_dos_servicos(Err("x".into())),
-            parte_dos_servicos(Ok(vec![Servico {
+            parte_dos_servicos(vec![]),
+            parte_dos_servicos(vec![Servico {
                 nome: "agenda".into(),
                 situacao: Situacao::NaoConferido("programa local".into()),
-            }])),
+            }]),
             parte_do_zylos(&BTreeMap::new(), true, &BTreeMap::new()),
         ] {
             let t = montar(&[p]);
@@ -360,7 +359,7 @@ mod testes {
             ),
             parte_da_copia(Some(&vigia(Severity::Critical, "verificacao_parou"))),
             parte_das_mensagens(Ok(vec![aberta]), 2, &[], fuso()),
-            parte_dos_servicos(Ok(vec![servico])),
+            parte_dos_servicos(vec![servico]),
         ]);
         assert_eq!(
             t,

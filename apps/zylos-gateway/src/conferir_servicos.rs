@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use serde_json::json;
 use zylos_ferramentas::mcp::{caminho_do_ambiente, ArquivoMcp, ClienteMcp, ConfigServidor};
 use zylos_pensar::TesteChave;
 
@@ -53,12 +54,22 @@ fn de_teste(t: TesteChave) -> Option<Servico> {
     Some(Servico { nome, situacao })
 }
 
-/// Confere tudo. `Err` quando nem deu para saber que serviços existem.
-pub async fn conferir(st: &ExecucoesState) -> Result<Vec<Servico>, String> {
+/// Confere tudo. A lista que não deu para ler vira um item "não conferido", sem esconder a outra.
+pub async fn conferir(st: &ExecucoesState) -> Vec<Servico> {
     let (modelos, conectores) = tokio::join!(chaves(st), conectores(st));
-    let mut v = modelos?;
-    v.extend(conectores?);
-    Ok(v)
+    let mut v = ou_nao_conferido("serviços de IA", modelos);
+    v.extend(ou_nao_conferido("conectores", conectores));
+    v
+}
+
+fn ou_nao_conferido(nome: &str, lido: Result<Vec<Servico>, String>) -> Vec<Servico> {
+    lido.unwrap_or_else(|e| {
+        tracing::warn!(erro = %e, lista = nome, "serviços não conferidos");
+        vec![Servico {
+            nome: nome.into(),
+            situacao: Situacao::NaoConferido("não consegui ler a lista".into()),
+        }]
+    })
 }
 
 async fn chaves(st: &ExecucoesState) -> Result<Vec<Servico>, String> {
@@ -91,15 +102,18 @@ async fn conector(st: &ExecucoesState, s: ConfigServidor) -> Servico {
             _ => Situacao::Falhou("o conector não respondeu".into()),
         }
     } else {
-        // Programa daqui: abrir outro só para conferir poderia brigar com o que já roda.
-        let conectado = st
+        // Programa daqui: pergunta ao que já está aberto, sem abrir outro.
+        let aberto = st
             .mcp
             .read()
             .ok()
-            .and_then(|m| m.status.get(&s.nome).map(|x| x.conectado));
-        match conectado {
-            Some(false) => Situacao::Falhou("o conector não abriu".into()),
-            _ => Situacao::NaoConferido("programa local, conferido só quando o zylos abre".into()),
+            .and_then(|m| m.clientes.iter().find(|c| c.nome == s.nome).cloned());
+        match aberto {
+            None => Situacao::Falhou("o conector não abriu".into()),
+            Some(c) => match tokio::time::timeout(PRAZO, c.pedir("tools/list", json!({}))).await {
+                Ok(Ok(_)) => Situacao::Ok,
+                _ => Situacao::Falhou("o conector parou de responder".into()),
+            },
         }
     };
     Servico {
@@ -139,5 +153,15 @@ mod testes {
         );
         assert!(matches!(v[2].situacao, Situacao::NaoConferido(_)));
         assert_eq!(de_teste(TesteChave::SemProvedor), None);
+    }
+
+    #[test]
+    fn lista_ilegivel_vira_nao_conferido_sem_o_erro() {
+        let v = ou_nao_conferido("conectores", Err("linha 3: sk-segredo".into()));
+        assert_eq!(v[0].nome, "conectores");
+        assert_eq!(
+            v[0].situacao,
+            Situacao::NaoConferido("não consegui ler a lista".into())
+        );
     }
 }
