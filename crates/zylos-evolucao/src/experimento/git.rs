@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Operações git locais usadas pelo experimento.
@@ -15,6 +15,16 @@ pub trait Repositorio {
     fn desfazer_ultimo(&self) -> Result<(), String>;
     /// Descarta toda mudança e arquivo não rastreado.
     fn descartar(&self) -> Result<(), String>;
+    /// Sha completo do commit atual.
+    fn sha(&self) -> Result<String, String>;
+    /// O caminho é rastreado pelo git?
+    fn rastreado(&self, caminho: &str) -> Result<bool, String>;
+    /// Cria em `pasta` uma segunda cópia de trabalho, no commit `sha` (F98.1).
+    fn criar_copia(&self, pasta: &Path, sha: &str) -> Result<(), String>;
+    /// Leva a cópia para outro commit, sem apagar o que ela já compilou.
+    fn mover_copia(&self, pasta: &Path, sha: &str) -> Result<(), String>;
+    /// Apaga a cópia e o que ela compilou.
+    fn apagar_copia(&self, pasta: &Path) -> Result<(), String>;
 }
 
 /// Repositório git real num diretório local.
@@ -88,6 +98,47 @@ impl Repositorio for GitLocal {
     fn descartar(&self) -> Result<(), String> {
         self.git(&["reset", "--hard", "HEAD"])?;
         self.git(&["clean", "-fd"]).map(|_| ())
+    }
+
+    fn sha(&self) -> Result<String, String> {
+        Ok(self.git(&["rev-parse", "HEAD"])?.trim().to_string())
+    }
+
+    fn rastreado(&self, caminho: &str) -> Result<bool, String> {
+        Ok(!self.git(&["ls-files", "--", caminho])?.trim().is_empty())
+    }
+
+    fn criar_copia(&self, pasta: &Path, sha: &str) -> Result<(), String> {
+        // Sobra de uma noite interrompida: o git só apaga a pasta se ela for mesmo uma cópia.
+        if pasta.exists() {
+            self.apagar_copia(pasta)?;
+        }
+        self.git(&["worktree", "prune"])?;
+        let p = pasta.to_string_lossy();
+        self.git(&["worktree", "add", "--detach", "--force", &p, sha])
+            .map(|_| ())
+    }
+
+    fn mover_copia(&self, pasta: &Path, sha: &str) -> Result<(), String> {
+        let copia = GitLocal {
+            raiz: pasta.to_path_buf(),
+        };
+        copia.git(&["reset", "--hard", sha]).map(|_| ())
+    }
+
+    fn apagar_copia(&self, pasta: &Path) -> Result<(), String> {
+        let p = pasta.to_string_lossy();
+        let erro = match self.git(&["worktree", "remove", "--force", &p]) {
+            Ok(_) => return Ok(()),
+            Err(e) => e,
+        };
+        // Criação ou remoção interrompida no meio. Numa cópia, `.git` é arquivo; num
+        // repositório de verdade é pasta, e esse não se apaga.
+        if !pasta.join(".git").is_file() {
+            return Err(erro);
+        }
+        std::fs::remove_dir_all(pasta).map_err(|e| format!("{erro}; {e}"))?;
+        self.git(&["worktree", "prune"]).map(|_| ())
     }
 }
 

@@ -165,6 +165,63 @@ impl Arvore {
     }
 }
 
+impl Arvore {
+    /// No Windows, o pico da árvore desde o início. No Linux, a soma do pico de cada processo
+    /// vivo agora.
+    #[cfg(windows)]
+    fn memoria_kb(&self) -> Option<u64> {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectExtendedLimitInformation, QueryInformationJobObject,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        };
+        // SAFETY: a struct zerada é um valor válido (só números e flags).
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: handle válido até o `Drop`; `info` vive na pilha com o tamanho informado.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.job,
+                JobObjectExtendedLimitInformation,
+                &mut info as *mut _ as *mut core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0 && info.PeakJobMemoryUsed > 0).then_some(info.PeakJobMemoryUsed as u64 / 1024)
+    }
+
+    /// No Windows, o pico da árvore desde o início. No Linux, a soma do pico de cada processo
+    /// vivo agora.
+    #[cfg(unix)]
+    fn memoria_kb(&self) -> Option<u64> {
+        let mut total = None;
+        let mut fila = vec![self.pgid];
+        while let Some(pid) = fila.pop() {
+            let pico = std::fs::read_to_string(format!("/proc/{pid}/status"))
+                .ok()
+                .and_then(|s| {
+                    let l = s.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+                    l.split_whitespace().next()?.parse::<u64>().ok()
+                });
+            if let Some(p) = pico {
+                total = Some(total.unwrap_or(0) + p);
+            }
+            let Ok(fios) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+                continue;
+            };
+            for fio in fios.flatten() {
+                let filhos = std::fs::read_to_string(fio.path().join("children"));
+                fila.extend(
+                    filhos
+                        .unwrap_or_default()
+                        .split_whitespace()
+                        .filter_map(|p| p.parse::<i32>().ok()),
+                );
+            }
+        }
+        total
+    }
+}
+
 impl Drop for Arvore {
     fn drop(&mut self) {
         self.matar();
@@ -195,18 +252,65 @@ async fn ler(mut pipe: impl AsyncRead + Unpin, destino: Arc<Mutex<Vec<u8>>>) {
 /// (um neto pode segurá-los), depois a árvore morre e a saída volta com o que chegou.
 /// Se não der para prender a árvore, roda assim mesmo (com aviso no log).
 pub async fn saida(
-    mut c: tokio::process::Command,
+    c: tokio::process::Command,
     limite: Duration,
 ) -> Result<std::process::Output, String> {
+    let e = correr(c, limite, false).await?;
+    match e.status {
+        Some(status) => Ok(std::process::Output {
+            status,
+            stdout: e.stdout,
+            stderr: e.stderr,
+        }),
+        None => Err(format!("não respondeu em {} s", limite.as_secs())),
+    }
+}
+
+/// Uma execução medida (F98.3).
+#[derive(Debug)]
+pub struct Execucao {
+    /// Como terminou; `None`: passou do limite e a árvore inteira foi encerrada.
+    pub status: Option<std::process::ExitStatus>,
+    /// O que saiu até o fim.
+    pub stdout: Vec<u8>,
+    /// O que saiu de erro até o fim.
+    pub stderr: Vec<u8>,
+    /// Do início do processo principal até ele sair.
+    pub duracao: Duration,
+    /// Pico de memória da árvore, em KB. No Windows é o do Job Object (memória reservada); no
+    /// Linux, o maior valor visto a cada [`OLHADA`]; nos outros sistemas, `None`.
+    pub pico_kb: Option<u64>,
+}
+
+/// De quanto em quanto tempo a memória da árvore é olhada no Linux.
+pub const OLHADA: Duration = Duration::from_millis(100);
+
+/// Como [`saida`], mas o estouro também conta o que aconteceu, a memória é medida e o comando não
+/// roda se não der para prender a árvore.
+pub async fn medir(c: tokio::process::Command, limite: Duration) -> Result<Execucao, String> {
+    correr(c, limite, true).await
+}
+
+async fn correr(
+    mut c: tokio::process::Command,
+    limite: Duration,
+    medindo: bool,
+) -> Result<Execucao, String> {
     preparar(&mut c);
     c.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    let inicio = std::time::Instant::now();
     let mut filho = c.spawn().map_err(|e| e.to_string())?;
-    let arvore = Arvore::prender(&filho)
-        .map_err(|e| tracing::warn!("comando sem árvore de processos: {e}"))
-        .ok();
+    let arvore = match Arvore::prender(&filho) {
+        Ok(a) => Some(a),
+        Err(e) if medindo => return Err(format!("sem árvore de processos: {e}")),
+        Err(e) => {
+            tracing::warn!("comando sem árvore de processos: {e}");
+            None
+        }
+    };
     let saida = Arc::new(Mutex::new(Vec::new()));
     let erro = Arc::new(Mutex::new(Vec::new()));
     let mut leitores = Vec::new();
@@ -216,14 +320,40 @@ pub async fn saida(
     if let Some(p) = filho.stderr.take() {
         leitores.push(tokio::spawn(ler(p, erro.clone())));
     }
-    let status = match tokio::time::timeout(limite, filho.wait()).await {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => return Err(e.to_string()),
-        Err(_) => {
-            // `arvore` sai daqui e mata tudo; `kill_on_drop` cobre o caso sem árvore.
-            return Err(format!("não respondeu em {} s", limite.as_secs()));
+    let mut pico_kb = None;
+    let espera = {
+        let olhar = async {
+            match arvore
+                .as_ref()
+                .filter(|_| medindo && cfg!(target_os = "linux"))
+            {
+                Some(a) => loop {
+                    pico_kb = pico_kb.max(a.memoria_kb());
+                    tokio::time::sleep(OLHADA).await;
+                },
+                None => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            r = tokio::time::timeout(limite, filho.wait()) => r,
+            () = olhar => return Err("a medida de memória parou".into()),
         }
     };
+    let duracao = inicio.elapsed();
+    let status = match espera {
+        Ok(Ok(s)) => Some(s),
+        Ok(Err(e)) => return Err(e.to_string()),
+        // `kill_on_drop` cobre o caso sem árvore.
+        Err(_) => None,
+    };
+    if let Some(a) = arvore.as_ref().filter(|_| medindo) {
+        if cfg!(windows) {
+            pico_kb = a.memoria_kb();
+        }
+        if status.is_none() {
+            a.matar_e_esperar(Duration::from_secs(5));
+        }
+    }
     for l in leitores {
         let aborta = l.abort_handle();
         if tokio::time::timeout(FECHO_ORFAOS, l).await.is_err() {
@@ -232,10 +362,12 @@ pub async fn saida(
     }
     drop(arvore);
     let tirar = |b: &Arc<Mutex<Vec<u8>>>| b.lock().map(|v| v.clone()).unwrap_or_default();
-    Ok(std::process::Output {
+    Ok(Execucao {
         status,
         stdout: tirar(&saida),
         stderr: tirar(&erro),
+        duracao,
+        pico_kb,
     })
 }
 
@@ -348,5 +480,28 @@ mod testes {
             .expect_err("estoura");
         assert!(inicio.elapsed() < Duration::from_secs(2));
         assert!(e.contains("não respondeu"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn medir_estouro_mata_o_neto_e_guarda_a_saida() {
+        let e = medir(sh("sleep 60 & echo $!; wait"), Duration::from_millis(300))
+            .await
+            .expect("execução");
+        assert!(e.status.is_none());
+        let neto = String::from_utf8_lossy(&e.stdout).trim().parse();
+        assert!(morre_em(neto.expect("pid do neto"), Duration::from_secs(2)).await);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn medir_ve_a_memoria_do_filho() {
+        // O neto guarda uns 40 MB numa variável do shell.
+        let pesado =
+            "/bin/sh -c 'x=$(head -c 40000000 /dev/zero | tr \"\\0\" a); sleep 0.4; : $x' & wait";
+        let leve = medir(sh("sleep 0.3"), Duration::from_secs(10)).await;
+        let pesado = medir(sh(pesado), Duration::from_secs(20)).await;
+        let kb = |e: Result<Execucao, String>| e.expect("execução").pico_kb.expect("pico");
+        let (leve, pesado) = (kb(leve), kb(pesado));
+        assert!(pesado > leve + 30_000, "{leve} KB contra {pesado} KB");
     }
 }

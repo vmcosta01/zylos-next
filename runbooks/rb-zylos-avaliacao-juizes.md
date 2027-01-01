@@ -26,7 +26,9 @@ Para ver as skills sugeridas pelo minerador:
 Para rodar um experimento de evolução:
 
 1. Digite `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>`.
-2. Aguarde a saída. O comando propõe, mede e mantém só o que melhora a nota.
+2. Aguarde a saída. O comando mede o ruído antes, compara cada mudança com o original em rodadas
+   sorteadas, mantém só o ganho provado com o mesmo resultado e, no fim, mede o vencedor de novo.
+   Se ele disser que a medição varia demais, deixe a máquina livre e rode outra vez.
 3. Se algo sair errado, pare e peça ajuda. Não mude o alvo no meio.
 
 Para ver o resumo do dia:

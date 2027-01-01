@@ -12,7 +12,7 @@ use zylos_evolucao::experimento::blocos::Bloco;
 use zylos_evolucao::experimento::git::{GitLocal, Repositorio};
 use zylos_evolucao::experimento::laco::{
     ganho_percentual, rodar, tabela_markdown, Bots, Contexto, Desfecho, Estrategista, Propositor,
-    Proposta, Revisor,
+    Proposta, Relatorio, Revisor,
 };
 
 fn tem_git() -> bool {
@@ -79,6 +79,8 @@ prefixo_nota = "nota:"
 direcao = "menor"
 tempo_limite_s = 2
 max_tentativas = 7
+medicao = "exata"
+sem_conferencia = "a nota é o próprio valor"
 editaveis = ["valor.txt"]
 selados = ["medir.sh", "medir.cmd"]
 "#;
@@ -91,6 +93,8 @@ prefixo_nota = "nota:"
 direcao = "menor"
 tempo_limite_s = 2
 max_tentativas = 7
+medicao = "exata"
+sem_conferencia = "a nota é o próprio valor"
 editaveis = ["valor.txt"]
 selados = ["medir.sh", "medir.cmd"]
 "#;
@@ -263,7 +267,9 @@ async fn laco_rodando_as_sete_tentativas() {
 
     // tabela markdown: cabeçalho + separador + uma linha por tentativa
     let t = tabela_markdown(&r);
-    assert_eq!(t.lines().count(), 10, "tabela: {}", t);
+    assert_eq!(t.lines().count(), 12, "tabela: {}", t);
+    assert!(t.contains("\nConfirmado: "), "tabela: {}", t);
+    assert!(r.pronto_para_pr());
     assert!(t.contains("mantida"), "tabela: {}", t);
     assert!(t.contains("passou do tempo"), "tabela: {}", t);
     assert!(t.contains("recusada: o revisor recusou"), "tabela: {}", t);
@@ -525,4 +531,171 @@ async fn modelo_trocado_retoma_da_memoria_antes_da_primeira_acao() {
         viu.iter().filter(|p| *p == "modelo-a").count() >= 2,
         "o modelo B viu: {viu:?}"
     );
+}
+
+/// F98: a nota tem ruído e o programa tem um resultado a conferir.
+#[cfg(unix)]
+mod prova {
+    use super::*;
+
+    /// A nota é a primeira palavra de `valor.txt` vezes um ruído de até 2%; a segunda é o
+    /// resultado. Com `manhoso`, a mudança só é rápida nas primeiras 7 execuções.
+    const RUIDOSO: &str = r#"#!/bin/sh
+read v resultado modo < valor.txt
+if [ "$modo" = "manhoso" ]; then
+  echo x >> "$CONTADOR"
+  [ "$(wc -l < "$CONTADOR")" -gt 7 ] && v=1000
+fi
+r=$(od -An -N2 -tu2 /dev/urandom)
+echo "id $r"
+echo "resultado: $resultado"
+echo "nota: $((v * (1000 + r % 20)))"
+"#;
+
+    const ALVO: &str = r#"
+nome = "ruidoso"
+objetivo = "deixe a nota menor"
+comando = ["sh", "medir.sh"]
+prefixo_nota = "nota:"
+prefixo_resultado = "resultado:"
+direcao = "menor"
+tempo_limite_s = 20
+editaveis = ["valor.txt"]
+selados = ["medir.sh"]
+"#;
+
+    async fn noite(propostas: Vec<Proposta>) -> (tempfile::TempDir, tempfile::TempDir, Relatorio) {
+        let (repo_dir, fora) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let raiz = repo_dir.path();
+        let contador = fora.path().join("contador").display().to_string();
+        std::fs::write(raiz.join("valor.txt"), "1000 42\nlinha\nlinha\n").unwrap();
+        std::fs::write(
+            raiz.join("medir.sh"),
+            RUIDOSO.replace("$CONTADOR", &contador),
+        )
+        .unwrap();
+        git_ok(raiz, &["init", "-b", "main"]);
+        git_ok(raiz, &["add", "-A"]);
+        git_ok(raiz, &["commit", "-m", "inicial"]);
+        let caminho = fora.path().join("alvo.toml");
+        std::fs::write(&caminho, ALVO).unwrap();
+        let alvo = Alvo {
+            max_tentativas: propostas.len() as u32,
+            empacou_apos: 0,
+            ..Alvo::ler(&caminho).unwrap()
+        };
+        let r = rodar(
+            &alvo,
+            &caminho,
+            &GitLocal {
+                raiz: raiz.to_path_buf(),
+            },
+            raiz,
+            Bots {
+                propositor: &PropositorRoteirizado::novo(propostas),
+                revisor: None,
+                estrategista: None,
+            },
+            &fora.path().join("saida"),
+        )
+        .await
+        .unwrap();
+        // A cópia do original some no fim.
+        assert!(!fora.path().join("saida/original").exists());
+        (repo_dir, fora, r)
+    }
+
+    #[tokio::test]
+    async fn so_fica_o_ganho_provado_com_o_mesmo_resultado() {
+        let (raiz, _fora, r) = noite(vec![
+            proposta(
+                "não muda nada",
+                vec![bloco("valor.txt", "1000 42", "1000 42 x")],
+            ),
+            proposta(
+                "rápido e errado",
+                vec![bloco("valor.txt", "1000 42", "500 41")],
+            ),
+            proposta(
+                "rápido e certo",
+                vec![bloco("valor.txt", "1000 42", "700 42")],
+            ),
+            proposta("mais curto", vec![bloco("valor.txt", "linha\nlinha\n", "")]),
+            proposta(
+                "bem mais lento",
+                vec![bloco("valor.txt", "700 42", "1400 42")],
+            ),
+        ])
+        .await;
+        let d: Vec<&Desfecho> = r.linhas.iter().map(|l| &l.desfecho).collect();
+        assert!(matches!(d[1], Desfecho::NaoProvada { .. }), "{d:?}");
+        assert!(
+            matches!(d[2], Desfecho::ResultadoMudou { motivo } if motivo.contains("41")),
+            "{d:?}"
+        );
+        assert_eq!(d[3], &Desfecho::Mantida);
+        assert_eq!(d[4], &Desfecho::Simplificada);
+        assert!(
+            matches!(d[5], Desfecho::NaoProvada { motivo } if motivo.contains("claramente pior")),
+            "{d:?}"
+        );
+        assert_eq!(r.linhas[3].prova.unwrap().vitorias, 7);
+        assert!(r.ruido_pct > 0.0 && r.ruido_pct < 5.0, "{}", r.ruido_pct);
+        assert!(r.menor_ganho_pct >= 3.0 && r.menor_ganho_pct <= 15.0);
+        assert!(r.pronto_para_pr());
+        let g = ganho_percentual(&r);
+        assert!((25.0..35.0).contains(&g), "{g}");
+        assert_eq!(ler(&raiz.path().join("valor.txt")), "700 42\n");
+    }
+
+    /// Uma medição que depende da pasta não serve, e a noite para antes de gastar tentativa.
+    #[tokio::test]
+    async fn medicao_que_depende_da_pasta_para_a_noite() {
+        let (repo_dir, fora) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let raiz = repo_dir.path();
+        let medir = "case $PWD in */original) v=1200;; *) v=1000;; esac\n\
+                     echo resultado: 1; echo nota: $((v + $(od -An -N1 -tu1 /dev/urandom) / 20))\n";
+        std::fs::write(raiz.join("valor.txt"), "1\n").unwrap();
+        std::fs::write(raiz.join("medir.sh"), medir).unwrap();
+        git_ok(raiz, &["init", "-b", "main"]);
+        git_ok(raiz, &["add", "-A"]);
+        git_ok(raiz, &["commit", "-m", "inicial"]);
+        let caminho = fora.path().join("alvo.toml");
+        std::fs::write(&caminho, ALVO).unwrap();
+        let saida = fora.path().join("saida");
+        // Sobra de uma noite interrompida: uma cópia pela metade não atrapalha.
+        std::fs::create_dir_all(saida.join("original")).unwrap();
+        std::fs::write(saida.join("original/.git"), "gitdir: /nada\n").unwrap();
+        let erro = rodar(
+            &Alvo::ler(&caminho).unwrap(),
+            &caminho,
+            &GitLocal {
+                raiz: raiz.to_path_buf(),
+            },
+            raiz,
+            Bots {
+                propositor: &PropositorRoteirizado::novo(vec![]),
+                revisor: None,
+                estrategista: None,
+            },
+            &saida,
+        )
+        .await
+        .unwrap_err();
+        assert!(erro.contains("em cada pasta"), "{erro}");
+        assert!(!saida.join("original").exists());
+    }
+
+    #[tokio::test]
+    async fn ganho_que_nao_se_repete_nao_vira_pr() {
+        let (_raiz, fora, r) = noite(vec![proposta(
+            "ganho que some",
+            vec![bloco("valor.txt", "1000 42", "500 42 manhoso")],
+        )])
+        .await;
+        assert_eq!(r.linhas[1].desfecho, Desfecho::Mantida);
+        assert!(!r.pronto_para_pr(), "{:?}", r.confirmacao);
+        assert!(tabela_markdown(&r).contains("NÃO confirmado"));
+        assert!(ler(&fora.path().join("saida/manha.md")).contains("NÃO confirmado"));
+    }
 }

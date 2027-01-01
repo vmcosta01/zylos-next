@@ -10,14 +10,27 @@ objetivo = "deixar o modelo local de vetores (embeddings) mais rápido em CPU"
 # "menor" significa: nota menor é melhor (aqui, a nota é o tempo em milissegundos).
 direcao = "menor"
 
+# Compila antes de medir, fora da nota. O original e a mudança compilam cada um na sua pasta.
+preparar = ["cargo", "build", "--release", "-q", "-p", "zylos-rag", "--example", "perfil_modelo"]
+
 # Comando que mede a nota; a última linha que começa com o prefixo_nota vale a nota.
-comando = ["cargo", "run", "--release", "-q", "-p", "zylos-rag", "--example", "perfil_modelo"]
+# {compilados} é a pasta onde a cópia medida foi compilada. Com --curto, um texto pequeno: cada
+# tentativa mede de 21 a 63 vezes (7 a 21 rodadas de original, mudança e original).
+comando = ["{compilados}/release/examples/perfil_modelo", "--curto"]
 
 # O que o comando imprime antes do número da nota.
 prefixo_nota = "nota:"
 
+# F98.2: estas linhas são o resultado (o vetor do texto) e têm de continuar iguais às do original,
+# com folga de 0,1% do maior número da linha. Mais rápido com outro vetor é desfeito.
+prefixo_resultado = "resultado:"
+tolerancia_resultado = 0.001
+
+# F98.1: só fica o ganho provado de pelo menos 3%.
+ganho_minimo_pct = 3.0
+
 # Se a medição passar desse tempo (em segundos), a tentativa é descartada.
-tempo_limite_s = 1800
+tempo_limite_s = 600
 
 # Quantas tentativas o propositor pode fazer por noite.
 max_tentativas = 20
