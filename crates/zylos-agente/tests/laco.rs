@@ -5190,6 +5190,7 @@ async fn botao_da_pagina_pede_o_sim_a_cada_vez() {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         };
         a.retomar(&mut e, sim.clone(), CancellationToken::new())
             .await

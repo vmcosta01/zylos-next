@@ -638,7 +638,7 @@ impl Caso {
 
     /// Grava uma aresta `contradiz` para cada par (mesma chave, mesma referência, valores
     /// diferentes) que ainda não tem uma. Fica de fora o par em que a mesma pessoa só repete o
-    /// que já disse ([`so_nomeia_quem_fala`]). Devolve quantas são novas.
+    /// que já disse (`so_nomeia_quem_fala`). Devolve quantas são novas.
     pub fn varrer_contradicoes(&self) -> Result<usize, ErroCaso> {
         let mut st = self.db.prepare(
             "SELECT a.id, b.id, a.valor, b.valor, a.pessoa_id = b.pessoa_id, p.nome, p.papel
