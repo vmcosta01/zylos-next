@@ -2,7 +2,7 @@
 //! se viu o teste falhar antes do conserto. Roda dentro de `cargo xtask trackrecord` e, por
 //! enquanto, só avisa: reprovar PR por isso depende do sim do Victor.
 //!
-//! As três linhas, uma vez por arquivo:
+//! As três linhas (com partes de autores diferentes, um par escrito/revisado por parte):
 //!
 //! ```text
 //! - escrito por: GPT-6.3 Astra
@@ -21,10 +21,10 @@ const FAMILIAS: [&str; 9] = [
     "opus", "sonnet", "fable", "haiku", "astra", "glm", "mimo", "deepseek", "qwen",
 ];
 
-/// O que vem depois de `rotulo:` em todas as linhas que começam com ele (com ou sem marcador de
-/// lista e negrito). `None`: nenhuma linha assim.
-fn valor(texto: &str, rotulo: &str) -> Option<String> {
-    let valores: Vec<String> = texto
+/// O que vem depois de `rotulo:` em cada linha que começa com ele (com ou sem marcador de
+/// lista e negrito).
+fn valores(texto: &str, rotulo: &str) -> Vec<String> {
+    texto
         .lines()
         .filter_map(|l| {
             let l = l.replace("**", "").to_lowercase();
@@ -32,28 +32,34 @@ fn valor(texto: &str, rotulo: &str) -> Option<String> {
             let resto = l.strip_prefix(rotulo)?.trim_start().strip_prefix(':')?;
             Some(resto.trim().to_string())
         })
-        .collect();
-    (!valores.is_empty()).then(|| valores.join(" "))
+        .collect()
 }
 
-fn modelos(texto: &str) -> BTreeSet<&'static str> {
-    FAMILIAS.into_iter().filter(|f| texto.contains(f)).collect()
+/// Os modelos citados em cada linha do rótulo; a linha sem modelo não conta.
+fn modelos(texto: &str, rotulo: &str) -> Vec<BTreeSet<&'static str>> {
+    valores(texto, rotulo)
+        .iter()
+        .map(|v| FAMILIAS.into_iter().filter(|f| v.contains(f)).collect())
+        .filter(|m: &BTreeSet<_>| !m.is_empty())
+        .collect()
 }
 
 /// O que falta no registro de um PR.
 fn faltas(texto: &str) -> Vec<&'static str> {
     let mut f = Vec::new();
-    let escreveu = modelos(&valor(texto, "escrito por").unwrap_or_default());
-    let revisou = modelos(&valor(texto, "revisado por").unwrap_or_default());
+    let escreveu = modelos(texto, "escrito por");
+    let revisou = modelos(texto, "revisado por");
     if escreveu.is_empty() {
         f.push("falta `escrito por:` com o modelo");
     }
+    // Cada parte com a revisão dela, na ordem; uma revisão só vale para todas.
+    let revisores = revisou.iter().chain(revisou.last().into_iter().cycle());
     if revisou.is_empty() {
         f.push("falta `revisado por:` com o modelo");
-    } else if revisou.is_subset(&escreveu) {
+    } else if escreveu.iter().zip(revisores).any(|(e, r)| r.is_subset(e)) {
         f.push("quem revisou é quem escreveu: a revisão é de outro modelo");
     }
-    if valor(texto, "mordida").is_none_or(|v| v.is_empty()) {
+    if valores(texto, "mordida").iter().all(String::is_empty) {
         f.push("falta `mordida:`, como se viu o teste falhar antes (ou por que não se aplica)");
     }
     f
@@ -125,6 +131,18 @@ mod testes {
         };
         assert!(faltas(&t("Opus 5.6"))[0].contains("outro modelo"));
         assert!(faltas(&t("Opus 5.6 e Fable 5.2")).is_empty());
+    }
+
+    #[test]
+    fn cada_parte_e_comparada_com_a_sua_revisao() {
+        let t = |r1: &str, r2: &str| {
+            format!(
+                "- escrito por: Opus\n- revisado por: {r1}\n- escrito por: Astra\n\
+                 - revisado por: {r2}\n- mordida: não se aplica, só texto\n"
+            )
+        };
+        assert!(faltas(&t("Astra", "Opus")).is_empty());
+        assert!(faltas(&t("Opus", "Astra"))[0].contains("outro modelo"));
     }
 
     #[test]

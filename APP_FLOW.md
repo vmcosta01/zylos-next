@@ -242,7 +242,7 @@ do SSE. Error: `role="alert"`. Loading, Empty e Disabled: **[VERIFICAR]**.
 ### 3.13 Painel do dia — `components/painel_dia.rs::PainelDia`
 
 - **Entrada:** tela do painel do dia. O cabeçalho mostra "Painel do dia" e a data de hoje do gateway.
-- **Ações:** "Atualizar agora" consulta o Diário. Cada item tem botões por bloco: "Concluir", "Desfazer a conferência", "Marcar como vista" e "Reabrir". Em sugerido e chegou, "Conferi, gravar este prazo" com o campo "Vence em". "Guardar a certidão" ou "Baixar a certidão" quando `pode_certidao`. "Não avisar deste processo" nos parados. "Escrever rascunho para o cliente" com a escolha "Escolha o bot". "Guardar" na configuração da OAB.
+- **Ações:** "Atualizar agora" consulta o Diário. Cada item tem botões por bloco: "Concluir", "Desfazer a conferência", "Marcar como vista" e "Reabrir". Em sugerido e chegou, "Conferi, gravar este prazo" com o campo "Vence em", menos nos cancelados. "Guardar a certidão" ou "Baixar a certidão" quando `pode_certidao`. "Não avisar deste processo" nos parados. "Escrever rascunho para o cliente" com a escolha "Escolha o bot". "Guardar" na configuração da OAB.
 - **Respostas:** mostra "Fontes consultadas" e os blocos "Prazos conferidos", "Prazos sugeridos, ainda não conferidos", "Já vencidos quando chegaram, para conferir se o ato foi cumprido", "Chegou", "Processos parados" e "Concluídos". Item sugerido tem o selo "Sugestão, confira". Aviso ao cliente mostra "Rascunho de aviso ao cliente" com "Copiar". A configuração mostra "OAB consultada no Diário".
 
 | Estado | O que o código faz |
@@ -250,7 +250,7 @@ do SSE. Error: `role="alert"`. Loading, Empty e Disabled: **[VERIFICAR]**.
 | Loading | **GAP** |
 | Empty | "Nada a fazer hoje. Todas as fontes responderam." quando `nada_a_fazer`. "A lista está vazia, mas nem todas as fontes responderam hoje. Não dá para dizer que não há nada a fazer." quando as listas estão vazias. |
 | Error | Falha em `role="alert"` na classe `error-banner`. |
-| Success | Blocos na ordem do gateway. "Fontes consultadas" com "última consulta boa: …" ou "nenhuma consulta boa ainda". "Processos não consultados pelo número: {n}" com "não consultado: {motivo}". |
+| Success | Blocos em ordem fixa: conferidos, sugeridos, vencidos, chegou, parados e concluídos. "Fontes consultadas" com "última consulta boa: …" ou "nenhuma consulta boa ainda". "Processos não consultados pelo número: {n}" com "não consultado: {motivo}". |
 | Validation | **GAP** |
 | Disabled | "Atualizar agora" desabilitado durante ação ou atualização. Botões de ação desabilitados durante ação. "Escrever rascunho para o cliente" desabilitado sem bot escolhido. "Conferi, gravar este prazo" desabilitado sem data. |
 
@@ -287,7 +287,7 @@ do SSE. Error: `role="alert"`. Loading, Empty e Disabled: **[VERIFICAR]**.
 ### 3.16 Evolução — `components/evolucao_panel.rs::PainelEvolucao`
 
 - **Entrada:** aba Evolução na barra lateral.
-- **Ações:** "Atualizar" recarrega resumo, propostas, histórico e vetos. "Aprovar" e "Rejeitar" decidem cada proposta pendente. "Desfazer" desfaz um commit do histórico ou tudo que mudou sozinho hoje. "Pode propor de novo" retira uma ideia recusada. "Recusar uma ideia" grava uma nova ideia recusada. A tela também mostra "Qualidade das mudanças" e "Edição sem estragar o resto" quando o resumo traz notas ou medidas.
+- **Ações:** "Atualizar" recarrega resumo, propostas, histórico e vetos. "Aprovar" e "Rejeitar" decidem cada proposta pendente. "Desfazer" desfaz uma mudança que o zylos fez sozinho, ou todas as de hoje. "Pode propor de novo" retira uma ideia recusada. "Recusar uma ideia" grava uma nova ideia recusada. A tela também mostra "Qualidade das mudanças" e "Edição sem estragar o resto" quando o resumo traz notas ou medidas.
 - **Respostas:** resumo do dia com gasto e teto, propostas pendentes, ideias recusadas, histórico do conhecimento e avisos de ação.
 
 | Estado | O que o código faz |
@@ -302,8 +302,8 @@ do SSE. Error: `role="alert"`. Loading, Empty e Disabled: **[VERIFICAR]**.
 ### 3.17 Tokens e cofre — `components/tokens_panel.rs::PainelTokens`
 
 - **Entrada:** aba Tokens na barra lateral.
-- **Ações:** "Criar token" com nome, validade em dias e "Só leitura". "Revogar" apaga um token. "Guardar" grava uma chave no cofre. "Apagar" remove uma chave. "Vincular Telegram" gera um código. "Desvincular" remove um vínculo.
-- **Respostas:** lista de tokens com dono, escopos e validade, lista de chaves do cofre só com nomes, código de vínculo e avisos de ação.
+- **Ações:** "Criar token" com nome, validade em dias e "Só leitura". "Revogar" invalida um token. "Guardar" grava uma chave no cofre. "Apagar" remove uma chave. "Vincular Telegram" gera um código. "Desvincular" remove um vínculo.
+- **Respostas:** lista de tokens com nome, dono, escopos e validade, lista de chaves do cofre só com nomes, código de vínculo e avisos de ação.
 
 | Estado | O que o código faz |
 |---|---|

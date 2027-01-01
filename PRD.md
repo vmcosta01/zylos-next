@@ -145,7 +145,7 @@ que não são estáveis, em [docs/estado.md](docs/estado.md). Em 2027-01-01, no 
 1.224 tarefas: 831 ✅, 365 🟡 e 24 ⬜. O que mais pesa para a 2.0:
 - **F26** (qualidade, segurança e release 2.0): 4 tarefas não começadas, entre elas os benchmarks (26.7)
   e a própria release (26.9).
-- **F68 e F81** (motor local próprio): o maior bloco ainda não começado.
+- **F68** (motor local próprio): 8 das 15 tarefas não começadas, o maior bloco.
 - **19.D5**: o instalador de macOS fica sem assinatura, por falta de conta Apple Developer.
 - **F22**: o reordenador tem licença não comercial, mantido para uso pessoal por decisão do Victor
   (ADR-058); trocar antes de qualquer uso comercial ([f22-audit](evals/audits/f22-audit.md)).

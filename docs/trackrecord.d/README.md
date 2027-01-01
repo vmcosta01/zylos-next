@@ -19,6 +19,7 @@ e renomeie quando o PR abrir.
   - `- escrito por:` o modelo que escreveu;
   - `- revisado por:` outro modelo, e quantos achados se confirmaram;
   - `- mordida:` o teste que falhou antes do conserto e a mensagem dele, ou por que não se aplica.
+  Com partes de autores diferentes, repita o par escrito/revisado, uma vez por parte e na ordem.
 - Não edite `docs/TRACKRECORD.md` direto no seu PR.
 - Nada de segredos nem caminhos do PC pessoal: o repositório é público.
 
