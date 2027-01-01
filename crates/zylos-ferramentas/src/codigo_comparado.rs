@@ -134,7 +134,9 @@ async fn disputar(
     let inicio = Instant::now();
     let semente = uuid::Uuid::new_v4().as_u64_pair().0;
     let mut regua = None;
-    let mut d = Disputa::nova(Regras::default(), Sentido::Menor, semente, Ate::Decidir)
+    // Código de bot dura milissegundos: um soluço da máquina na primeira rodada não pode decidir.
+    let ate = Ate::DecidirSemDesistirCedo;
+    let mut d = Disputa::nova(Regras::default(), Sentido::Menor, semente, ate)
         .conferindo(&mut regua, tolerancia);
     loop {
         if inicio.elapsed() > TUDO {
@@ -360,21 +362,21 @@ mod testes {
             (
                 "python",
                 "python3",
-                "import time\ntime.sleep(0.03)\nprint('it\\'s 42')",
+                "import time\ntime.sleep(0.1)\nprint('it\\'s 42')",
                 "import time, pickle\ndef f(): pass\npickle.dumps(f)\ntime.sleep(0.01)\nprint('it\\'s 42')",
                 "print(41)",
             ),
             (
                 "node",
                 "node",
-                "setTimeout(() => console.log('it\\'s 42'), 30)",
+                "setTimeout(() => console.log('it\\'s 42'), 100)",
                 "this.a = require('os'); setTimeout(() => console.log('it\\'s 42'), 10)",
                 "console.log(41)",
             ),
             (
                 "bash",
                 "bash",
-                "sleep 0.03; echo 'é 42'",
+                "sleep 0.1; echo 'é 42'",
                 "sleep 0.01; echo 'é 42'",
                 "echo 41",
             ),

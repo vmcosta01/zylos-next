@@ -254,6 +254,32 @@ mod testes {
         assert!(matches!(c.parecer, Parecer::NaoProvada { .. }), "{c:?}");
     }
 
+    /// Um soluço da máquina na primeira rodada derruba a mudança boa, menos neste modo.
+    #[test]
+    fn soluco_na_primeira_rodada_nao_decide_sem_desistir_cedo() {
+        let parecer = |ate| {
+            let mut d = disputa(ate);
+            let mut soluco = true;
+            loop {
+                let nota = match d.vez() {
+                    Vez::Original => 100.0,
+                    Vez::Mudanca if std::mem::take(&mut soluco) => 300.0,
+                    Vez::Mudanca => 50.0,
+                };
+                let a = Amostra {
+                    nota,
+                    pico_kb: None,
+                    resultado: String::new(),
+                };
+                if let Passo::Fim(c) = d.anotar(a).unwrap() {
+                    return (c.parecer, c.rodadas.len());
+                }
+            }
+        };
+        assert_eq!(parecer(Ate::Decidir).1, 1);
+        assert_eq!(parecer(Ate::DecidirSemDesistirCedo), (Parecer::Provada, 21));
+    }
+
     #[test]
     fn nota_zero_invalida_a_disputa() {
         let a = Amostra {
