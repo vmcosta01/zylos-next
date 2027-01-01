@@ -87,6 +87,8 @@ pub struct BotEntry {
     pub working: bool,
     /// F49.20: o robô dele.
     pub robo: Robo,
+    /// F49.21: id da voz dele.
+    pub voz: String,
 }
 
 /// Resposta de `GET /api/v1/bots`.
@@ -109,6 +111,9 @@ struct BotInfo {
     /// F49.20: `{"forma", "cor"}`; ausente em gateway antigo (vira o automático do nome).
     #[serde(default)]
     robo: serde_json::Value,
+    /// F49.21: ausente em gateway antigo.
+    #[serde(default)]
+    voz: String,
 }
 
 /// Bots que podem responder: os com `problema` (sem ALMA.md, sem provedor...) ficam de fora.
@@ -121,6 +126,7 @@ fn bots_prontos(r: BotsResp) -> Vec<BotEntry> {
                 robo: super::robo::ler(&b.robo).unwrap_or_else(|| Robo::automatico(&b.nome)),
                 display_name: b.nome_exibicao.unwrap_or_else(|| b.nome.clone()),
                 name: b.nome,
+                voz: b.voz,
                 provider: b.provedor?,
                 working: b.estado.as_deref() == Some("trabalhando"),
             })

@@ -7,15 +7,17 @@
 //! (`POST {ZYLOS_FALA_URL}/audio/speech`, com `_MODELO` padrão `tts-1`, `_VOZ` padrão
 //! `alloy` e `_CHAVE` opcional) e vai a todos na chamada como `{"tipo":"agente_fala",
 //! "texto", "audio" (base64), "formato":"mp3"|"wav", "ms"}`. Sem `ZYLOS_FALA_URL`, quem fala é
-//! a voz do próprio zylos ([`zylos_rag::voz`]), se ela foi baixada; sem nenhuma, vai só o texto.
+//! a voz escolhida para o bot (F49.21, [`zylos_rag::voz`]), se alguma foi baixada; sem nenhuma,
+//! vai só o texto.
 //! Uma resposta por vez em cada sala.
 
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use zylos_rag::voz::{self, ErroVoz, Voz};
+use zylos_contrato::voz::{Programa, Timbre, TIMBRES};
+use zylos_rag::voz::locutor::{self, Locutor};
+use zylos_rag::voz::ErroVoz;
 
 /// Maior áudio aceito da API de voz.
 pub const MAX_AUDIO: usize = 2 * 1024 * 1024;
@@ -27,7 +29,7 @@ pub const PRAZO_RESPOSTA: Duration = Duration::from_secs(30);
 /// Transforma texto em áudio (mp3 ou wav). É aqui que se troca a voz.
 #[async_trait]
 pub trait Falador: Send + Sync {
-    async fn falar(&self, texto: &str) -> Result<Vec<u8>, String>;
+    async fn falar(&self, texto: &str, timbre: Timbre) -> Result<Vec<u8>, String>;
 }
 
 /// O falador da sala: a API de `ZYLOS_FALA_URL`, senão a voz do zylos, se baixada.
@@ -56,43 +58,72 @@ pub fn formato(audio: &[u8]) -> &'static str {
     }
 }
 
+pub(crate) fn ambiente(nome: &str) -> Option<String> {
+    std::env::var(nome).ok()
+}
+
 fn voz_do_zylos() -> Option<Arc<dyn Falador>> {
-    let ambiente = |n: &str| std::env::var(n).ok();
-    let pasta = voz::pasta(&ambiente);
-    voz::presente(&pasta).then(|| {
-        Arc::new(FaladorLocal {
-            pasta,
-            programa: voz::programa_espeak(&ambiente),
-        }) as Arc<dyn Falador>
-    })
+    TIMBRES
+        .iter()
+        .any(|t| locutor::presente(t.programa, &ambiente))
+        .then(|| Arc::new(FaladorLocal) as Arc<dyn Falador>)
 }
 
-/// A voz do zylos, sem rede.
-struct FaladorLocal {
-    pasta: PathBuf,
-    programa: PathBuf,
+/// As vozes do zylos, sem rede. Se a voz do bot ainda não foi baixada, fala a primeira que já
+/// foi (a Faber, se ela estiver aqui).
+pub struct FaladorLocal;
+
+/// Um programa de voz na memória: de 200 MB (Faber) a 2,7 GB (loudr).
+struct Carregado {
+    programa: Programa,
+    locutor: Locutor,
+    usado: Instant,
 }
 
-/// Carregada na primeira fala e guardada (uns 200 MB). A trava também põe as falas em fila:
-/// cada uma já usa metade dos núcleos.
-static VOZ: Mutex<Option<Voz>> = Mutex::new(None);
+/// Carregados na primeira fala. A trava também põe as falas em fila: cada uma já usa metade dos
+/// núcleos.
+static CARREGADOS: Mutex<Vec<Carregado>> = Mutex::new(Vec::new());
+
+/// Programa parado por este tempo sai da memória.
+const PARADO: Duration = Duration::from_secs(10 * 60);
+
+fn carregados() -> MutexGuard<'static, Vec<Carregado>> {
+    CARREGADOS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn falar_local(texto: &str, timbre: Timbre) -> Result<Vec<u8>, ErroVoz> {
+    let programa = timbre.programa;
+    let mut carregados = carregados();
+    // Sai da lista enquanto fala: se quebrar no meio, a próxima fala carrega de novo.
+    let mut locutor = match carregados.iter().position(|c| c.programa == programa) {
+        Some(i) => carregados.swap_remove(i).locutor,
+        None => Locutor::carregar(programa, &ambiente)?,
+    };
+    let audio = locutor.falar(timbre, texto);
+    carregados.push(Carregado {
+        programa,
+        locutor,
+        usado: Instant::now(),
+    });
+    audio
+}
 
 #[async_trait]
 impl Falador for FaladorLocal {
-    async fn falar(&self, texto: &str) -> Result<Vec<u8>, String> {
-        let (pasta, programa) = (self.pasta.clone(), self.programa.clone());
+    async fn falar(&self, texto: &str, timbre: Timbre) -> Result<Vec<u8>, String> {
         let texto = texto.to_string();
-        tokio::task::spawn_blocking(move || {
-            let mut guardada = VOZ.lock().unwrap_or_else(|e| e.into_inner());
-            let voz = match guardada.take() {
-                Some(v) => v,
-                None => Voz::carregar(&pasta, programa)?,
-            };
-            guardada.insert(voz).falar(&texto)
+        let audio = tokio::task::spawn_blocking(move || {
+            let pronta = |t: &Timbre| locutor::presente(t.programa, &ambiente);
+            let quem = std::iter::once(timbre).chain(TIMBRES).find(pronta);
+            falar_local(&texto, quem.unwrap_or(timbre))
         })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e: ErroVoz| e.to_string())
+        .await;
+        tokio::spawn(async {
+            tokio::time::sleep(PARADO).await;
+            let soltar = || carregados().retain(|c| c.usado.elapsed() < PARADO);
+            let _ = tokio::task::spawn_blocking(soltar).await;
+        });
+        audio.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
     }
 }
 
@@ -181,7 +212,8 @@ impl FaladorHttp {
 
 #[async_trait]
 impl Falador for FaladorHttp {
-    async fn falar(&self, texto: &str) -> Result<Vec<u8>, String> {
+    /// A voz é a de `ZYLOS_FALA_VOZ`, a mesma para todos os bots.
+    async fn falar(&self, texto: &str, _: Timbre) -> Result<Vec<u8>, String> {
         let corpo = serde_json::json!({
             "model": self.cfg.modelo,
             "voice": self.cfg.voz,

@@ -107,3 +107,21 @@ Copyright (c) 2026 Jake Schincariol
 
 A ideia de dar um tipo a cada ação de conector, em `crates/zylos-ferramentas/src/conectores.rs`,
 vem do oomol-lab/open-connector (Apache-2.0 modificada). Nenhum código dele foi copiado.
+
+---
+
+Vozes dos bots (F49.21)
+
+Os modelos abaixo não vêm com o zylos: cada pessoa baixa os que quiser. O código que os
+faz falar está em `crates/zylos-rag/src/voz`.
+
+- Grace e Thiago: Kitten TTS 2 mini, da KittenML (Apache-2.0).
+- Pokka: Pokka, de bgub (código e modelo Apache-2.0; o código entra pela dependência
+  `pokka-core`). Usa o Mimi, da Kyutai (CC BY 4.0). A voz em português vem do FLEURS-R,
+  do Google (CC BY 4.0).
+- Inês, Caio e Rafael: loudr-1-turbo, da loudreader (código `loudkit` Apache-2.0),
+  sobre o Chatterbox, da Resemble AI (MIT). A voz Inês vem do CML-TTS e as vozes Caio e
+  Rafael, do Multilingual LibriSpeech (as duas coleções em CC BY 4.0).
+- O motor de Grace, Thiago, Inês, Caio e Rafael é o ONNX Runtime, da Microsoft (MIT).
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

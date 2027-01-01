@@ -16,6 +16,17 @@ mod leitura;
 mod numeros;
 pub mod por_extenso;
 
+#[cfg(feature = "vozes")]
+mod kitten;
+#[cfg(feature = "vozes")]
+pub mod locutor;
+#[cfg(feature = "vozes")]
+mod loudr;
+#[cfg(feature = "vozes")]
+mod onnx;
+#[cfg(feature = "vozes")]
+mod pokka;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,6 +38,9 @@ use fonemas::{Espeak, Pedaco, Tabela};
 
 /// Amostras por segundo da voz.
 pub const TAXA: u32 = 22_050;
+/// A taxa das outras seis.
+#[cfg(feature = "vozes")]
+const TAXA_NOVAS: u32 = 24_000;
 /// Maior texto falado de uma vez, em caracteres (uns quatro minutos).
 const MAX_TEXTO: usize = 4_000;
 /// Canais entre as duas partes do modelo.
@@ -151,28 +165,40 @@ fn extrair_pronuncia(pasta: &Path) -> Result<(), String> {
     for nome in PRONUNCIA {
         let conteudo =
             crate::formatos::arquivo_do_zip(&zip, &format!("piper_tts/espeak-ng-data/{nome}"))?;
-        let destino = pasta.join("espeak-ng-data").join(nome);
-        let parcial = destino.with_extension("parcial");
-        let gravar = || {
-            if let Some(d) = destino.parent() {
-                std::fs::create_dir_all(d)?;
-            }
-            std::fs::write(&parcial, conteudo)?;
-            std::fs::rename(&parcial, &destino)
-        };
-        gravar().map_err(|e| format!("{}: {e}", destino.display()))?;
+        gravar(&pasta.join("espeak-ng-data").join(nome), &conteudo)?;
     }
     let _ = std::fs::remove_file(&pacote);
     Ok(())
+}
+
+/// Grava inteiro ou não grava: uma cópia pela metade nunca fica com o nome final.
+fn gravar(destino: &Path, conteudo: &[u8]) -> Result<(), String> {
+    let parcial = destino.with_extension("parcial");
+    let gravar = || {
+        if let Some(d) = destino.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(&parcial, conteudo)?;
+        std::fs::rename(&parcial, destino)
+    };
+    gravar().map_err(|e| format!("{}: {e}", destino.display()))
+}
+
+fn nao_baixada() -> ErroVoz {
+    ErroVoz::Falta("esta voz ainda não foi baixada; baixe-a nas Preferências".into())
+}
+
+/// Metade dos núcleos: quem está usando o computador não pode sentir a voz.
+fn nucleos() -> usize {
+    let todos = std::thread::available_parallelism().map_or(1, |n| n.get());
+    (todos / 2).clamp(1, 4)
 }
 
 impl Voz {
     /// Lê a voz de `pasta` (veja [`pasta`]). Leva perto de um segundo.
     pub fn carregar(pasta: &Path, programa: PathBuf) -> Result<Voz, ErroVoz> {
         if !presente(pasta) {
-            return Err(ErroVoz::Falta(
-                "a voz do zylos ainda não foi baixada; rode `zylos voz baixar`".into(),
-            ));
+            return Err(nao_baixada());
         }
         let config = std::fs::read_to_string(pasta.join(CONFIG.nome)).map_err(falhou)?;
         let (texto, som) =
@@ -183,7 +209,7 @@ impl Voz {
             tabela: Tabela::ler(&config).map_err(falhou)?,
             espeak: Espeak {
                 programa,
-                dados: pasta.to_path_buf(),
+                dados: Some(pasta.to_path_buf()),
             },
         })
     }
@@ -194,12 +220,9 @@ impl Voz {
         if frases.is_empty() {
             return Err(ErroVoz::Falhou("não há texto para falar".into()));
         }
-        // Metade dos núcleos: quem está usando o computador não pode sentir a voz.
-        let nucleos = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let em_paralelo = (nucleos / 2).clamp(1, 4);
         let silencio = vec![0f32; TAXA as usize / 5];
         let mut amostras: Vec<f32> = Vec::new();
-        for lote in frases.chunks(em_paralelo) {
+        for lote in frases.chunks(nucleos()) {
             let sons: Vec<_> = std::thread::scope(|s| {
                 let threads: Vec<_> = lote
                     .iter()
@@ -217,7 +240,7 @@ impl Voz {
                 amostras.extend(som?);
             }
         }
-        Ok(wav(&amostras))
+        Ok(wav(&amostras, TAXA))
     }
 
     fn frase(&self, frase: &[Pedaco]) -> Result<Vec<f32>, ErroVoz> {
@@ -326,8 +349,8 @@ fn preparar(onnx: &Path) -> TractResult<(Plano, Plano)> {
     Ok((texto, som))
 }
 
-/// Um WAV PCM mono de 16 bits.
-fn wav(amostras: &[f32]) -> Vec<u8> {
+/// Um WAV PCM mono de 16 bits, à taxa pedida.
+fn wav(amostras: &[f32], taxa: u32) -> Vec<u8> {
     let bytes = (amostras.len() * 2) as u32;
     let mut s = Vec::with_capacity(44 + amostras.len() * 2);
     s.extend_from_slice(b"RIFF");
@@ -336,8 +359,8 @@ fn wav(amostras: &[f32]) -> Vec<u8> {
     s.extend_from_slice(&16u32.to_le_bytes());
     s.extend_from_slice(&1u16.to_le_bytes()); // PCM
     s.extend_from_slice(&1u16.to_le_bytes()); // mono
-    s.extend_from_slice(&TAXA.to_le_bytes());
-    s.extend_from_slice(&(TAXA * 2).to_le_bytes());
+    s.extend_from_slice(&taxa.to_le_bytes());
+    s.extend_from_slice(&(taxa * 2).to_le_bytes());
     s.extend_from_slice(&2u16.to_le_bytes());
     s.extend_from_slice(&16u16.to_le_bytes());
     s.extend_from_slice(b"data");
@@ -375,7 +398,7 @@ mod tests {
 
     #[test]
     fn wav_tem_cabecalho_e_limita_as_amostras() {
-        let w = wav(&[0.0, 1.0, -2.0, f32::NAN]);
+        let w = wav(&[0.0, 1.0, -2.0, f32::NAN], TAXA);
         assert_eq!(&w[..4], b"RIFF");
         assert_eq!(w.len(), 44 + 8);
         assert_eq!(u32::from_le_bytes([w[40], w[41], w[42], w[43]]), 8);
@@ -392,7 +415,7 @@ mod tests {
         let Err(ErroVoz::Falta(m)) = Voz::carregar(d.path(), "espeak-ng".into()) else {
             panic!("devia faltar a voz");
         };
-        assert!(m.contains("zylos voz baixar"));
+        assert!(m.contains("ainda não foi baixada"));
     }
 
     #[test]

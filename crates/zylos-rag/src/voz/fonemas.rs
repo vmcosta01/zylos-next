@@ -78,10 +78,10 @@ fn decompor(c: char) -> impl Iterator<Item = char> {
     std::iter::once(base).chain(marca)
 }
 
-/// O programa e a pasta onde está a `espeak-ng-data`.
+/// O programa e a pasta onde está a `espeak-ng-data` (`None` = dados do próprio programa).
 pub struct Espeak {
     pub programa: PathBuf,
-    pub dados: PathBuf,
+    pub dados: Option<PathBuf>,
 }
 
 impl Espeak {
@@ -89,17 +89,26 @@ impl Espeak {
     pub fn da_frase(&self, frase: &[Pedaco]) -> Result<String, ErroVoz> {
         let mut partes = Vec::with_capacity(frase.len());
         for (texto, sinal) in frase {
-            partes.push(format!("{}{sinal}", ajustar(&self.fonemas(texto)?)));
+            partes.push(format!("{}{sinal}", ajustar(&self.pedir(texto, &[])?)));
         }
         Ok(partes.join(" "))
     }
 
+    /// Os sons de um trecho, com `^` entre os que são um som só.
+    #[cfg(feature = "vozes")]
+    pub fn ligados(&self, trecho: &str) -> Result<String, ErroVoz> {
+        self.pedir(trecho, &["--tie=^"])
+    }
+
     /// O texto vai pela entrada padrão: na linha de comando, outros programas o veriam.
-    fn fonemas(&self, trecho: &str) -> Result<String, ErroVoz> {
+    fn pedir(&self, trecho: &str, opcoes: &[&str]) -> Result<String, ErroVoz> {
         let mut comando = Command::new(&self.programa);
+        if let Some(dados) = &self.dados {
+            comando.arg(format!("--path={}", dados.display()));
+        }
         comando
-            .arg(format!("--path={}", self.dados.display()))
             .args(["-q", "--ipa", "-v", "pt-br", "--stdin"])
+            .args(opcoes)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -124,7 +133,8 @@ impl Espeak {
             saida.read_to_string(&mut sons).map(|_| sons)
         });
         // Um trecho tem no máximo algumas centenas de bytes: cabe no cano sem travar.
-        let escrita = entrada.write_all(trecho.as_bytes());
+        // Sem a quebra de linha no fim, o espeak-ng 1.51 engole a última letra.
+        let escrita = entrada.write_all(format!("{trecho}\n").as_bytes());
         drop(entrada);
         let inicio = Instant::now();
         let estado = loop {
@@ -264,7 +274,7 @@ fn ajustar(sons: &str) -> String {
 }
 
 /// Tira as marcas de troca de língua, como `(en)`, que sairiam lidas.
-fn sem_lingua(sons: &str) -> String {
+pub fn sem_lingua(sons: &str) -> String {
     let mut saida = String::with_capacity(sons.len());
     let mut resto = sons;
     while let Some((antes, depois)) = resto.split_once('(') {
@@ -355,7 +365,7 @@ mod tests {
     fn sem_o_programa_diz_o_que_instalar() {
         let e = Espeak {
             programa: "espeak-ng-que-nao-existe".into(),
-            dados: ".".into(),
+            dados: None,
         };
         let erro = e.da_frase(&[("oi".into(), '.')]).unwrap_err();
         assert!(matches!(erro, ErroVoz::Falta(m) if m.contains("espeak-ng")));
