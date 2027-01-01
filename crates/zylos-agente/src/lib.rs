@@ -5226,7 +5226,8 @@ impl Agente {
         chamadas
             .iter()
             .filter_map(|c| {
-                zylos_ferramentas::arquivos::previa(&c.nome, &c.argumentos, &ctx)
+                self.ferramentas
+                    .previa(&c.nome, &c.argumentos, &ctx)
                     .map(|d| (c.id.clone(), d))
             })
             .collect()

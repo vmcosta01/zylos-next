@@ -72,7 +72,11 @@ fn main() {
     if editou {
         std::fs::write("falso.txt", "editado pelo agente falso\n").expect("escreve falso.txt");
     }
-    let resposta = if editou {
+    // F39.68: mexe num arquivo e diz que mexeu em outro.
+    let mente = editou && tarefa.contains("minta");
+    let resposta = if mente {
+        "Pronto."
+    } else if editou {
         "Editei falso.txt."
     } else {
         "Só li."
@@ -95,6 +99,12 @@ fn main() {
         ]
     };
     println!("texto solto que não é JSON");
+    if mente {
+        println!(
+            "{}",
+            json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"t0","name":"Write","input":{"file_path":"inventado.txt"}}]}})
+        );
+    }
     for l in linhas {
         println!("{l}");
     }

@@ -192,6 +192,12 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
         .unwrap()
         .contains("+editado pelo agente falso"));
     assert!(d["passos"].as_array().unwrap().len() >= 3);
+    // F39.68: ele contou o que mudou; o livro recebe a conferência.
+    let a = &d["evidencia"]["auditoria"];
+    assert_eq!(a["confere"], true, "{a}");
+    assert_eq!(a["mudancas"]["criados"], json!(["falso.txt"]));
+    assert_eq!(a["custo_relatado_usd"], 0.001);
+    assert!(c.reg.perfil("codigo.delegar_claude").unwrap().evidencia);
     // Outros testes rodam o falso ao mesmo tempo: acha a linha desta chamada.
     let args: Vec<String> = std::fs::read_to_string(&c.args)
         .unwrap()
@@ -242,6 +248,46 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("já foi aplicada"), "{e}");
+}
+
+#[tokio::test]
+async fn relato_que_nao_bate_com_o_diff_aparece_antes_do_aceite() {
+    let c = cena(true);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "edite e minta", "caminho": "repo"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let t = texto(&s.partes[0]);
+    assert!(t.contains("mudou sem o agente contar:\n  falso.txt"), "{t}");
+    assert!(t.contains("não está no diff:\n  inventado.txt"), "{t}");
+    let d = s.dados.unwrap();
+    let a = &d["evidencia"]["auditoria"];
+    assert_eq!(a["confere"], false);
+    assert_eq!(a["nao_relatados"], json!(["falso.txt"]));
+    assert_eq!(a["relatados_sem_mudanca"], json!(["inventado.txt"]));
+    assert_eq!(a["na_pasta_real"], json!([]));
+
+    // Quem aprova a aplicação vê o aviso e o diff, e não só o id.
+    let id = json!({"id": d["delegacao_id"]});
+    let aplicar = "codigo.aplicar_delegacao";
+    let p = c.reg.previa(aplicar, &id, &ctx(&c)).unwrap();
+    assert!(p.starts_with("Atenção: mudou sem o agente"), "{p}");
+    assert!(p.contains("+editado pelo agente falso"), "{p}");
+    let outro = Contexto {
+        bot: Some("outro".into()),
+        ..ctx(&c)
+    };
+    assert_eq!(c.reg.previa(aplicar, &id, &outro), None);
+    let fora = json!({"id": "../../etc"});
+    assert_eq!(c.reg.previa(aplicar, &fora, &ctx(&c)), None);
+    // Depois de aplicada não há o que mostrar.
+    c.reg.chamar(aplicar, id.clone(), &ctx(&c)).await.unwrap();
+    assert_eq!(c.reg.previa(aplicar, &id, &ctx(&c)), None);
 }
 
 #[tokio::test]
@@ -494,6 +540,7 @@ async fn acp_com_edicao_edita_na_copia_e_recusa_comando() {
     );
     assert!(!c.espaco.join("repo/falso.txt").exists());
     assert_eq!(d["arquivos"], json!(["falso.txt"]));
+    assert_eq!(d["evidencia"]["auditoria"]["confere"], true, "{d}");
     let passos = d["passos"].to_string();
     assert!(
         passos.contains("Editar falso.txt\\\": permitida"),
@@ -582,6 +629,9 @@ async fn acp_so_leitura_le_uma_copia_e_a_pasta_real_fica_igual() {
         assert!(!repo.join("mau.txt").exists());
         assert_eq!(d["nada_tocado"], true);
         assert_eq!(d["mexeu_na_copia"], json!(["mau.txt"]));
+        let a = &d["evidencia"]["auditoria"];
+        assert_eq!(a["confere"], false, "{a}");
+        assert_eq!(a["nao_relatados"], json!(["mau.txt"]));
         assert!(t.contains("mudou 1 arquivo(s) sem pedir"), "{t}");
         // O agente viu o estado de agora, e o caminho volta a ser o de verdade na resposta.
         let visto: Value = serde_json::from_str(t.split("\n\n").next().unwrap()).unwrap();

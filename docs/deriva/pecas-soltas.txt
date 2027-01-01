@@ -110,7 +110,6 @@ zylos-desktop-app Encontrado::tem_o_que_importar
 zylos-egress Log::com_arquivo
 zylos-egress Log::da_versao
 zylos-egress ProxySaida::trocar_politica
-zylos-egress Sistema::npx
 zylos-egress anexar_jsonl
 zylos-empresa Autor::e_pessoa
 zylos-empresa Checkin::envia
@@ -132,7 +131,6 @@ zylos-ferramentas META_CHAVE_IDEMPOTENCIA
 zylos-ferramentas Sessoes::cookies_do_perfil
 zylos-ferramentas Sessoes::html_renderizado
 zylos-ferramentas docker_disponivel
-zylos-ferramentas para_evidencia
 zylos-ferramentas referencia_markdown
 zylos-ferramentas serialize
 zylos-gabarito ConfigMini::pequena
