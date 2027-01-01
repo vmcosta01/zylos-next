@@ -114,10 +114,16 @@ jobs:
           Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\edgedriver" -Force
           & "$env:RUNNER_TEMP\edgedriver\msedgedriver.exe" --version
 
-      - name: Gateway como sidecar
+      # O painel (WASM) não depende do gateway: os dois compilam ao mesmo tempo. A saída do
+      # painel sai inteira no fim, também quando ele falha.
+      - name: Gateway como sidecar e painel
         shell: bash
         run: |
+          (cd apps/zylos-cockpit && trunk build --release) > "$RUNNER_TEMP/painel.log" 2>&1 &
+          painel=$!
           cargo build --release --locked -p zylos-gateway
+          wait "$painel" || { cat "$RUNNER_TEMP/painel.log"; echo "::error::o painel não compilou"; exit 1; }
+          cat "$RUNNER_TEMP/painel.log"
           mkdir -p apps/zylos-desktop/src-tauri/binaries
           cp target/release/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-${{ matrix.alvo }}.exe
 
@@ -137,8 +143,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/teste.key")"
           export TAURI_SIGNING_PRIVATE_KEY
           export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+          # O painel já está em apps/zylos-cockpit/dist: nenhuma das duas versões o refaz.
           for v in 1.0.0 1.0.1; do
-            cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
+            cargo tauri build --config "{\"version\":\"$v\",\"build\":{\"beforeBuildCommand\":null},\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
             mkdir -p "$RUNNER_TEMP/v$v"
             cp ../../../target/release/bundle/nsis/Zylos_${v}_${{ matrix.arq }}-setup.exe* "$RUNNER_TEMP/v$v/"
           done
