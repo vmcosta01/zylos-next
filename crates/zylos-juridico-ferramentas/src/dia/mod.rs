@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::consulta_djen::Api;
 use crate::pje::{self, estado, Lido};
-use crate::{calendario_tjes, certidao_djen, djen};
+use crate::{calendario_tjes, certidao_djen, contratos, djen};
 use zylos_juridico::aviso_cliente;
 use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::Comunicacao;
@@ -26,7 +26,7 @@ pub use aviso::{Pedido, Preparo};
 
 mod aviso;
 mod entrada;
-mod guarda;
+pub(crate) mod guarda;
 mod processos;
 mod republicacao;
 
@@ -291,6 +291,18 @@ impl Dia {
         guarda::ler(&self.pasta).map(vistos)
     }
 
+    /// O processo, a data e o texto de cada publicação guardada.
+    pub(crate) fn textos(&self) -> Result<Vec<(String, NaiveDate, String)>> {
+        let registros = guarda::ler(&self.pasta)?.registros;
+        Ok(registros
+            .into_iter()
+            .filter_map(|r| {
+                let texto = pje::html::texto(&r.texto?);
+                Some((r.processo, r.data, texto))
+            })
+            .collect())
+    }
+
     /// `config`: a OAB em uso, ou `None` se não há nenhuma.
     pub fn painel(&self, agora: DateTime<FixedOffset>, config: Option<&Config>) -> Result<Painel> {
         let mut dados = guarda::ler(&self.pasta)?;
@@ -326,10 +338,25 @@ impl Dia {
             nao_consultados = nao;
         }
         fontes.extend(fonte_pje(pje::lidos(&self.casa, &self.tenant), &dados));
+        let contratos = match contratos::avisos(&self.casa, &self.tenant, agora.date_naive()) {
+            Ok(v) => v,
+            // Arquivo de contratos estragado não pode esconder os prazos.
+            Err(e) => {
+                fontes.push(Fonte {
+                    nome: "Contratos".to_string(),
+                    configurada: true,
+                    ultima_boa: None,
+                    erro: Some(format!("{e:#}")),
+                });
+                Vec::new()
+            }
+        };
         let processos = vistos(dados);
         let proximo_util = calendario.proximo_util(agora.date_naive());
         let mut painel = painel_dia::montar(agora, proximo_util, itens, processos, fontes);
         painel.nao_consultados = nao_consultados;
+        painel.nada_a_fazer &= contratos.is_empty();
+        painel.contratos = contratos;
         Ok(painel)
     }
 
