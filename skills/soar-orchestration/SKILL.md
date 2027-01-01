@@ -27,7 +27,7 @@ Para escrever runbook, playbook em texto, SOP ou POP, use `runbook-builder`, `pl
 ## Procedimento
 1. **Leia** `runbooks/rb-zylos-soar.md` e um playbook pronto em `playbooks/soar/`.
 2. **Gatilho:** `incidente.filtro` com `origem`, `categoria` e `severidade`. Confira se outro playbook já escuta o mesmo: dois dão dois avisos.
-3. **Passos:** `ferramenta` (`soar.avisar`, `soar.diagnosticar`, `soar.abrir_issue`, `soar.revogar_segredo`, `soar.reiniciar_zylos`), `condicao`, `agente` e `humano`.
+3. **Passos:** `ferramenta` (`soar.avisar`, `soar.diagnosticar`, `soar.abrir_issue`, `soar.revogar_segredo`, `soar.reiniciar_zylos`, `soar.reiniciar_travado`), `condicao`, `agente` e `humano`.
 4. **Aprovação:** o que muda o sistema vem depois de um nó `humano`. A ação confere isso sozinha; não conte só com o desenho.
 5. **Decida por regra.** Modelo de IA só para explicar ou dar palpite, e o texto diz que é palpite.
 6. **Embuta e teste:** acrescente em `MODELOS` de `apps/zylos-gateway/src/soar_api.rs`, na tabela de `playbooks/soar/README.md` e um teste de ponta a ponta em `apps/zylos-gateway/tests/soar_api.rs`.

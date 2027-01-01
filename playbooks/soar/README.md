@@ -11,7 +11,7 @@ Como ligar uma origem: [`pop-soar-ligar-origem.md`](../pop-soar-ligar-origem.md)
 | `ci-falhou.json` (`soar-ci-falhou`) | `origem == "github" && categoria == "falha_ci" && severidade >= "alta"` | Bot `investigador` lê o log e o playbook abre issue com o laudo | Origem `github`, `GITHUB_TOKEN`, bot `investigador` ([exemplo](../../docs/exemplos/bots/investigador/)) |
 | `segredo-vazado.json` (`soar-segredo-vazado`) | `origem == "egress" && categoria == "segredo_vazado"` | Pede aprovação, revoga a chave no cofre e avisa no Telegram | Telegram; nada de origem (vem do egress) |
 | `site-fora-do-ar.json` (`soar-site-fora-do-ar`) | `categoria == "site_fora" \|\| titulo contem "fora do ar"` | Bot `investigador` confere a página e o playbook avisa no Telegram com o laudo | Origem `monitor` (ou outra), Telegram, bot `investigador` |
-| `zylos-doente.json` (`soar-zylos-doente`) | `origem == "sentinela" && severidade >= "alta"` | O agente que cuida do zylos: acha a causa nos registros, avisa e, se reiniciar ajuda, pede o sim antes ([POP](../pop-zylos-doente.md)) | Nada: instala-se sozinho na primeira partida. Telegram para o aviso; bot `investigador` para o palpite |
+| `zylos-doente.json` (`soar-zylos-doente`) | `origem == "sentinela" && severidade >= "alta"` | O agente que cuida do zylos: acha a causa nos registros, avisa, reinicia sozinho o que travou (até 2 vezes em 24 horas) e, nos outros casos em que reiniciar ajuda, pede o sim antes ([POP](../pop-zylos-doente.md)) | Nada: instala-se sozinho na primeira partida. Telegram para o aviso; bot `investigador` para o palpite |
 
 `soar-alerta-de-saude` e `soar-zylos-doente` escutam os mesmos incidentes: com os dois instalados chegam dois avisos.
 

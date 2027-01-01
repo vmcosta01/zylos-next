@@ -6,7 +6,7 @@
 
 Regra do Sentinel com `remediation` cria uma **proposta** (`rem-<n>`) no `RemediationGate`. A proposta vira incidente do SOAR
 (`origem = "sentinela"`), e os playbooks, que são fluxos com gatilho de incidente ([`playbooks/soar/`](../../playbooks/soar/README.md)), cuidam do resto. O
-`soar-zylos-doente` acha a causa, avisa e pede o sim para reiniciar. Operação: [runbook do Sentinel](../../runbooks/sentinel-aiops.md).
+`soar-zylos-doente` acha a causa, avisa, reinicia sozinho o que travou e pede o sim nos outros casos. Operação: [runbook do Sentinel](../../runbooks/sentinel-aiops.md).
 
 ## 2. Ações
 

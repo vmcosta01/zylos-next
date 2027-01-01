@@ -1,7 +1,7 @@
 {
   "id": "soar-zylos-doente",
   "nome": "O próprio zylos com problema",
-  "descricao": "O agente que cuida do zylos (AIOps). Quando o Sentinel ou a conferência de rotina acham algo grave: lê a saúde e os registros, diz a causa provável e avisa no Telegram. Se reiniciar ajuda, pede o seu sim antes. Se a causa não aparece nos registros, o bot investigador dá um palpite.",
+  "descricao": "O agente que cuida do zylos (AIOps). Quando o Sentinel ou a conferência de rotina acham algo grave: lê a saúde e os registros, diz a causa provável e avisa no Telegram. O que travou ele reinicia sozinho, no máximo 2 vezes em 24 horas, e avisa depois; quando reiniciar só talvez ajude, pede o seu sim antes. Se a causa não aparece nos registros, o bot investigador dá um palpite.",
   "incidente": {
     "filtro": "origem == \"sentinela\" && severidade >= \"alta\""
   },
@@ -15,12 +15,16 @@
      }}},
     {"id": "reiniciar_ajuda", "tipo": "condicao", "rotulo": "Reiniciar ajuda?", "posicao": {"x": 520, "y": 0},
      "config": {"expressao": "diagnosticar.reiniciar_ajuda == true"}},
-    {"id": "aprovar", "tipo": "humano", "rotulo": "Reiniciar?", "posicao": {"x": 780, "y": 0},
+    {"id": "travou", "tipo": "condicao", "rotulo": "Travou?", "posicao": {"x": 780, "y": -80},
+     "config": {"expressao": "diagnosticar.reinicia_sozinho == true"}},
+    {"id": "reiniciar_sozinho", "tipo": "ferramenta", "rotulo": "Reiniciar sem perguntar", "posicao": {"x": 1040, "y": -160},
+     "config": {"ferramenta": "soar.reiniciar_travado", "argumentos": {}}},
+    {"id": "aprovar", "tipo": "humano", "rotulo": "Reiniciar?", "posicao": {"x": 1040, "y": 0},
      "config": {
        "mensagem": "Reiniciar o zylos agora? {{diagnosticar.causa}}. Ele fica fora do ar por alguns segundos e as tarefas em andamento são retomadas.",
        "espera_segundos": 3600
      }},
-    {"id": "reiniciar", "tipo": "ferramenta", "rotulo": "Reiniciar o zylos", "posicao": {"x": 1040, "y": 0},
+    {"id": "reiniciar", "tipo": "ferramenta", "rotulo": "Reiniciar o zylos", "posicao": {"x": 1300, "y": 0},
      "config": {"ferramenta": "soar.reiniciar_zylos", "argumentos": {}}},
     {"id": "sabe_a_causa", "tipo": "condicao", "rotulo": "Sabe a causa?", "posicao": {"x": 520, "y": 160},
      "config": {"expressao": "diagnosticar.identificada == true"}},
@@ -41,7 +45,9 @@
     {"de": "incidente", "para": "diagnosticar"},
     {"de": "diagnosticar", "para": "avisar"},
     {"de": "diagnosticar", "para": "reiniciar_ajuda"},
-    {"de": "reiniciar_ajuda", "para": "aprovar", "porta": "verdadeiro"},
+    {"de": "reiniciar_ajuda", "para": "travou", "porta": "verdadeiro"},
+    {"de": "travou", "para": "reiniciar_sozinho", "porta": "verdadeiro"},
+    {"de": "travou", "para": "aprovar", "porta": "falso"},
     {"de": "aprovar", "para": "reiniciar"},
     {"de": "diagnosticar", "para": "sabe_a_causa"},
     {"de": "sabe_a_causa", "para": "investigar", "porta": "falso"},

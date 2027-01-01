@@ -1,18 +1,22 @@
 //! F100: o agente que cuida do próprio zylos (AIOps). [`ligar`] confere a saúde de tempos em
 //! tempos e abre um incidente quando acha um problema grave; o playbook `soar-zylos-doente`
-//! usa [`diagnosticar`] para dizer a causa, avisa e, se reiniciar ajuda, pede o sim antes de
-//! [`reiniciar_em_seguida`]. Gateway travado quem reinicia é o supervisor do daemon.
+//! usa [`diagnosticar`] para dizer a causa e avisa. O que travou ele reinicia sozinho
+//! ([`reiniciar_travado`]), com limite e aviso depois; quando reiniciar só talvez ajude, pede o
+//! sim antes de [`reiniciar_em_seguida`]. Gateway que parou de responder é com o daemon.
 //!
 //! A causa sai sem modelo de IA: [`hipoteses`] e [`laudo`] são puras. A ordem é a da importância: disco cheio explica banco com erro, e
 //! não o contrário.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::avisos::Grupo;
+use crate::avisos::{Aviso, Grupo};
 use crate::execucoes_api::ExecucoesState;
 
 /// Uma causa possível, com a prova e o que fazer, em português para quem não programa.
@@ -23,7 +27,12 @@ pub struct Hipotese {
     pub o_que_fazer: String,
     /// Reiniciar o zylos costuma resolver?
     pub reiniciar_ajuda: bool,
+    /// Há algo travado agora? Só isso reinicia sem perguntar.
+    pub travou: bool,
 }
+
+/// Quantas vezes o sinal tem de aparecer para valer como travado: um tropeço passa sozinho.
+const VEZES_TRAVADO: u64 = 3;
 
 const SEM_CAUSA: &str = "Causa ainda não identificada";
 
@@ -48,13 +57,28 @@ const SEM_RESPOSTA: &str = "A internet ou um serviço não respondeu";
 const POUCA_MEMORIA: &str = "Falta memória no computador";
 const SEM_FOLEGO: &str = "O computador inteiro ficou sem fôlego";
 
-fn por(v: &mut Vec<Hipotese>, causa: &str, evidencia: String, o_que_fazer: &str, reiniciar: bool) {
+/// O que reiniciar faz por uma causa.
+#[derive(Clone, Copy, PartialEq)]
+enum Reinicio {
+    NaoAjuda,
+    Ajuda,
+    Travou,
+}
+
+fn por(
+    v: &mut Vec<Hipotese>,
+    causa: &str,
+    evidencia: String,
+    o_que_fazer: &str,
+    reinicio: Reinicio,
+) {
     if v.iter().all(|h| h.causa != causa) {
         v.push(Hipotese {
             causa: causa.into(),
             evidencia,
             o_que_fazer: o_que_fazer.into(),
-            reiniciar_ajuda: reiniciar,
+            reiniciar_ajuda: reinicio != Reinicio::NaoAjuda,
+            travou: reinicio == Reinicio::Travou,
         });
     }
 }
@@ -117,6 +141,14 @@ fn prova(g: &Grupo) -> String {
 /// As causas possíveis, da mais para a menos importante. `saude` é o corpo de
 /// `GET /health/detalhada`; `recursos`, as frases de `zylos_sandbox::recursos::falta`.
 pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hipotese> {
+    use Reinicio::{Ajuda, NaoAjuda, Travou};
+    let se_travou = |vezes: u64| {
+        if vezes >= VEZES_TRAVADO {
+            Travou
+        } else {
+            Ajuda
+        }
+    };
     let mut v = Vec::new();
     for frase in recursos {
         let (causa, fazer) = if frase.starts_with("disco") {
@@ -127,7 +159,7 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
                 "Fechar os programas pesados que estiverem abertos.",
             )
         };
-        por(&mut v, causa, frase.clone(), fazer, false);
+        por(&mut v, causa, frase.clone(), fazer, NaoAjuda);
     }
     for (nome, estado) in saude["bancos"].as_object().into_iter().flatten() {
         if let Some(erro) = estado.as_str().filter(|e| *e != "ok") {
@@ -136,7 +168,7 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
                 &format!("O arquivo de dados {nome} não abre"),
                 erro.to_string(),
                 "Restaurar o último backup, com o seu sim.",
-                false,
+                NaoAjuda,
             );
         }
     }
@@ -151,7 +183,7 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
                 conta("travamentos")
             ),
             "Reiniciar o zylos se ele continuar lento.",
-            true,
+            se_travou(conta("travamentos")),
         );
     }
     if conta("sem_folego") > 0 {
@@ -160,7 +192,7 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
             SEM_FOLEGO,
             format!("Atrasos do computador: {}", conta("sem_folego")),
             "Fechar os programas pesados que estiverem abertos.",
-            false,
+            NaoAjuda,
         );
     }
     for c in saude["componentes"].as_array().into_iter().flatten() {
@@ -180,7 +212,11 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
             &format!("A parte \"{nome}\" do zylos está com problema"),
             c["detalhe"].as_str().unwrap_or(estado).to_string(),
             "Ver essa parte na tela de saúde do zylos.",
-            nome.starts_with("cerebro:"),
+            if nome.starts_with("cerebro:") {
+                Ajuda
+            } else {
+                NaoAjuda
+            },
         );
     }
     for (trechos, causa, fazer, reiniciar) in PADROES {
@@ -189,7 +225,12 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
             trechos.iter().any(|p| contem(&t, p))
         });
         if let Some(g) = achado {
-            por(&mut v, causa, prova(g), fazer, reiniciar);
+            let reinicio = if reiniciar {
+                se_travou(g.vezes as u64)
+            } else {
+                NaoAjuda
+            };
+            por(&mut v, causa, prova(g), fazer, reinicio);
         }
     }
     // Verificação que nunca rodou é instalação nova, não defeito; a que parou é.
@@ -200,12 +241,22 @@ pub fn hipoteses(saude: &Value, grupos: &[Grupo], recursos: &[String]) -> Vec<Hi
                 &format!("A rotina \"{nome}\" do zylos parou de rodar ou falhou"),
                 c["detail"].as_str().unwrap_or("").to_string(),
                 "Reiniciar o zylos. Se continuar, ver essa rotina na tela de saúde.",
-                true,
+                if c["reason"] == "verificacao_parou" {
+                    Travou
+                } else {
+                    Ajuda
+                },
             );
         }
     }
     if let (true, Some(g)) = (v.is_empty(), grupos.iter().find(|g| g.nivel == "ERROR")) {
-        por(&mut v, SEM_CAUSA, prova(g), "Investigar esse erro.", false);
+        por(
+            &mut v,
+            SEM_CAUSA,
+            prova(g),
+            "Investigar esse erro.",
+            NaoAjuda,
+        );
     }
     v
 }
@@ -245,50 +296,177 @@ pub fn laudo(hipoteses: &[Hipotese], grupos: &[Grupo], minutos: i64) -> String {
 }
 
 /// A saúde, os registros recentes e o computador, juntos.
-async fn examinar(st: &ExecucoesState, minutos: i64) -> (Value, Vec<Grupo>, Vec<String>) {
+async fn examinar(st: &ExecucoesState, minutos: i64) -> (Value, Vec<Aviso>, Vec<String>) {
     let saude = match st.seguranca.caixa.as_ref() {
         Some(c) => crate::saude::retrato(&c.store).await,
         None => Value::Null,
     };
     let desde = chrono::Utc::now() - chrono::Duration::minutes(minutos);
-    let grupos = crate::avisos::agrupar(&crate::avisos::globais().desde(desde));
+    let avisos = crate::avisos::globais().desde(desde);
     let recursos = tokio::task::spawn_blocking(|| {
         use zylos_sandbox::recursos::{falta, ler, Limites};
         falta(&ler(), &Limites::do_ambiente())
     })
     .await
     .unwrap_or_default();
-    (saude, grupos, recursos)
+    (saude, avisos, recursos)
+}
+
+/// O que está travado agora. Registro de antes de o zylos abrir não conta: o reinício já
+/// passou por cima dele.
+fn travado_agora(saude: &Value, avisos: &[Aviso], recursos: &[String]) -> Option<Hipotese> {
+    let abriu = chrono::Utc::now()
+        - chrono::Duration::from_std(crate::saude::no_ar_ha()).unwrap_or_default();
+    let desta_vez: Vec<Aviso> = avisos.iter().filter(|a| a.em >= abriu).cloned().collect();
+    let h = hipoteses(saude, &crate::avisos::agrupar(&desta_vez), recursos);
+    h.into_iter().next().filter(|h| h.travou)
 }
 
 /// `soar.diagnosticar`: só lê. A resposta é o que o playbook usa nos blocos seguintes.
 pub async fn diagnosticar(st: &ExecucoesState, minutos: i64) -> Value {
-    let (saude, grupos, recursos) = examinar(st, minutos).await;
+    let (mut saude, avisos, recursos) = examinar(st, minutos).await;
+    descontar(&mut saude, &vigia_antes());
+    let grupos = crate::avisos::agrupar(&avisos);
     let h = hipoteses(&saude, &grupos, &recursos);
+    let pode = crate::encerramento::pode_reiniciar().is_ok();
+    let sozinho = pode
+        && travado_agora(&saude, &avisos, &recursos).is_some()
+        && Reinicios::ler(&arquivo_reinicios())
+            .is_ok_and(|r| r.cabe_mais_um(chrono::Utc::now()).is_ok());
     json!({
         "laudo": laudo(&h, &grupos, minutos),
         "causa": h.first().map(|x| x.causa.as_str()),
         "identificada": h.first().is_some_and(|x| x.causa != SEM_CAUSA),
-        "reiniciar_ajuda": h.first().is_some_and(|x| x.reiniciar_ajuda),
+        "reiniciar_ajuda": pode && h.first().is_some_and(|x| x.reiniciar_ajuda),
+        "reinicia_sozinho": sozinho,
         "hipoteses": h,
     })
+}
+
+/// Reinícios sem perguntar: no máximo 2 em 24 horas, com 1 hora entre eles. Passou disso,
+/// reiniciar não está resolvendo, e o playbook volta a pedir o sim.
+const MAX_POR_DIA: usize = 2;
+const ENTRE_REINICIOS: chrono::Duration = chrono::Duration::hours(1);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ReinicioFeito {
+    em: DateTime<Utc>,
+    causa: String,
+    /// A pessoa já soube, depois que o zylos voltou?
+    avisado: bool,
+}
+
+/// Os reinícios sem perguntar das últimas 24 horas, em arquivo: o limite vale depois deles.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Reinicios(Vec<ReinicioFeito>);
+
+fn arquivo_reinicios() -> PathBuf {
+    zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("aiops-reinicios.json")
+}
+
+impl Reinicios {
+    /// Arquivo ilegível é erro: sem saber quantos já houve, não se reinicia sozinho.
+    fn ler(arquivo: &Path) -> Result<Self, String> {
+        match std::fs::read(arquivo) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn gravar(&self, arquivo: &Path) -> Result<(), String> {
+        let novo = arquivo.with_extension("novo");
+        let corpo = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        std::fs::write(&novo, corpo)
+            .and_then(|()| std::fs::rename(&novo, arquivo))
+            .map_err(|e| format!("não deu para anotar o reinício: {e}"))
+    }
+
+    fn cabe_mais_um(&self, agora: DateTime<Utc>) -> Result<(), String> {
+        let hoje = || {
+            self.0
+                .iter()
+                .filter(move |r| agora - r.em < chrono::Duration::hours(24))
+        };
+        if hoje().count() >= MAX_POR_DIA || hoje().any(|r| agora - r.em < ENTRE_REINICIOS) {
+            return Err("o zylos já reiniciou sozinho há pouco; agora só com o seu sim".into());
+        }
+        Ok(())
+    }
+}
+
+/// `soar.reiniciar_travado`: reinicia sem perguntar, como a pessoa escolheu, só o que travou.
+/// Confere tudo de novo aqui, porque qualquer fluxo pode chamar esta ação.
+pub async fn reiniciar_travado(st: &ExecucoesState) -> Result<Value, String> {
+    static UM_POR_VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _vez = UM_POR_VEZ.lock().await;
+    pode_agora()?;
+    let (mut saude, avisos, recursos) = examinar(st, 30).await;
+    descontar(&mut saude, &vigia_antes());
+    let h = travado_agora(&saude, &avisos, &recursos)
+        .ok_or("nada está travado agora; para reiniciar mesmo assim, só com o seu sim")?;
+    let (arquivo, agora) = (arquivo_reinicios(), Utc::now());
+    let mut feitos = Reinicios::ler(&arquivo)?;
+    feitos.cabe_mais_um(agora)?;
+    feitos
+        .0
+        .retain(|r| agora - r.em < chrono::Duration::hours(24));
+    feitos.0.push(ReinicioFeito {
+        em: agora,
+        causa: h.causa,
+        avisado: false,
+    });
+    // Anota antes: se não der para anotar, o limite não valeria depois.
+    feitos.gravar(&arquivo)?;
+    reiniciar_em_seguida()
+}
+
+/// Conta à pessoa, depois que o zylos voltou, o reinício que ela não aprovou na hora.
+async fn avisar_reinicios(st: &ExecucoesState) {
+    let arquivo = arquivo_reinicios();
+    let Ok(mut feitos) = Reinicios::ler(&arquivo) else {
+        return;
+    };
+    let mut mudou = false;
+    for r in feitos.0.iter_mut().filter(|r| !r.avisado) {
+        let hora = r.em.with_timezone(&chrono::Local).format("%H:%M");
+        let texto = format!(
+            "O zylos travou, e eu o reiniciei sozinho às {hora}. Ele já voltou.\nCausa provável: {}\nSe travar de novo, reinicio sozinho no máximo {MAX_POR_DIA} vezes em 24 horas; depois disso, pergunto antes.",
+            r.causa
+        );
+        match crate::soar_api::avisar(st, zylos_agente::TENANT_LOCAL, &json!({"texto": texto}))
+            .await
+        {
+            Ok(_) => (r.avisado, mudou) = (true, true),
+            Err(e) => tracing::warn!(erro = %e, "o aviso do reinício não saiu; tento de novo"),
+        }
+    }
+    if mudou {
+        if let Err(e) = feitos.gravar(&arquivo) {
+            tracing::warn!(erro = %e, "o aviso do reinício saiu, mas não ficou anotado");
+        }
+    }
 }
 
 /// Um reinício só vale depois deste tempo no ar: sem isso, o fluxo retomado depois do
 /// reinício reiniciaria de novo, sem parar.
 const MINIMO_NO_AR: Duration = Duration::from_secs(120);
 
-/// `soar.reiniciar_zylos`: responde e só depois reinicia, para o fluxo terminar e ficar
-/// registrado. Quem confere o sim da pessoa é o `soar_api::rodar_acao`.
-pub fn reiniciar_em_seguida() -> Result<Value, String> {
+fn pode_agora() -> Result<(), String> {
     if crate::saude::no_ar_ha() < MINIMO_NO_AR {
         return Err("o zylos acabou de reiniciar; não vou reiniciar de novo agora".into());
     }
-    crate::encerramento::pode_reiniciar()?;
+    crate::encerramento::pode_reiniciar()
+}
+
+/// `soar.reiniciar_zylos`: responde e só depois reinicia, para o fluxo terminar e ficar
+/// registrado. Quem confere o sim da pessoa é o `soar_api::rodar_acao`.
+pub fn reiniciar_em_seguida() -> Result<Value, String> {
+    pode_agora()?;
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_secs(3)).await;
         if let Err(e) = crate::encerramento::reiniciar() {
-            tracing::error!(erro = %e, "o reinício aprovado não aconteceu");
+            tracing::error!(erro = %e, "o reinício não aconteceu");
         }
     });
     Ok(json!({"reiniciando": true}))
@@ -302,20 +480,46 @@ const PLAYBOOK: &str = "soar-zylos-doente";
 /// A memória da ronda: o que já foi avisado e as contagens que a saúde só soma.
 #[derive(Default)]
 struct Ronda {
-    avisadas: HashMap<String, Instant>,
-    vigia: HashMap<&'static str, u64>,
+    avisadas: HashMap<(String, bool), Instant>,
+    vigia: Contagens,
+}
+
+/// O tropeço que depois vira travamento avisa de novo: aí o zylos reinicia sozinho.
+fn chave(h: &Hipotese) -> (String, bool) {
+    (h.causa.clone(), h.travou)
+}
+
+/// As contagens do vigia na conferência anterior à última: o que passa delas é recente.
+static VIGIA_ANTES: Mutex<Contagens> = Mutex::new(Contagens::new());
+type Contagens = BTreeMap<&'static str, u64>;
+const CONTAGENS: [&str; 2] = ["travamentos", "sem_folego"];
+
+fn vigia_antes() -> Contagens {
+    VIGIA_ANTES
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+}
+
+/// Troca as contagens do vigia, que valem desde que o zylos abriu, pelas que vieram depois.
+fn descontar(saude: &mut Value, antes: &Contagens) {
+    for campo in CONTAGENS {
+        if let Some(total) = saude["vigia"][campo].as_u64() {
+            let antes = antes.get(campo).copied().unwrap_or(0);
+            saude["vigia"][campo] = json!(total.saturating_sub(antes));
+        }
+    }
 }
 
 impl Ronda {
-    /// Troca as contagens do vigia, que valem desde que o zylos abriu, pelas desta ronda.
+    /// Deixa só o que é desta ronda e guarda as contagens para a próxima.
     fn so_o_novo(&mut self, saude: &mut Value) {
-        for campo in ["travamentos", "sem_folego"] {
-            let Some(total) = saude["vigia"][campo].as_u64() else {
-                continue;
-            };
-            let antes = self.vigia.insert(campo, total).unwrap_or(0);
-            saude["vigia"][campo] = json!(total.saturating_sub(antes));
-        }
+        let totais = CONTAGENS
+            .into_iter()
+            .filter_map(|c| Some((c, saude["vigia"][c].as_u64()?)))
+            .collect();
+        descontar(saude, &self.vigia);
+        self.vigia = totais;
     }
 
     /// As causas graves que ainda não foram avisadas nas últimas 24 horas.
@@ -323,7 +527,7 @@ impl Ronda {
         self.avisadas
             .retain(|_, quando| agora.duration_since(*quando) < REPETIR);
         h.into_iter()
-            .filter(|x| x.grave() && self.avisadas.insert(x.causa.clone(), agora).is_none())
+            .filter(|x| x.grave() && self.avisadas.insert(chave(x), agora).is_none())
             .collect()
     }
 }
@@ -365,16 +569,23 @@ pub fn ligar(st: &ExecucoesState) {
             zylos_pensar::casa_zylos(&crate::bots_api::ambiente),
         );
         let _ = tokio::task::spawn_blocking(move || instalar(&s, &pasta)).await;
+        avisar_reinicios(&st).await;
         let mut ronda = Ronda::default();
+        // Abrir o zylos pesa: o que travou na partida não conta como travado depois.
+        tokio::time::sleep(MINIMO_NO_AR).await;
+        ronda.so_o_novo(&mut json!({"vigia": crate::saude::vigia_json()}));
+        *VIGIA_ANTES.lock().unwrap_or_else(|p| p.into_inner()) = ronda.vigia.clone();
         loop {
             tokio::time::sleep(RONDA).await;
-            let (mut saude, grupos, recursos) = examinar(&st, 10).await;
+            avisar_reinicios(&st).await;
+            let (mut saude, avisos, recursos) = examinar(&st, 10).await;
+            *VIGIA_ANTES.lock().unwrap_or_else(|p| p.into_inner()) = ronda.vigia.clone();
             ronda.so_o_novo(&mut saude);
-            let achadas = hipoteses(&saude, &grupos, &recursos);
+            let achadas = hipoteses(&saude, &crate::avisos::agrupar(&avisos), &recursos);
             for h in ronda.a_avisar(achadas, Instant::now()) {
                 if let Err(e) = abrir_incidente(&st, &h).await {
                     tracing::warn!(erro = %e, "o problema do zylos não virou incidente");
-                    ronda.avisadas.remove(&h.causa);
+                    ronda.avisadas.remove(&chave(&h));
                 }
             }
         }
@@ -451,6 +662,66 @@ mod testes {
     }
 
     #[test]
+    fn so_reinicia_sozinho_o_que_travou() {
+        let travou = |saude: Value, g: &[Grupo]| hipoteses(&saude, g, &[])[0].travou;
+        let lento = |n: u64| json!({"vigia": {"travamentos": n}});
+        assert!(!travou(lento(2), &[]) && travou(lento(3), &[]));
+        let preso = |n| [grupo("ERROR", "database is locked", n)];
+        assert!(!travou(Value::Null, &preso(1)) && travou(Value::Null, &preso(3)));
+        let rotina = |razao: &str| json!({"verificacoes": {"backup": {"severity": "Critical", "reason": razao}}});
+        assert!(travou(rotina("verificacao_parou"), &[]));
+        assert!(
+            !travou(rotina("verificacao_falhou"), &[]),
+            "falhar não é travar"
+        );
+        assert!(!travou(Value::Null, &[grupo("ERROR", "no space left", 9)]));
+    }
+
+    #[test]
+    fn registro_de_antes_de_abrir_nao_conta_como_travado() {
+        let aviso = |em| Aviso {
+            em,
+            nivel: "ERROR".into(),
+            alvo: "zylos".into(),
+            texto: "database is locked".into(),
+        };
+        crate::saude::no_ar_ha();
+        let velho = Utc::now() - chrono::Duration::days(1);
+        assert!(travado_agora(&Value::Null, &vec![aviso(velho); 5], &[]).is_none());
+        let depois = Utc::now() + chrono::Duration::seconds(1);
+        assert!(travado_agora(&Value::Null, &vec![aviso(depois); 5], &[]).is_some());
+    }
+
+    #[test]
+    fn reinicio_sozinho_tem_limite_que_sobrevive_ao_reinicio() {
+        let pasta = tempfile::tempdir().unwrap();
+        let arquivo = pasta.path().join("r.json");
+        let agora = Utc::now();
+        let ha = |horas: i64| ReinicioFeito {
+            em: agora - chrono::Duration::hours(horas),
+            causa: "x".into(),
+            avisado: true,
+        };
+        let cabe = |feitos: Vec<ReinicioFeito>| {
+            Reinicios(feitos).gravar(&arquivo).unwrap();
+            Reinicios::ler(&arquivo)
+                .unwrap()
+                .cabe_mais_um(agora)
+                .is_ok()
+        };
+        assert!(Reinicios::ler(&arquivo)
+            .unwrap()
+            .cabe_mais_um(agora)
+            .is_ok());
+        assert!(!cabe(vec![ha(0)]), "1 hora entre um e outro");
+        assert!(cabe(vec![ha(2)]));
+        assert!(!cabe(vec![ha(5), ha(2)]), "dois por dia");
+        assert!(cabe(vec![ha(30), ha(2)]));
+        std::fs::write(&arquivo, "lixo").unwrap();
+        assert!(Reinicios::ler(&arquivo).is_err());
+    }
+
+    #[test]
     fn parte_degradada_aparece_com_o_detalhe() {
         let s = json!({"componentes": [
             {"nome": "cerebro:memoria", "estado": "degradado", "detalhe": "caiu"},
@@ -494,9 +765,10 @@ mod testes {
         };
         assert_eq!(ver(1, agora), 1);
         assert_eq!(ver(2, agora), 0, "já avisou hoje");
+        assert_eq!(ver(5, agora), 1, "agora travou");
         let amanha = agora + REPETIR;
-        assert_eq!(ver(2, amanha), 0, "nada novo travou");
-        assert_eq!(ver(3, amanha), 1);
+        assert_eq!(ver(5, amanha), 0, "nada novo travou");
+        assert_eq!(ver(6, amanha), 1);
     }
 
     #[test]

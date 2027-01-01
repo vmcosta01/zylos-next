@@ -18,7 +18,7 @@ O Sentinel é o scanner de saúde do zylos, implementado no crate `crates/zylos-
 - Detecta anomalias por linha de base e desvio (Z-score, `BaselineDetector`), sem modelo de ML.
 - Agrupa falhas repetidas por assinatura normalizada (`IncidentSignature`) e limita a 5 incidentes por hora por assinatura.
 - Limpa dados sensíveis das saídas (`sanitize_for_output`) e registra tudo em log JSONL append-only (`sentinel.jsonl`).
-- Propõe remediação automática só através de um portão: avisar sai sozinho, reiniciar espera o sim da pessoa (HITL), no `crates/zylos-sentinel/src/remediation.rs`.
+- Propõe remediação automática só através de um portão: avisar sai sozinho, reiniciar por uma regra dele espera o sim da pessoa (HITL), no `crates/zylos-sentinel/src/remediation.rs`.
 
 ### O agente que cuida do próprio zylos (F100)
 
@@ -29,7 +29,9 @@ O Sentinel mede; o agente junta as medidas aos registros e diz a causa. De ponta
 2. **Explicar.** `soar.diagnosticar` cruza a saúde, o disco, a memória e os avisos dos últimos 30 minutos (`<dados>/avisos-do-sistema.jsonl`) e escreve o laudo, sem modelo de IA.
    Se a causa não aparece, o bot `investigador` dá um palpite e diz que é palpite.
 3. **Avisar** no Telegram. Sem Telegram, o laudo fica no incidente, no painel.
-4. **Reiniciar com o seu sim.** Só quando reiniciar ajuda naquela causa, só se o daemon ou o app estão por cima para levantar o zylos de novo, e nunca nos 2 primeiros minutos.
+4. **Reiniciar.** O que travou, sem perguntar: 3 travamentos ou mais desde a conferência anterior, um arquivo de dados preso 3 vezes, ou uma rotina que parou. No máximo 2 vezes em 24 horas, com 1 hora entre elas
+   (`<dados>/aiops-reinicios.json`; arquivo ilegível impede). Quando o zylos volta, o agente avisa no Telegram. Passou do limite, ou reiniciar só talvez ajude: pede o sim.
+   Sempre só se o daemon ou o app estão por cima para levantar o zylos de novo, e nunca nos 2 primeiros minutos.
 
 Qualquer outro conserto é da pessoa. Gateway que parou de responder é com o daemon, que o reinicia sem perguntar.
 O playbook é `playbooks/soar/zylos-doente.json`, instalado uma vez na primeira partida; apagado, não volta. `ZYLOS_AIOPS=0` desliga o agente.
@@ -49,7 +51,7 @@ O que o Sentinel **não** tem: dashboard Grafana, Prometheus, Slack, PagerDuty, 
 | Funções puras nos detectores | Detectores com estado e I/O | Testes determinísticos e scan reproduzível |
 | Assinatura normalizada + rate limit por assinatura | Alertar a cada ciclo | Evita tempestade de alertas durante falha em cascata (5 incidentes/hora por assinatura) |
 | Sanitizar antes de logar | Logar texto bruto | Tokens, chaves e e-mails nunca vão para o `sentinel.jsonl` |
-| Avisar sozinho, reiniciar só com o sim | Ficar em `dry_run` de fábrica | Em `dry_run` ninguém ficava sabendo do problema; reiniciar interrompe o que está em andamento |
+| Avisar sozinho; reiniciar sozinho só o que travou, com limite | Perguntar sempre, ou ficar em `dry_run` de fábrica | Escolha da pessoa em 2027-01-01: zylos travado não deve esperar resposta. O limite evita reiniciar em laço |
 
 ### Severidades e remediação
 

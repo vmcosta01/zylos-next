@@ -13,7 +13,7 @@
 
 Este playbook define **o que fazer, quem decide e quando parar** quando o Sentinel (crate `crates/zylos-sentinel`) detecta uma anomalia no zylos. O zylos é um sistema pessoal, rodando no PC da dona (gateway em `127.0.0.1:3000`). Não existe equipe de plantão: quem decide é a dona; quem investiga e propõe é o agente zylos.
 
-O Sentinel roda detectores puramente funcionais a cada ciclo (padrão: 120 segundos, configurável em `SentinelConfig`), gera incidentes com assinatura normalizada e respeita um limite de 5 incidentes por hora por assinatura. Toda remediação passa pelo `RemediationGate` (HITL): no modo padrão (`auto`) o aviso sai sozinho, e reiniciar espera o sim da dona. A causa provável vem do [agente que cuida do zylos](pop-zylos-doente.md).
+O Sentinel roda detectores puramente funcionais a cada ciclo (padrão: 120 segundos, configurável em `SentinelConfig`), gera incidentes com assinatura normalizada e respeita um limite de 5 incidentes por hora por assinatura. Toda remediação passa pelo `RemediationGate` (HITL): no modo padrão (`auto`) o aviso sai sozinho, e reiniciar por uma regra espera o sim da dona. O agente que cuida do zylos reinicia sozinho só o que travou, com limite. A causa provável vem do [agente que cuida do zylos](pop-zylos-doente.md).
 
 **Runbooks associados:** [runbooks/sentinel-aiops.md](../runbooks/sentinel-aiops.md) é o runbook passo a passo do Sentinel. Complementam o fluxo [runbooks/rb-sentinel-threshold-tuning.md](../runbooks/rb-sentinel-threshold-tuning.md) (recalibrar limiares, depois do gate G3) e [playbooks/pop-sentinel-alert-investigation.md](pop-sentinel-alert-investigation.md) (investigação de um alerta específico).
 

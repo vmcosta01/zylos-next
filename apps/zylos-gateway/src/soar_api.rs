@@ -594,6 +594,7 @@ pub fn e_acao(nome: &str) -> bool {
             | "soar.abrir_issue"
             | "soar.diagnosticar"
             | "soar.reiniciar_zylos"
+            | "soar.reiniciar_travado"
     )
 }
 
@@ -661,9 +662,13 @@ pub async fn rodar_acao(
             }
             abrir_issue(st, tenant, args).await
         }
-        "soar.diagnosticar" | "soar.reiniciar_zylos" if tenant != TENANT_LOCAL => Err(format!(
-            "{nome} cuida da instalação: só vale para o tenant local"
-        )),
+        "soar.diagnosticar" | "soar.reiniciar_zylos" | "soar.reiniciar_travado"
+            if tenant != TENANT_LOCAL =>
+        {
+            Err(format!(
+                "{nome} cuida da instalação: só vale para o tenant local"
+            ))
+        }
         "soar.diagnosticar" => {
             let minutos = args["minutos"].as_i64().unwrap_or(30).clamp(1, 24 * 60);
             Ok(crate::aiops::diagnosticar(st, minutos).await)
@@ -676,6 +681,8 @@ pub async fn rodar_acao(
             }
             crate::aiops::reiniciar_em_seguida()
         }
+        // Sem bloco humano: a própria ação confere que algo travou e o limite de vezes.
+        "soar.reiniciar_travado" => crate::aiops::reiniciar_travado(st).await,
         outro => Err(format!("ação do SOAR desconhecida: {outro}")),
     }?;
     let ev = evidencia(
@@ -721,7 +728,11 @@ async fn barrar_saida(st: &ExecucoesState, tenant: &str, textos: &[&str]) -> Res
 }
 
 /// `soar.avisar {texto, chat?}`: manda no Telegram configurado (`ZYLOS_TELEGRAM_*`).
-async fn avisar(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<Value, String> {
+pub(crate) async fn avisar(
+    st: &ExecucoesState,
+    tenant: &str,
+    args: &Value,
+) -> Result<Value, String> {
     let texto = args["texto"]
         .as_str()
         .filter(|t| !t.trim().is_empty())

@@ -1085,10 +1085,10 @@ async fn alerta_de_saude_do_sentinel_avisa_no_telegram() {
     assert!(texto.contains("Sentinel: grave"), "{texto}");
 }
 
-/// F100: o Sentinel acusa um problema, o playbook lê os registros, diz a causa, avisa e só
-/// tenta reiniciar depois do sim.
+/// F100: o Sentinel acusa um problema, o playbook lê os registros, diz a causa e avisa. Um
+/// tropeço pede o sim para reiniciar; quando trava de vez, ele reinicia sem perguntar.
 #[tokio::test]
-async fn zylos_doente_acha_a_causa_avisa_e_pede_para_reiniciar() {
+async fn zylos_doente_pede_para_reiniciar_e_reinicia_sozinho_o_que_travou() {
     use zylos_gateway::avisos::{globais, Aviso};
     use zylos_gateway::sentinel_runtime::SoarForwarder;
     use zylos_sentinel::remediation::SoarRemediationEvent;
@@ -1098,24 +1098,30 @@ async fn zylos_doente_acha_a_causa_avisa_e_pede_para_reiniciar() {
     std::env::set_var("ZYLOS_DADOS", dados.path());
     // Sem isto, um computador de teste com o disco cheio teria outra causa na frente.
     std::env::set_var("ZYLOS_DISCO_MIN_PCT", "0");
+    std::env::set_var("ZYLOS_SUPERVISIONADO", "1");
     instalar(&a.app, "soar-zylos-doente").await;
-    globais().guardar(Aviso {
-        em: chrono::Utc::now(),
-        nivel: "ERROR".into(),
-        alvo: "zylos_rag".into(),
-        texto: "database is locked".into(),
-    });
+    // Um minuto à frente: só conta como travado o que veio depois de o zylos abrir.
+    let preso = || {
+        globais().guardar(Aviso {
+            em: chrono::Utc::now() + chrono::Duration::seconds(60),
+            nivel: "ERROR".into(),
+            alvo: "zylos_rag".into(),
+            texto: "database is locked".into(),
+        })
+    };
+    preso();
     let ligado = soar_api::ParaIncidentes::default();
     assert!(ligado.0.set(a.st.clone()).is_ok());
-    ligado.forward(vec![SoarRemediationEvent {
+    let evento = |titulo: &str| SoarRemediationEvent {
         source: "zylos-sentinel".into(),
         severity: "high".into(),
         category: "anomaly".into(),
-        title: "Muitas respostas com erro".into(),
+        title: titulo.into(),
         description: String::new(),
         affected_assets: vec!["gateway".into()],
         raw_payload: Value::Null,
-    }]);
+    };
+    ligado.forward(vec![evento("Muitas respostas com erro")]);
 
     let mut pedido = None;
     for _ in 0..200 {
@@ -1172,4 +1178,31 @@ async fn zylos_doente_acha_a_causa_avisa_e_pede_para_reiniciar() {
         nos["reiniciar"].to_string().contains("acabou de reiniciar"),
         "{nos}"
     );
+    assert_eq!(nos["reiniciar_sozinho"]["estado"], "pulado", "{nos}");
+
+    // Mais dois registros iguais: agora travou. Ninguém é perguntado.
+    preso();
+    preso();
+    ligado.forward(vec![evento("Travou de vez")]);
+    let mut nos = Value::Null;
+    for _ in 0..200 {
+        let (_, ex) = pedir(&a.app, Method::GET, "/api/v1/soar/execucoes", None).await;
+        nos = ex["execucoes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|e| e["nos"].clone())
+            .find(|n| {
+                n["reiniciar_sozinho"]
+                    .to_string()
+                    .contains("acabou de reiniciar")
+            })
+            .unwrap_or_default();
+        if !nos.is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(nos["aprovar"]["estado"], "pulado", "{nos}");
+    assert!(a.store.list_pending().await.unwrap().is_empty());
 }

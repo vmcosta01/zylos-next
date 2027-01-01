@@ -4,20 +4,22 @@
 
 ## Objetivo
 
-Ler o aviso do agente que cuida do zylos, decidir se ele pode reiniciar e saber o que fazer quando reiniciar não resolve.
+Ler o aviso do agente que cuida do zylos, saber quando ele reinicia sozinho, decidir quando ele pergunta e saber o que fazer quando reiniciar não resolve.
 
 ## Antes de começar
 
 - O aviso traz a causa provável, a prova e o que fazer. Ele não repete o mesmo problema antes de 24 horas.
-- O agente só avisa. A única coisa que ele faz no sistema é reiniciar, e só depois do seu sim.
+- A única coisa que ele faz no sistema é reiniciar o zylos. Se algo travou, reinicia sozinho, no máximo 2 vezes em 24 horas, com 1 hora entre elas. Nos outros casos, pergunta antes.
+- Travou quer dizer: o zylos parou por alguns instantes 3 vezes ou mais desde a conferência anterior, um arquivo de dados ficou preso 3 vezes em 30 minutos, ou uma rotina parou de rodar.
 
 ## Procedimento
 
 1. **Leia a causa no aviso.** "Causa ainda não identificada" quer dizer que os registros não bastaram; o bot investigador manda em seguida um palpite.
-2. **Apareceu o pedido "Reiniciar o zylos agora?"** Responda pelo Telegram ou nas Aprovações do painel.
+2. **Chegou "O zylos travou, e eu o reiniciei sozinho"?** Ele já voltou e retomou as tarefas em andamento. Confira com o passo 5.
+3. **Apareceu o pedido "Reiniciar o zylos agora?"** Responda pelo Telegram ou nas Aprovações do painel.
    - **Sim:** ele sai do ar por alguns segundos e as tarefas em andamento são retomadas.
    - **Não, ou sem resposta em 1 hora:** nada acontece.
-3. **Não apareceu o pedido:** reiniciar não ajudaria. Siga a tabela.
+4. **Não apareceu nenhum dos dois:** reiniciar não ajudaria. Siga a tabela.
 
 | Causa no aviso | O que fazer |
 |---|---|
@@ -30,7 +32,7 @@ Ler o aviso do agente que cuida do zylos, decidir se ele pode reiniciar e saber 
 | Uma parte do zylos está com problema | `zylos-cli doutor` diz qual e por quê |
 | Cópia de segurança parou | Rode `zylos-gateway dados backup` e leia o erro |
 
-4. **Espere 10 minutos**, o intervalo da conferência, e rode `zylos-cli doutor`.
+5. **Espere 10 minutos**, o intervalo da conferência, e rode `zylos-cli doutor`.
 
 ## Como saber que terminou
 
@@ -41,7 +43,7 @@ Ler o aviso do agente que cuida do zylos, decidir se ele pode reiniciar e saber 
 
 - **O zylos não voltou depois de reiniciar:** abra o app de novo; quem usa o serviço roda `zylos-daemon iniciar`. Se ainda não voltar, rode `zylos-cli doutor` e guarde o que ele disser. Quem o levanta é o daemon ou o app; aberto direto no terminal, ele nem
   oferece reiniciar.
-- **O mesmo problema voltou:** não reinicie em laço. Anote no [relatório pós-incidente](modelo-pos-incidente.md) e mande a um bot o laudo do incidente.
+- **O mesmo problema voltou:** depois de 2 reinícios no dia o agente passa a perguntar, porque reiniciar não está resolvendo. Não reinicie em laço. Anote no [relatório pós-incidente](modelo-pos-incidente.md) e mande a um bot o laudo do incidente.
 - **Avisos demais:** se também instalou o playbook `soar-alerta-de-saude`, desligue-o: ele avisa dos mesmos incidentes.
 - **Desligar o agente:** `ZYLOS_AIOPS=0` e reinicie.
 
