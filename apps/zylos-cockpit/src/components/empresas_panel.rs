@@ -88,18 +88,26 @@ fn falha_na_resposta(v: &Value) -> Option<String> {
     let t = falhas.first()?;
     let id = &t["id"];
     let motivo = crate::ui_error::user_message(t["erro"].as_str().unwrap_or_default());
-    let resto = falhas.len() - 1;
-    Some(if resto == 0 {
+    // O erro do provedor costuma trazer JSON, que a frase não mostra; o cartão mostra inteiro.
+    let mut frase = if motivo == crate::ui_error::GENERIC_MSG {
+        crate::tf!(
+            "A tarefa #{id} falhou. O motivo está no cartão dela.",
+            "Task #{id} failed. The reason is on its card."
+        )
+    } else {
         crate::tf!(
             "A tarefa #{id} falhou: {motivo}",
             "Task #{id} failed: {motivo}"
         )
-    } else {
-        crate::tf!(
-            "A tarefa #{id} falhou: {motivo} Outras que falharam: {resto}.",
-            "Task #{id} failed: {motivo} Others that failed: {resto}."
-        )
-    })
+    };
+    let resto = falhas.len() - 1;
+    if resto > 0 {
+        frase.push_str(&crate::tf!(
+            " Outras que falharam: {resto}.",
+            " Others that failed: {resto}."
+        ));
+    }
+    Some(frase)
 }
 
 #[component]
@@ -392,6 +400,12 @@ mod tests {
             Some("A tarefa #2 falhou: o bot redator não existe")
         );
         assert_eq!(falha_na_resposta(&feita), None);
+        let do_provedor = json!({"id": 3, "situacao": "falhou",
+            "erro": r#"o provedor recusou (HTTP 400): {"error":{"message":"x"}}"#});
+        assert_eq!(
+            falha_na_resposta(&do_provedor).as_deref(),
+            Some("A tarefa #3 falhou. O motivo está no cartão dela.")
+        );
         let pulso = json!({"trabalhadas": [feita, falhou, falhou]});
         let f = falha_na_resposta(&pulso).unwrap_or_default();
         assert!(
