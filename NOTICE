@@ -107,3 +107,8 @@ Copyright (c) 2026 Jake Schincariol
 
 A ideia de dar um tipo a cada ação de conector, em `crates/zylos-ferramentas/src/conectores.rs`,
 vem do oomol-lab/open-connector (Apache-2.0 modificada). Nenhum código dele foi copiado.
+
+---
+
+Os documentos de teste de `crates/zylos-word/tests/dados/everything/` vêm do HeyPuter/everything
+(`src/documents`, commit 29453aee), sob a licença MIT. Copyright (c) 2026 Puter Technologies Inc.
