@@ -20,6 +20,8 @@ use zylos_pensar::linguas::ErroProvedor;
 struct Roteiro {
     respostas: Mutex<VecDeque<Result<RespostaConversa, ErroProvedor>>>,
     vistos: Mutex<Vec<Vec<Mensagem>>>,
+    /// Os nomes das ferramentas oferecidas na última volta.
+    oferecidas: Mutex<Vec<String>>,
     demora: Option<Duration>,
     /// Quantas chamadas respondem na hora antes de a `demora` valer.
     rapidas: usize,
@@ -46,8 +48,9 @@ impl Cerebro for Roteiro {
         &self,
         _sistema: &str,
         mensagens: &[Mensagem],
-        _ferramentas: &[DefinicaoFerramenta],
+        ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
+        *self.oferecidas.lock().unwrap() = ferramentas.iter().map(|f| f.nome.clone()).collect();
         let n = {
             let mut v = self.vistos.lock().unwrap();
             v.push(mensagens.to_vec());
@@ -1466,6 +1469,33 @@ async fn teto_de_subagentes_por_execucao() {
     assert!(!r[0].2 && !r[1].2, "{r:?}");
     for i in [2, 3] {
         assert!(r[i].2 && r[i].1.contains("limite de 2 subagentes"), "{r:?}");
+    }
+}
+
+/// Defeito 341: oferecida a quem não pode abrir subagentes, o modelo insistia em `agente.delegar`
+/// até passar do teto de gasto.
+#[tokio::test]
+async fn delegar_so_e_oferecido_a_quem_pode() {
+    for (profundidade, oferece) in [
+        (None, false),
+        (Some(0), true),
+        (Some(subagentes::MAX_PROFUNDIDADE), false),
+    ] {
+        let c = Roteiro::com(vec![texto("ok")]);
+        let mut a = Agente::novo(c.clone(), Registro::com_embutidas());
+        if let Some(p) = profundidade {
+            let d = DelegadorFalso {
+                pedidos: Mutex::new(vec![]),
+                ativos: Default::default(),
+                pico: Default::default(),
+            };
+            a = a.com_delegador(Arc::new(d), p);
+        }
+        a.executar(pedido("t"), CancellationToken::new()).await;
+        let nomes = c.oferecidas.lock().unwrap().clone();
+        assert!(!nomes.is_empty());
+        let tem = nomes.iter().any(|n| n.contains("delegar"));
+        assert_eq!(tem, oferece, "{profundidade:?}: {nomes:?}");
     }
 }
 
