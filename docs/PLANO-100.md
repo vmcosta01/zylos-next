@@ -2883,3 +2883,19 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F111. O bot trabalha numa tela só dele (aprovada pelo Victor em 2027-01-02, 5 itens, ~15 dias)
+
+Hoje, quando um bot mexe no computador, usa o mouse e o teclado da pessoa. Nesta fase ele ganha, no Windows, uma segunda área de trabalho (`CreateDesktopW`): abre os programas lá, e a pessoa continua a usar o computador. A ideia vem do AutoCua (MIT), refeita em Rust dentro do `computador` do app. Não é isolamento de segurança: é o mesmo usuário, com os mesmos arquivos, logins e área de transferência, e por isso valem as mesmas regras por bot.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 111.1 | **Prova curta no Windows.** Abre a segunda tela, fotografa, lê os botões, clica e digita no Bloco de Notas, no Word, no Excel, no Explorador e no Edge. Aceite: tabela por programa; mouse, foco e área de transferência da pessoa iguais antes e depois. Se Word, Excel e Edge não funcionarem, a fase para e volta ao Victor. | P1 | 2 |
+| 111.2 | **Tela do bot.** Criar, abrir programa nela, fotografar e encerrar tudo ao fechar ou se o zylos cair. Desligada por padrão e escolhida por bot. Aceite: programa que não abre lá é avisado e não aparece de surpresa na tela da pessoa; depois de uma queda não sobra processo. | P1 | 4 |
+| 111.3 | **Clicar, digitar e rolar nela.** Por mensagens de janela e acessibilidade, com as mesmas travas de hoje e sem usar a área de transferência. Aceite: o mouse e o foco da pessoa não mudam; o que não dá para fazer é recusado com o motivo. | P1 | 5 |
+| 111.4 | **Ver ao vivo, com Parar.** A tela do bot aparece na conversa. Aceite: Parar interrompe em menos de 500 ms; o Esc na tela da pessoa não para o bot que está na tela dele. | P1 | 2 |
+| 111.5 | **Levar a pessoa até lá.** `humano.passar_controle` mostra a tela do bot, com botão e atalho de volta. Aceite: sem foto nem leitura enquanto a pessoa está lá; numa queda, a tela dela volta em até 1 segundo; a senha digitada não aparece nos registros. | P1 | 2 |
+
+**Ordem.** 111.1 decide se as outras seguem. Depois 111.2, 111.3, 111.4 e 111.5.
+
+**Fora da fase.** Linux e macOS, mais de uma tela por bot e isolamento de segurança.
