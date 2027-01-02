@@ -99,6 +99,11 @@ pub(crate) struct Lancamento {
         allow(dead_code, reason = "só o Landlock tem essa regra")
     )]
     pub listar_dev: bool,
+    /// Sem console nenhum, nem escondido: no Windows, um programa de segurança de terceiros pode
+    /// atrasar em segundos a abertura do console (351). Só para programa nosso que não abre
+    /// outros: um filho de console abriria a própria janela na tela da pessoa.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "só o Windows cria console"))]
+    pub sem_console: bool,
     /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Linux
     /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows usa a ponte por cano
     /// (`ponte/`), porque o AppContainer já não alcança o 127.0.0.1 de fora.
@@ -322,7 +327,7 @@ impl ExecutorNativo {
             memoria_bytes: 512 * 1024 * 1024,
             rede: None,
         };
-        let r = rodar_com(&i, &pedido, None).await.map_err(|e| {
+        let r = rodar_com(&i, &pedido, None, true).await.map_err(|e| {
             (
                 format!("o teste de fumaça não rodou: {e}"),
                 como_resolver_plataforma(),
@@ -627,6 +632,7 @@ async fn rodar_com(
     i: &Interpretador,
     p: &PedidoExecucao,
     servico: Option<Servico>,
+    sem_console: bool,
 ) -> Result<ResultadoExecucao, ErroExecucao> {
     let pasta = canonico(&p.pasta_trabalho).ok_or_else(|| {
         ErroExecucao::Falha(format!(
@@ -695,6 +701,7 @@ async fn rodar_com(
             _ => 0,
         },
         listar_dev: false,
+        sem_console,
     };
     concluir(l, Some(arquivo)).await
 }
@@ -838,6 +845,7 @@ impl ExecutorNativo {
                 memoria_bytes: p.memoria_bytes,
                 reserva_virtual_bytes: 0,
                 listar_dev: true,
+                sem_console: false,
                 porta_proxy: None,
                 servico: None,
             },
@@ -866,7 +874,7 @@ impl ExecutorNativo {
             }
         })?;
         provar_contencao(i, p).await?;
-        rodar_com(i, p, servico).await
+        rodar_com(i, p, servico, false).await
     }
 }
 
@@ -948,12 +956,12 @@ async fn provar_contencao(i: &Interpretador, p: &PedidoExecucao) -> Result<(), E
     };
     let pedido = PedidoExecucao {
         codigo,
-        tempo_limite: Duration::from_secs(20),
+        tempo_limite: crate::canario::TEMPO_LIMITE,
         rede: None,
         ..p.clone()
     };
-    let r = rodar_com(i, &pedido, None).await?;
-    crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
+    let r = rodar_com(i, &pedido, None, true).await?;
+    crate::canario::conferir_execucao(&r, &alvos)
 }
 
 #[cfg(test)]

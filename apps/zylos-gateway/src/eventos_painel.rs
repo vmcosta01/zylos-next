@@ -110,7 +110,8 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
                             do_pedido
                                 .filter(|(t, _)| t.e_resposta())
                                 .map(|(_, t)| t.clone())
-                        });
+                        })
+                        .map(|p| zylos_egress::tela::marcar(&p).into_owned());
                     // Segredo, login, controle e gasto pedem o cartão aberto: a notificação
                     // não oferece "Aprovar" para eles.
                     let pede_cartao = do_pedido.is_some_and(|(t, _)| {

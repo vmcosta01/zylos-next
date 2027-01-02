@@ -18,8 +18,13 @@ struct Mesa {
 }
 
 impl Mesa {
-    /// `fala` é o que o programa da loja imprime.
+    /// `fala` é o que o programa da loja imprime, no ensaio e no envio; `codigo`, a saída do
+    /// ensaio.
     async fn nova(fala: &str, codigo: i32) -> Self {
+        Self::com_ensaio(fala, codigo, fala).await
+    }
+
+    async fn com_ensaio(ensaio: &str, codigo: i32, fala: &str) -> Self {
         let vez = VEZ.lock().await;
         let m = Mesa {
             trabalho: tempfile::tempdir().unwrap(),
@@ -35,10 +40,11 @@ impl Mesa {
         std::fs::write(
             &programa,
             format!(
-                "#!/bin/sh\necho \"$@\" > {nota}\nenv >> {nota}\n\
+                "#!/bin/sh\necho \"$@\" >> {nota}\nenv >> {nota}\n\
                  for a in \"$@\"; do case \"$a\" in *.vdf) cat \"$a\" >> {nota};; esac; done\n\
                  [ -d \"$2\" ] && find \"$2\" -type f >> {nota}\n\
-                 echo '{fala}'\nexit {codigo}\n"
+                 [ -e {nota}.ensaio ] || {{ touch {nota}.ensaio; echo '{ensaio}'; exit {codigo}; }}\n\
+                 echo '{fala}'\n"
             ),
         )
         .unwrap();
@@ -122,6 +128,10 @@ async fn itch_sobe_so_a_versao_aprovada_e_deixa_recibo() {
     assert!(nota.contains("BUTLER_API_KEY=chave-do-itch"), "{nota}");
     assert!(nota.contains("jogo/dados/fase.txt"), "{nota}");
     assert!(!nota.contains("ZYLOS_BUTLER"), "{nota}");
+    // O ensaio vem primeiro, sem a chave.
+    let (antes, _) = nota.split_once("BUTLER_API_KEY").unwrap();
+    assert!(antes.contains("--userversion 1.0.2 --dry-run"), "{nota}");
+    assert_eq!(nota.matches("--dry-run").count(), 1, "{nota}");
     let r = m.recibo();
     assert_eq!(r["loja"], "itch");
     assert_eq!(r["versao"], "1.0.2");
@@ -145,6 +155,43 @@ async fn steam_monta_sem_por_no_ar() {
         "{nota}"
     );
     assert!(!nota.to_lowercase().contains("setlive"), "{nota}");
+    let ensaio = nota.find("\"Preview\" \"1\"").unwrap();
+    assert!(ensaio < nota.find("\"Preview\" \"0\"").unwrap(), "{nota}");
+}
+
+#[tokio::test]
+async fn ensaio_que_falha_nao_envia_nada() {
+    let m = Mesa::com_ensaio("sem espaço", 1, "enviado").await;
+    let resumo = m.resumo().await;
+    let e = m.publicar("itch", "ana/jogo:windows", resumo).await;
+    let e = e.unwrap_err();
+    assert!(
+        e.contains("nada foi enviado") && e.contains("sem espaço"),
+        "{e}"
+    );
+    assert!(!m.anotado().unwrap().contains("BUTLER_API_KEY"));
+    assert_eq!(m.recibo()["situacao"], "falhou no ensaio");
+}
+
+#[tokio::test]
+async fn pacote_que_nao_abre_e_recusado() {
+    let m = Mesa::nova("", 0).await;
+    let jogo = m.trabalho.path().join("jogo");
+    let conferir = || m.rodar("loja.conferir", json!({ "pasta": "jogo" }));
+    std::fs::remove_file(jogo.join("jogo.exe")).unwrap();
+    let e = conferir().await.unwrap_err();
+    assert!(e.contains("não há jogo para abrir"), "{e}");
+    let dentro = jogo.join("dados/jogo.exe");
+    std::fs::write(&dentro, "binário").unwrap();
+    conferir().await.unwrap();
+    std::fs::remove_file(dentro).unwrap();
+    for nome in ["index.html", "index.js", "index.wasm"] {
+        std::fs::write(jogo.join(nome), "const GODOT_CONFIG = {}").unwrap();
+    }
+    let e = conferir().await.unwrap_err();
+    assert!(e.contains("falta index.pck"), "{e}");
+    std::fs::write(jogo.join("index.pck"), "x").unwrap();
+    conferir().await.unwrap();
 }
 
 #[tokio::test]
@@ -156,7 +203,7 @@ async fn steam_sem_login_ensina_a_entrar_e_o_recibo_diz_que_falhou() {
         e.contains("Falta o login") && !e.contains("conta-steam"),
         "{e}"
     );
-    assert_eq!(m.recibo()["situacao"], "falhou");
+    assert_eq!(m.recibo()["situacao"], "falhou no ensaio");
 }
 
 #[tokio::test]

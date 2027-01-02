@@ -152,6 +152,9 @@ Com `passo_a_passo: true`, cada bloco para antes de rodar. O evento `no` chega c
 valores). `continuar` libera o bloco; cancelar também encerra a espera. Enquanto a
 execução roda, `GET .../execucoes/:eid` traz o estado de cada bloco até ali.
 
+O bloco `humano` tem um estado próprio, `esperando_pessoa`, com ou sem passo a passo: o
+fluxo fica parado até alguém decidir em Aprovações. A tela avisa e leva até lá.
+
 ## O fluxo como API
 
 `GET /api/v1/fluxos/:id/api` descreve como chamar o fluxo de fora: as entradas (com o

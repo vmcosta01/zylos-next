@@ -232,6 +232,13 @@ Decisão: arXiv 2605.06365 não declara licença de conteúdo, só a de submiss�
 
 Consequência: a revisão de diff procura trecho copiado. Nenhuma dependência nova veio desses projetos.
 
+## ADR-065: Teste de carga e relatório diário único voltam ao guia
+- **Status:** Aprovado
+- **Data:** 2027-01-01
+- **Contexto:** A versão 4.0.0 do guia de desenvolvimento com IA deixou de fora duas exigências da 3.1.0.
+- **Decisão:** O Victor pediu a volta das duas: teste de carga (conceito #10) e conferência diária com relatório único (conceito #11).
+- **Consequências:** O guia passa à versão 4.2.0. As duas ficam marcadas como LACUNA até virarem itens do plano com código.
+
 ## Referências
 - [Manifesto Conceito #7](docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — Documentos Vivos
 - [ARCHITECTURE.md](./ARCHITECTURE.md) para detalhes técnicos de cada decisão

@@ -1,6 +1,9 @@
 //! F65.15: dado extraído por LLM só fica se estiver na página. O pedaço de outro número não conta
 //! (290): "1" não está em "14.1.0-1", nem 500 em "1500".
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde_json::{Map, Number, Value};
 
 /// Minúsculas, espaços colapsados e pontas aparadas.
@@ -11,16 +14,44 @@ fn normalizar(s: &str) -> String {
         .join(" ")
 }
 
+/// A página sem a numeração que o zylos põe nos links (298): ` [1]` ao lado do texto e a lista
+/// "Links:" do fim. Número escrito pelo zylos não prova nada.
+fn sem_numeros_dos_links(pagina: &str) -> String {
+    static MARCA: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r" \[(\d+)\]").expect("regex fixa"));
+    let Some((corpo, lista)) = pagina.rsplit_once("\n\nLinks:\n") else {
+        return pagina.to_string();
+    };
+    let links = lista.lines().filter(|l| l.starts_with('[')).count();
+    MARCA
+        .replace_all(corpo, |c: &regex::Captures| match c[1].parse::<usize>() {
+            Ok(n) if (1..=links).contains(&n) => String::new(),
+            _ => c[0].to_string(),
+        })
+        .into_owned()
+}
+
+/// O texto da página nas duas formas em que um dado é procurado.
+struct Pagina {
+    /// Como o modelo leu, com os endereços dos links: vale para texto.
+    lida: String,
+    /// Sem a numeração dos links: vale para tudo, e é a única que vale para número.
+    limpa: String,
+}
+
 /// Devolve o JSON com só o que aparece na página e quantos campos viraram `null`.
 pub fn ancorar(valor: &Value, pagina: &str) -> (Value, usize) {
-    let pag = normalizar(pagina);
+    let pag = Pagina {
+        lida: normalizar(pagina),
+        limpa: normalizar(&sem_numeros_dos_links(pagina)),
+    };
     let mut removidos = 0usize;
     let novo = percorrer(valor, &pag, &mut removidos);
     (novo, removidos)
 }
 
 /// Percorre recursivamente; arrays e objetos mantêm a forma.
-fn percorrer(v: &Value, pag: &str, removidos: &mut usize) -> Value {
+fn percorrer(v: &Value, pag: &Pagina, removidos: &mut usize) -> Value {
     match v {
         Value::Array(itens) => {
             Value::Array(itens.iter().map(|x| percorrer(x, pag, removidos)).collect())
@@ -34,7 +65,11 @@ fn percorrer(v: &Value, pag: &str, removidos: &mut usize) -> Value {
         }
         Value::String(s) => {
             let n = normalizar(s);
-            if n.is_empty() || texto_na_pagina(&n, pag) {
+            let tem_letra = n.contains(char::is_alphabetic);
+            if n.is_empty()
+                || texto_na_pagina(&n, &pag.limpa)
+                || tem_letra && texto_na_pagina(&n, &pag.lida)
+            {
                 v.clone()
             } else {
                 *removidos += 1;
@@ -42,7 +77,7 @@ fn percorrer(v: &Value, pag: &str, removidos: &mut usize) -> Value {
             }
         }
         Value::Number(n) => {
-            if numero_na_pagina(n, pag) {
+            if numero_na_pagina(n, &pag.limpa) {
                 v.clone()
             } else {
                 *removidos += 1;
@@ -71,8 +106,14 @@ fn texto_na_pagina(s: &str, pag: &str) -> bool {
     })
 }
 
-/// O que vem antes ainda é do mesmo número (`1` em `21`, `5` em `1,5`).
+/// O que vem antes ainda é do mesmo número (`1` em `21`, `5` em `1,5`) ou é o nome que o leva
+/// (`1` em `libgcc-s1`). "nº5" e "USD20" são números de verdade.
 fn numero_segue_antes(antes: &str) -> bool {
+    if antes.ends_with(char::is_alphabetic) {
+        return !["º", "ª", "brl", "usd", "eur"]
+            .iter()
+            .any(|p| antes.ends_with(p));
+    }
     let antes = antes.strip_suffix(['.', ',']).unwrap_or(antes);
     antes.ends_with(|c: char| c.is_ascii_digit())
 }
@@ -230,6 +271,8 @@ mod testes {
             (json!("500"), "são 1500 itens"),
             (json!("1"), "pacote 14.1.0-1"),
             (json!("sp"), "espaço"),
+            (json!(1), "dep: libgcc-s1"),
+            (json!("500"), "modelo x500"),
         ] {
             assert!(ancorar(&valor, pagina).0.is_null(), "{valor} em {pagina:?}");
         }
@@ -242,6 +285,8 @@ mod testes {
             (json!(1234567), "de 1.234.567-1.999.999"),
             (json!(2024), "em 05/01/2024"),
             (json!(10), "de 10-20, 10kg"),
+            (json!(5), "processo nº5, às 10h"),
+            (json!(20), "custa R$20 ou USD20"),
             (json!("14.1.0-1"), "pacote 14.1.0-1 para amd64"),
             (json!("14.1.0"), "pacote 14.1.0-1"),
             (json!("SP"), "São Paulo/SP"),
@@ -249,6 +294,40 @@ mod testes {
         ] {
             assert_eq!(ancorar(&valor, pagina), (valor, 0), "{pagina:?}");
         }
+    }
+
+    /// 298: o "1" inventado era o `[1]` que o zylos põe ao lado do primeiro link.
+    #[test]
+    fn numero_do_link_nao_e_da_pagina() {
+        let pagina = "dep: libc6 [1] (>= 2.39), nota [7]\n\ndep: libpcre2 [2]\n\nLinks:\n\
+                      [1] https://x.example/libc6/5\n[2] https://x.example/pcre\n";
+        let (saida, nulos) = ancorar(
+            &json!([
+                1,
+                "1",
+                "[2]",
+                5,
+                2.39,
+                7,
+                "libc6 (>= 2.39)",
+                "https://x.example/pcre"
+            ]),
+            pagina,
+        );
+        assert_eq!(
+            saida,
+            json!([
+                null,
+                null,
+                null,
+                null,
+                2.39,
+                7,
+                "libc6 (>= 2.39)",
+                "https://x.example/pcre"
+            ])
+        );
+        assert_eq!(nulos, 4);
     }
 
     #[test]

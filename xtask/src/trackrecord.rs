@@ -732,6 +732,9 @@ pub(crate) fn rodar(mut args: Vec<String>) -> Result<()> {
         );
     }
     println!("TRACKRECORD conferido: {tarefas} tarefas.");
+    for aviso in crate::notas_pr::avisos(&raiz)? {
+        println!("::warning::{aviso}");
+    }
     Ok(())
 }
 

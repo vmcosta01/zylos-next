@@ -9,6 +9,9 @@
 //! motivo obrigatório). A lista é uma catraca: exceção de pacote que já tem documento ou que
 //! não existe mais também falha, para a lista só encolher. `--base` regrava a lista.
 //! Também roda como teste (`cargo test -p xtask`), que é o que a põe no CI.
+//!
+//! Pacote fora do mapa (`PROJECT_STRUCTURE.md`) só gera aviso: em dezembro de 2026 o mapa ficou
+//! um mês parado e deixou de citar 61 pacotes, sem ninguém notar.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -22,6 +25,7 @@ const CABECALHO: &str =
     "# Pacotes sem documento operacional (cargo xtask cobertura; --base regrava).\n\
 # Formato: nome-do-pacote # motivo (obrigatório). A lista é uma catraca: só encolhe.\n\
 # Para tirar uma linha, escreva o runbook ou POP do pacote em runbooks/ ou playbooks/.\n";
+const MAPA: &str = "PROJECT_STRUCTURE.md";
 const PENDENTE: &str = "pendente: escrever runbook";
 
 #[derive(Debug, Default, PartialEq)]
@@ -172,6 +176,15 @@ fn regravar(raiz: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Os pacotes que o mapa do repositório não cita.
+fn fora_do_mapa(raiz: &Path) -> Result<Vec<String>> {
+    let mapa = fs::read_to_string(raiz.join(MAPA)).with_context(|| format!("lendo {MAPA}"))?;
+    Ok(pacotes(raiz)?
+        .into_iter()
+        .filter(|p| !coberto(p, std::slice::from_ref(&mapa)))
+        .collect())
+}
+
 pub(crate) fn rodar(args: Vec<String>) -> Result<()> {
     let raiz = crate::raiz();
     if args.iter().any(|a| a == "--base") {
@@ -186,6 +199,9 @@ pub(crate) fn rodar(args: Vec<String>) -> Result<()> {
         );
     }
     println!("Todo pacote tem documento operacional.");
+    for p in fora_do_mapa(&raiz)? {
+        println!("::warning::{MAPA}: não cita o pacote `{p}`");
+    }
     Ok(())
 }
 
@@ -247,6 +263,17 @@ mod testes {
     }
 
     /// É este teste que põe a checagem no CI.
+    #[test]
+    fn pacote_fora_do_mapa_e_apontado() {
+        let r = pasta();
+        for p in ["crates/citado", "crates/novo"] {
+            escrever(&r, &format!("{p}/Cargo.toml"), "");
+        }
+        escrever(&r, MAPA, "| `citado` | faz algo |");
+        assert_eq!(fora_do_mapa(&r).unwrap(), ["novo"]);
+        fs::remove_dir_all(&r).unwrap();
+    }
+
     #[test]
     fn repositorio_todo_pacote_tem_documento() {
         let r = conferir(&crate::raiz()).unwrap();

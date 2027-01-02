@@ -70,11 +70,19 @@ fn erro(status: StatusCode, mensagem: impl Into<String>) -> Falha {
     Falha(status, mensagem.into())
 }
 
-async fn abrir(quem: Identidade) -> Response {
+#[derive(Deserialize, Default)]
+struct Abertura {
+    /// Conversa por voz (F102): avisa também quando há voz no microfone.
+    #[serde(default)]
+    conversa: bool,
+}
+
+async fn abrir(quem: Identidade, corpo: Option<Json<Abertura>>) -> Response {
     let motor = match crate::fala_local::motor().await {
         Ok(m) => m,
         Err(e) => return erro(StatusCode::SERVICE_UNAVAILABLE, e.to_string()).into_response(),
     };
+    let conversa = corpo.is_some_and(|Json(a)| a.conversa);
     let id = uuid::Uuid::new_v4().to_string();
     let aberta = com_escutas(|escutas| {
         // A pessoa que recarregou a tela começa outra: a dela, velha, sai.
@@ -86,8 +94,12 @@ async fn abrir(quem: Identidade) -> Response {
             ));
         }
         let (tx, rx) = unbounded_channel();
-        let ao_vivo = AoVivo::abrir(motor, move |a| tx.send(a).is_ok())
-            .map_err(|e| erro(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
+        let ao_vivo = if conversa {
+            AoVivo::conversar(motor, move |a| tx.send(a).is_ok())
+        } else {
+            AoVivo::abrir(motor, move |a| tx.send(a).is_ok())
+        }
+        .map_err(|e| erro(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
         let escuta = Escuta {
             tenant: quem.tenant,
             dono: quem.dono,
@@ -193,14 +205,18 @@ fn amostras(audio: &str) -> Result<Vec<i16>, &'static str> {
 }
 
 /// Só o último provisório ainda vale: os anteriores já foram trocados por ele ou por um final.
-fn enxugar(avisos: Vec<Aviso>) -> Vec<Aviso> {
-    let ultimo = avisos.len().saturating_sub(1);
+/// O aviso de voz não troca texto nenhum.
+fn enxugar(mut avisos: Vec<Aviso>) -> Vec<Aviso> {
+    let ultimo = avisos
+        .iter()
+        .rposition(|a| !matches!(a, Aviso::Voz { .. }))
+        .unwrap_or(0);
+    let mut i = 0;
+    avisos.retain(|a| {
+        i += 1;
+        i > ultimo || !matches!(a, Aviso::Provisorio { .. })
+    });
     avisos
-        .into_iter()
-        .enumerate()
-        .filter(|(i, a)| *i == ultimo || !matches!(a, Aviso::Provisorio { .. }))
-        .map(|(_, a)| a)
-        .collect()
 }
 
 #[cfg(test)]
@@ -214,6 +230,7 @@ mod tests {
             texto: t.into(),
             duvidoso: false,
         };
+        let v = |falando: bool| Aviso::Voz { falando };
         assert_eq!(
             enxugar(vec![
                 p("bom"),
@@ -226,6 +243,14 @@ mod tests {
         );
         assert_eq!(enxugar(vec![p("a"), f("A.")]), vec![f("A.")]);
         assert!(enxugar(Vec::new()).is_empty());
+        assert_eq!(
+            enxugar(vec![p("bom"), v(true), p("bom di"), v(false), p("tudo")]),
+            vec![v(true), v(false), p("tudo")]
+        );
+        assert_eq!(
+            enxugar(vec![p("bom"), v(true), f("Bom.")]),
+            vec![v(true), f("Bom.")]
+        );
     }
 
     #[test]

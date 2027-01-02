@@ -1,5 +1,9 @@
 //! VoicePanel — voz real no navegador.
 //!
+//! Com o modelo de fala do zylos baixado, a conversa é a de [`super::conversa_ao_vivo`]: o som
+//! não sai do computador e a pessoa pode falar por cima do bot. O resto deste arquivo é o
+//! caminho de reserva, com o reconhecimento do navegador:
+//!
 //! - Microfone: `navigator.mediaDevices.getUserMedia({audio: true})`
 //! - Waveform: `AudioContext` + `AnalyserNode` (barras a partir do espectro real)
 //! - Transcrição: `SpeechRecognition` / `webkitSpeechRecognition` (via `js_sys::Reflect`,
@@ -19,6 +23,9 @@ use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 
+use super::conversa_ao_vivo::{Conversa, Tela};
+use super::execucao_ao_vivo::{AoVivo, PainelAoVivo};
+use super::ouvir::Falta;
 use crate::ui_error::user_message;
 
 /// Mensagem quando o navegador não tem SpeechRecognition.
@@ -159,6 +166,14 @@ pub(crate) fn transcript_of(event: &JsValue) -> String {
     out.trim().to_string()
 }
 
+fn parar_faixas(fluxo: &web_sys::MediaStream) {
+    for f in fluxo.get_tracks().iter() {
+        if let Ok(f) = f.dyn_into::<web_sys::MediaStreamTrack>() {
+            f.stop();
+        }
+    }
+}
+
 /// Recursos de uma escuta em andamento (liberados em [`VoiceSession::stop`]).
 #[derive(Default)]
 struct VoiceSession {
@@ -178,11 +193,7 @@ impl VoiceSession {
             }
         }
         if let Some(s) = self.stream.take() {
-            for t in s.get_tracks().iter() {
-                if let Ok(t) = t.dyn_into::<web_sys::MediaStreamTrack>() {
-                    t.stop();
-                }
-            }
+            parar_faixas(&s);
         }
         if let Some(a) = self.audio.take() {
             let _ = a.close();
@@ -191,7 +202,7 @@ impl VoiceSession {
     }
 }
 
-fn speak(text: &str, rate: f32) -> Result<web_sys::SpeechSynthesisUtterance, String> {
+pub(crate) fn speak(text: &str, rate: f32) -> Result<web_sys::SpeechSynthesisUtterance, String> {
     let synth = web_sys::window()
         .ok_or("sem window")?
         .speech_synthesis()
@@ -253,12 +264,15 @@ struct AudioDaVoz {
 
 /// Quem fala: a voz de um bot, ou uma voz pelo id (F49.21).
 #[derive(Clone, Copy)]
-enum Quem<'a> {
+pub(crate) enum Quem<'a> {
     Bot(&'a str),
     Voz(&'a str),
 }
 
-async fn pedir_audio(texto: &str, quem: Quem<'_>) -> Result<web_sys::HtmlMediaElement, String> {
+pub(crate) async fn pedir_audio(
+    texto: &str,
+    quem: Quem<'_>,
+) -> Result<web_sys::HtmlMediaElement, String> {
     let corpo = match quem {
         Quem::Bot(b) => serde_json::json!({ "texto": texto, "bot": b }),
         Quem::Voz(v) => serde_json::json!({ "texto": texto, "voz": v }),
@@ -348,7 +362,7 @@ async fn falar_com_a_voz_do_zylos(
     Ok(())
 }
 
-fn cancel_speech() {
+pub(crate) fn cancel_speech() {
     FALA.with(|f| f.set(f.get().wrapping_add(1)));
     if let Some(a) = TOCANDO.with(|t| t.borrow_mut().take()) {
         let _ = a.pause();
@@ -358,12 +372,7 @@ fn cancel_speech() {
     }
 }
 
-/// Liga microfone + analisador e anima `bars` até `running` virar `false`.
-async fn start_waveform(
-    session: Rc<RefCell<VoiceSession>>,
-    bars: RwSignal<Vec<u8>>,
-) -> Result<(), String> {
-    let window = web_sys::window().ok_or("sem window")?;
+async fn abrir_microfone(window: &web_sys::Window) -> Result<web_sys::MediaStream, String> {
     let devices = window.navigator().media_devices().map_err(|_| {
         crate::t!(
             "microfone indisponível neste navegador",
@@ -376,7 +385,7 @@ async fn start_waveform(
     let promise = devices
         .get_user_media_with_constraints(&constraints)
         .map_err(|_| crate::t!("microfone indisponível", "microphone unavailable").to_string())?;
-    let stream: web_sys::MediaStream = wasm_bindgen_futures::JsFuture::from(promise)
+    wasm_bindgen_futures::JsFuture::from(promise)
         .await
         .map_err(|_| {
             crate::t!(
@@ -384,8 +393,22 @@ async fn start_waveform(
                 "microphone permission denied"
             )
             .to_string()
-        })?
-        .unchecked_into();
+        })
+        .map(JsCast::unchecked_into)
+}
+
+/// Liga o analisador e anima `bars` até `running` virar `false`. Sem `aberto`, abre o microfone.
+async fn start_waveform(
+    session: Rc<RefCell<VoiceSession>>,
+    bars: RwSignal<Vec<u8>>,
+    aberto: Option<web_sys::MediaStream>,
+) -> Result<(), String> {
+    let window = web_sys::window().ok_or("sem window")?;
+    let meu = aberto.is_none();
+    let stream = match aberto {
+        Some(s) => s,
+        None => abrir_microfone(&window).await?,
+    };
     let audio = web_sys::AudioContext::new().map_err(|_| {
         crate::t!("AudioContext indisponível", "AudioContext unavailable").to_string()
     })?;
@@ -408,15 +431,13 @@ async fn start_waveform(
         let mut s = session.borrow_mut();
         if !s.running.get() {
             // Parado enquanto pedia permissão: libera já.
-            for t in stream.get_tracks().iter() {
-                if let Ok(t) = t.dyn_into::<web_sys::MediaStreamTrack>() {
-                    t.stop();
-                }
+            if meu {
+                parar_faixas(&stream);
             }
             let _ = audio.close();
             return Ok(());
         }
-        s.stream = Some(stream);
+        s.stream = meu.then_some(stream);
         s.audio = Some(audio);
         s.running.clone()
     };
@@ -448,7 +469,6 @@ async fn start_waveform(
 
 #[component]
 pub fn VoicePanel() -> impl IntoView {
-    let supported = recognition_ctor().is_some();
     let phase = RwSignal::new(VoicePhase::Idle);
     let muted = RwSignal::new(false);
     let speed = RwSignal::new(VoiceSpeed::Normal);
@@ -467,7 +487,19 @@ pub fn VoicePanel() -> impl IntoView {
         )>,
     );
 
+    // A conversa pelo modelo de fala do zylos, com o microfone sempre aberto.
+    let conversa = StoredValue::new_local(None::<Conversa>);
+    let conversando = RwSignal::new(false);
+    let abrindo = RwSignal::new(false);
+    // A cada parada muda: uma conversa que termina de abrir depois disso é solta.
+    let vez = StoredValue::new(0u32);
+    let execucao = RwSignal::new(None::<AoVivo>);
+    let pelo_navegador = RwSignal::new(false);
+
     let stop_all = move || {
+        vez.update_value(|v| *v += 1);
+        conversa.set_value(None);
+        conversando.set(false);
         session.with_value(|s| s.borrow_mut().stop());
         cancel_speech();
     };
@@ -539,7 +571,7 @@ pub fn VoicePanel() -> impl IntoView {
         });
     };
 
-    let start_listening = move || {
+    let pelo_reconhecimento_do_navegador = move || {
         let Some(ctor) = recognition_ctor() else {
             error.set(Some(UNSUPPORTED_MSG.to_string()));
             return;
@@ -601,9 +633,59 @@ pub fn VoicePanel() -> impl IntoView {
         }
         phase.set(VoicePhase::Listening);
         spawn_local(async move {
-            if let Err(e) = start_waveform(shared, bars).await {
+            if let Err(e) = start_waveform(shared, bars, None).await {
                 web_sys::console::warn_1(&format!("voz: waveform: {e}").into());
                 error.set(Some(user_message(&e)));
+            }
+        });
+    };
+
+    let start_listening = move || {
+        if abrindo.get_untracked() {
+            return;
+        }
+        stop_all();
+        // As regras de parar e corrigir são em português.
+        if crate::i18n::ingles() {
+            return pelo_reconhecimento_do_navegador();
+        }
+        error.set(None);
+        transcript.set(String::new());
+        answer.set(String::new());
+        execucao.set(None);
+        pelo_navegador.set(false);
+        abrindo.set(true);
+        let esta = vez.get_value();
+        let tela = Tela {
+            fase: phase,
+            transcricao: transcript,
+            resposta: answer,
+            erro: error,
+            mudo: muted,
+            velocidade: speed,
+            execucao,
+        };
+        spawn_local(async move {
+            let aberta = Conversa::abrir(tela, bot.get_untracked().trim().to_string()).await;
+            if abrindo.try_set(false).is_some() || vez.try_get_value() != Some(esta) {
+                return;
+            }
+            match aberta {
+                Ok(c) => {
+                    let fluxo = c.fluxo();
+                    conversa.set_value(Some(c));
+                    conversando.set(true);
+                    let shared = session.get_value();
+                    shared.borrow_mut().running = Rc::new(Cell::new(true));
+                    if let Err(e) = start_waveform(shared, bars, fluxo).await {
+                        web_sys::console::warn_1(&format!("voz: waveform: {e}").into());
+                    }
+                }
+                Err(Falta::SemMotor) => {
+                    pelo_navegador.set(true);
+                    pelo_reconhecimento_do_navegador();
+                }
+                Err(Falta::Outro(e)) => fail(e),
             }
         });
     };
@@ -619,8 +701,17 @@ pub fn VoicePanel() -> impl IntoView {
                 <h3 class="voice-panel-title"><i class="ph ph-microphone" aria-hidden="true"></i>{crate::t!(" Painel de Voz", " Voice panel")}</h3>
             </div>
 
-            {(!supported).then(|| view! {
-                <div class="voice-unsupported" role="alert">{UNSUPPORTED_MSG}</div>
+            {move || pelo_navegador.get().then(|| view! {
+                <div class="voice-unsupported" role="status">{crate::t!(
+                    "O modelo de fala do zylos não está baixado. Quem escuta agora é o navegador, e o som pode sair deste computador. Para falar por cima do bot, baixe o modelo com `zylos fala baixar`.",
+                    "The zylos speech model is not downloaded. The browser is listening now, and the audio may leave this computer. To talk over the bot, download the model with `zylos fala baixar`."
+                )}</div>
+            })}
+            {move || conversando.get().then(|| view! {
+                <p class="voice-dica">{crate::t!(
+                    "Pode falar por cima: “para” cala, “na verdade, é o outro” corrige e “cancela isso” encerra o trabalho.",
+                    "You can talk over the bot."
+                )}</p>
             })}
             {move || error.get().map(|e| view! { <div class="voice-error" role="alert">{e}</div> })}
 
@@ -656,6 +747,7 @@ pub fn VoicePanel() -> impl IntoView {
                     }
                 }}
             </div>
+            <PainelAoVivo estado=execucao />
             {move || {
                 let a = answer.get();
                 (!a.is_empty()).then(|| view! { <div class="voice-answer">{a}</div> })
@@ -665,7 +757,7 @@ pub fn VoicePanel() -> impl IntoView {
                 <button
                     class="voice-btn voice-btn-primary"
                     on:click=move |_| start_listening()
-                    disabled=move || !supported || matches!(phase.get(), VoicePhase::Listening | VoicePhase::Processing)
+                    disabled=move || abrindo.get() || conversando.get() || matches!(phase.get(), VoicePhase::Listening | VoicePhase::Processing)
                     title={crate::t!("Iniciar escuta", "Start listening")}
                 >
                     <i class="ph ph-microphone" aria-hidden="true"></i>{crate::t!(" Ouvir", " Listen")}
@@ -673,7 +765,7 @@ pub fn VoicePanel() -> impl IntoView {
                 <button
                     class="voice-btn voice-btn-danger"
                     on:click=move |_| interrupt()
-                    disabled=move || matches!(phase.get(), VoicePhase::Idle | VoicePhase::Error)
+                    disabled=move || !conversando.get() && matches!(phase.get(), VoicePhase::Idle | VoicePhase::Error)
                     title={crate::t!("Interromper", "Interrupt")}
                 >
                     {crate::t!("⏹ Parar", "⏹ Stop")}

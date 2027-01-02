@@ -1,4 +1,4 @@
-Atualizado em 2026-12-01 · base 69c6add; F16 e 13.7 atualizados em 82a7f56
+Atualizado em 2027-01-01 · base aed44e66
 
 # EVALUATION — Zylos-Next
 
@@ -17,7 +17,7 @@ de verdade do cockpit estão em [PERFORMANCE_WASM.md](./docs/cockpit-v2-redesign
 
 ---
 
-## 1. Busca e memória semântica (F22): o único dataset versionado com bloqueio no CI
+## 1. Busca e memória semântica (F22)
 
 - **Dataset:** `evals/rag/corpus/` (25 documentos do zylos) + `evals/rag/perguntas.jsonl` (200 perguntas em português,
   com o trecho certo anotado).
@@ -38,6 +38,34 @@ de verdade do cockpit estão em [PERFORMANCE_WASM.md](./docs/cockpit-v2-redesign
 - Pedaços de 800 contra 1.600 caracteres: 72% contra 68% (TRACKRECORD 22.4).
 - 24 perguntas ficaram fora do top 5; os números estão em `RESULTADO.md`.
 - **Regenerar:** `ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-rag --test avaliacao`, com o modelo em `ZYLOS_MODELOS_DIR`.
+
+### 1.1 Figuras, tabelas e equações (34.7)
+
+40 perguntas sobre 8 documentos inventados, com a resposta numa tabela, figura ou equação: **35 de 40** no top 5 com os
+modelos (meta 32), contra 16 antes da leitura de figuras e sem modelo. Medido no job `rag-modelo` em 2026-12-26. Fonte:
+[`evals/rag-figuras/RESULTADO.md`](./evals/rag-figuras/RESULTADO.md).
+
+### 1.2 Segundo cérebro (F89): a resposta, não só a busca
+
+Escritório fictício com 42 textos, 6 clientes e 120 perguntas, 20 delas sem resposta nos registros. Medido à mão no PC
+com `claude-sonnet-5-5`; não roda no CI. Tabelas completas e ressalvas na fonte:
+[`evals/cerebro/RESULTADO.md`](./evals/cerebro/RESULTADO.md).
+
+| Medida | 26/12, buscas antigas | 26/12, busca única | 28/12, com os registros lado a lado |
+|---|---|---|---|
+| Texto certo | 0,25 | 0,78 | 0,87 |
+| Origem certa | 0,26 | 0,83 | 0,92 |
+| Origem inventada | 0,05 | 0 | 0 |
+| "Não achei" quando não há resposta | 1,00 | 1,00 | 1,00 |
+| Conflito entre registros mostrado | 0 | 0 | 0,53 |
+
+Depois, com o segundo modelo que confere a resposta, 14 das 15 perguntas de conflito mostraram os dois valores ou
+avisaram do outro, e a que restou respondeu "Não achei" (uma rodada, 28/12).
+
+### 1.3 Busca de conversas (89.1b, 89.4b e 89.4c)
+
+36 perguntas públicas em português sobre 153 conversas: **33 de 36** com a conversa certa entre os 8 primeiros (meta 32),
+no CI, com o PR #660. Roda em `regua-conversas.yml`, que mostra a nota e não reprova sozinho. Fonte: a mesma do §1.2.
 
 ## 2. Comparação com concorrentes
 
@@ -122,7 +150,8 @@ documentos < 2 ms p99).
 ## 5. Agente com modelo real (saúde noturna, F13.7 ✅)
 
 `.github/workflows/noturno.yml`: madrugada (BRT; no PC só começa entre 23h e 7h), runner próprio `zylos-noturno`, roda os exemplos de `examples/` contra
-modelos reais com teto de custo `ZYLOS_TETO_CUSTO_USD` (preço pessimista de 15/75 USD por Mtok). O resultado vai como
+modelos reais com teto de custo `ZYLOS_TETO_CUSTO_USD` (preço pessimista de 15/75 USD por Mtok). Os modelos se
+revezam: uma noite Sonnet, Opus e Sonnet por texto, a outra Astra e Fable. O resultado vai como
 artefato e comentário no issue "Saúde noturna". Fonte: TRACKRECORD 13.7:
 
 - Run 46554690461 (2026-12-01): 3 de 8 jobs verdes. Os 8 modelos fizeram 10/10 no exemplo 09. As falhas foram o teto de
@@ -143,12 +172,12 @@ artefato e comentário no issue "Saúde noturna". Fonte: TRACKRECORD 13.7:
 | Métrica | Situação |
 |---|---|
 | Taxa de sucesso por agente/bot em tarefas reais | **não medido** (só o noturno, sem agregado) |
-| Fidelidade e alucinação das respostas com fontes | Medido à mão no PC com a prova de 120 perguntas, 20 delas sem resposta nos registros: origem certa, origem inventada e "não achei" ([evals/cerebro/RESULTADO.md](./evals/cerebro/RESULTADO.md)). Não roda no CI nem bloqueia promoção |
+| Fidelidade e alucinação das respostas com fontes | Medido à mão no PC com a prova de 120 perguntas, 20 delas sem resposta nos registros: origem certa, origem inventada e "não achei" (§1.2, [evals/cerebro/RESULTADO.md](./evals/cerebro/RESULTADO.md)). Não roda no CI nem bloqueia promoção |
 | Custo por tarefa | O cockpit mostra o custo por execução e por bot em 7 dias (`linha_do_tempo.rs`, `GET /api/v1/custos?dias=7`), mas não há baseline guardado |
 | Latência p95 do agente com provedor real | **não medido** (§2.1 usa provedor falso) |
-| Regressão > 5% bloqueia promoção | **não existe** gate automático; só o limite de 85% do RAG e os limites de tamanho do WASM bloqueiam |
-| Superioridade sobre concorrentes (F25, 16 tarefas) | **(planejado)**, F25 ⬜ |
-| Datasets e experimentos pela CLI (estilo langsmith) | **(planejado)**, [PLANO-100](./docs/PLANO-100.md) F25 |
+| Regressão > 5% bloqueia promoção | Não há essa regra geral. Bloqueiam: os limites de `evals/rag/limiares.json`, o job `portao` (repete as falhas reais gravadas, F34.2), os bytes por rota e o tamanho do WASM |
+| Superioridade sobre concorrentes (F25) | 11 das 16 tarefas ✅ e 5 🟡 no [TRACKRECORD](./docs/TRACKRECORD.md); os números medidos estão no §2 e em `docs/benchmarks/` |
+| Datasets e experimentos pela CLI | existe (`zylos-cli eval`); não há série histórica guardada |
 
 ## 8. Como promover uma mudança hoje
 
@@ -156,7 +185,8 @@ artefato e comentário no issue "Saúde noturna". Fonte: TRACKRECORD 13.7:
    ≥ 85%, `wasm-size-check`, `clippy -D warnings`, `cargo deny`.
 2. Execução real registrada no [TRACKRECORD](./docs/TRACKRECORD.md) (regra 2).
 3. Juiz ≠ gerador: auditoria independente. As auditorias de fases antigas estão em `evals/audits/` (fase0 a fase7c).
-   As do plano F13 a F28 ficam na coluna "Auditoria" do TRACKRECORD.
+   As das fases novas
+   também moram lá (`fNN-audit.md`), citadas na coluna "Auditoria" do TRACKRECORD.
 4. Mudou um número das tabelas acima? Atualize o arquivo-fonte citado e esta página no mesmo PR.
 
 `evals/benchmarks/TEMPLATE.md` e `evals/judges/TEMPLATE.md` são só modelos e ainda não têm nenhum uso.

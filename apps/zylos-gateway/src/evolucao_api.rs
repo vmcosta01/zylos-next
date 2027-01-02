@@ -237,19 +237,39 @@ pub fn revisar_em_segundo_plano(
     let Ok(h) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    h.spawn(async move {
-        let revisor = revisor_com(cerebro, &precos);
-        match evo.revisar(&revisor, &conversa).await {
-            Ok(rel) => {
-                if rel.esgotou_agora {
-                    tracing::warn!(
-                        teto = evo.evolucao().orcamento().teto_usd(),
-                        "evolução bateu o teto do dia e parou até amanhã"
-                    );
+    // A revisão chama o git e espera por ele. Nas threads que atendem os pedidos, 50 conversas
+    // terminando juntas paravam o gateway inteiro (101.1): vai para fora delas, uma por vez.
+    // A thread é avulsa, e não do `spawn_blocking`, porque por aquela o gateway esperaria ao
+    // fechar.
+    static VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    h.clone().spawn(async move {
+        let _vez = VEZ.lock().await;
+        let revisao = async move {
+            let revisor = revisor_com(cerebro, &precos);
+            match evo.revisar(&revisor, &conversa).await {
+                Ok(rel) => {
+                    if rel.esgotou_agora {
+                        tracing::warn!(
+                            teto = evo.evolucao().orcamento().teto_usd(),
+                            "evolução bateu o teto do dia e parou até amanhã"
+                        );
+                    }
+                    tracing::debug!(execucao = %conversa.execucao_id, sinais = ?rel.sinais, memorias = rel.memorias.len(), "revisão feita");
                 }
-                tracing::debug!(execucao = %conversa.execucao_id, sinais = ?rel.sinais, memorias = rel.memorias.len(), "revisão feita");
+                Err(e) => {
+                    tracing::warn!(erro = %e, execucao = %conversa.execucao_id, "revisão falhou")
+                }
             }
-            Err(e) => tracing::warn!(erro = %e, execucao = %conversa.execucao_id, "revisão falhou"),
+        };
+        let (fim, acabou) = tokio::sync::oneshot::channel();
+        let thread = std::thread::Builder::new().name("evolucao".into());
+        if let Err(e) = thread.spawn(move || {
+ h.block_on(revisao);
+ fim.send(())
+ }) {
+            tracing::warn!(erro = %e, "a revisão não começou");
+        } else if acabou.await.is_err() {
+            tracing::warn!("a revisão parou no meio");
         }
     });
 }

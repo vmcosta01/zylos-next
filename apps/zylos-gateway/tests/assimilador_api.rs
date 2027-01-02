@@ -111,4 +111,17 @@ async fn plugin_aprovado_pelo_portao_so_instala_depois_da_aprovacao() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+
+    // 358: um plugin de até 16 MB chega ao portão; passando disso, a recusa diz o motivo.
+    let limite = 16 * 1024 * 1024;
+    let com = |tamanho: usize| {
+        let bytes = vec![0u8; tamanho];
+        json!({"wasm_base64": base64::engine::general_purpose::STANDARD.encode(bytes)})
+    };
+    let porte = "/skills/divisao/assimilate/porte";
+    let (s, c) = post(&app, porte, com(limite)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{c}");
+    let (s, c) = post(&app, porte, com(limite + 1)).await;
+    assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE, "{c}");
+    assert_eq!(c["error"], "plugin grande demais");
 }

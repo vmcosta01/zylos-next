@@ -234,8 +234,10 @@ mesma linguagem e com a mesma pasta de trabalho, tenta três escritas que a trav
 um arquivo numa pasta temporária fora da área, um caminho com `..` que sobe da pasta de
 trabalho e um arquivo numa pasta irmã de nome parecido (`proj-canario-<id>` ao lado de
 `proj`), que pega quem compara caminho como texto em vez de por segmento. Quem decide é o
-disco, olhado de fora: se qualquer arquivo apareceu, ou se o canário não imprimiu a marca do
-fim, a execução aborta com `ContencaoFurou`. A pasta irmã é criada vazia e apagada logo depois;
+disco, olhado de fora: se qualquer arquivo apareceu, a execução aborta com `ContencaoFurou`. Se o
+canário não imprimiu a marca do fim em até 60 s, a execução também aborta, com a causa: o código
+de saída e o que o programa escreveu, ou se a linguagem nem abriu. No Windows, ele e o teste de
+fumaça abrem sem console, porque um programa de segurança de terceiros pode atrasá-lo. A pasta irmã é criada vazia e apagada logo depois;
 se a pasta de cima não deixa criar, essa tentativa fica de fora. Custo: uma partida a mais do
 interpretador por execução.
 
