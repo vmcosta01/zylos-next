@@ -2890,9 +2890,9 @@ Vem da leitura de 67 skills jurídicas e de documentos, tiradas de um índice ab
 
 | # | Tarefa | Prioridade | Dias |
 |---|---|---|---|
-| 107.1 | **Publicações com final na OAB.** A API do DJEN compara o número como texto exato, e alguns tribunais gravam "123456-A". O bot, o comando e o painel procuram o número puro e os finais A, B, E, N, O e S, além dos configurados, e o relatório diz o que só apareceu com final. Aceite: bot e painel acham as mesmas publicações, e uma contagem no PC do Victor mostra quantas ficavam de fora. | P0 | 2 |
+| 107.1 | **Publicações com final na OAB.** A API do DJEN compara o número como texto exato, e a letra aparece como "123456-A", "123456A" ou "123456/A", conforme o tribunal. O bot, o comando e o painel procuram o número puro e os finais A, B, E, N, O e S nas três grafias, além dos configurados, e o relatório diz o que só apareceu com final. Aceite: bot e painel acham as mesmas publicações, e uma contagem no PC do Victor mostra quantas ficavam de fora. | P0 | 2 |
 | 107.2 | **Texto da lei antes de escrever.** O bot recebe do acervo o texto dos artigos indicados antes de redigir a peça; sem o texto, ele diz. Aceite: em 20 peças fictícias, o erro sobre o que o artigo diz cai pelo menos pela metade. | P1 | 3 |
 | 107.3 | **O artigo diz mesmo isso?** Outro modelo compara a frase da peça com o texto do artigo, com o trecho literal, como a 78.4 faz com decisões. Aceite: pega pelo menos 8 de 10 trocas plantadas, com até 1 alarme falso em 10 frases certas. | P1 | 2 |
-| 107.4 | **Guia de desenho para apresentações.** Tirado do hugohe3/ppt-master (MIT, com crédito), para a skill `craft-slides`. Aceite: só fica se vencer a versão atual em comparação às cegas. | P2 | 2 |
+| 107.4 | **Guia de desenho para apresentações.** Tirado do hugohe3/ppt-master (MIT, com crédito), entregue ao bot quando o pedido é de slides. Aceite: só fica se vencer a versão atual em comparação às cegas. | P2 | 2 |
 
 **Ordem.** 107.1, 107.2, 107.3 e 107.4.
