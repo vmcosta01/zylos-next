@@ -128,6 +128,7 @@ impl Leitor {
     }
 
     /// Sem limpar a imagem: serve para medir quanto a limpeza ajuda.
+    // peça solta: a prova fixa (F114.5) compara a leitura com e sem a limpeza.
     #[must_use]
     pub fn sem_limpeza(mut self) -> Self {
         self.limpar = false;
