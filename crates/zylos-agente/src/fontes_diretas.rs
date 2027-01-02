@@ -121,7 +121,8 @@ fn pedacos(texto: &str) -> Vec<&str> {
     let (mut inicio, mut aqui, mut letras) = (0, 0, 0);
     let (mut codigo, mut depois_de_vazia) = (false, false);
     for linha in texto.split_inclusive('\n') {
-        let cerca = linha.trim_start().starts_with("```");
+        // "```x```" abre e fecha na mesma linha.
+        let cerca = linha.trim_start().starts_with("```") && linha.matches("```").count() == 1;
         let partes: Vec<&str> = if codigo || cerca || linha.chars().count() <= TRECHO {
             vec![linha]
         } else {
@@ -212,6 +213,9 @@ mod testes {
             format!("Veja o exemplo.\n{codigo}Depois dele vem esta explicação, que é comprida.\n");
         marcar(&pagina(), &mut t);
         assert!(t.contains(&codigo), "{t}");
+        let linha = "Uma linha de explicação comum, sem código.\n".repeat(60);
+        let mut t = format!("```x```\n{linha}");
+        assert!(marcar(&pagina(), &mut t).len() > 1);
     }
 
     #[test]

@@ -808,7 +808,7 @@ pub fn entregar(o: &Origens, texto: &str, p: &Problemas) -> String {
         avisos.push(if o.trechos.is_empty() {
             "a busca não trouxe nada; esta resposta não veio dos seus registros".into()
         } else {
-            "a resposta não diz de qual registro saiu; confira antes de usar".into()
+            "a resposta não diz de onde saiu; confira antes de usar".into()
         });
     }
     for a in avisos {

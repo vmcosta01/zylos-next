@@ -125,7 +125,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 
 - **Uma nota não virou página**: veja `situacao` em `GET /api/v1/cerebro/escrita` (na fila, desistidas depois de 3 falhas, gasto de hoje). Texto com menos de 40 letras não é lido.
 
-- **"Aviso: a resposta não diz de qual registro saiu"**: o modelo não pôs as marcas nem na segunda vez. Confira na busca da pessoa; se for sempre com o mesmo modelo, troque o modelo do bot.
+- **"Aviso: a resposta não diz de onde saiu"**: o modelo não pôs as marcas nem na segunda vez. Confira na busca da pessoa; se for sempre com o mesmo modelo, troque o modelo do bot.
 - **"Aviso: confira 15: não aparece no trecho citado"**: o número pode ser conta do bot ou estar por extenso no original ("quinze"). Abra o trecho.
 
 - **A busca diz "sem resposta de caderno"**: passou de 20 segundos. Acontece na primeira vez de um caderno grande, enquanto o índice é feito em segundo plano. Repita depois; o que já foi feito não se perde.
