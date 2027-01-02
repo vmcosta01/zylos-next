@@ -38,7 +38,7 @@ nomes: recurso especial | recurso extraordinario | agravo em recurso especial | 
 - art. 1041 do CPC: Mantido o acórdão divergente pelo tribunal de origem, o recurso especial ou extraordinário será remetido ao respectivo tribunal superior, na forma do art. 1.036, § 1º
 - art. 1042 do CPC: Cabe agravo contra decisão do presidente ou do vice-presidente do tribunal recorrido que inadmitir recurso extraordinário ou recurso especial, salvo quando fundada na aplicação de entendimento firmado em regimes de repercussão geral, de relevância da questão de direito federal infraconstitucional [...]
 - art. 105, § 3º, da Constituição Federal: haverá a relevância em ações penais; ações de improbidade administrativa; ações cujo valor da causa ultrapasse 500 salários mínimos; ações que possam gerar inelegibilidade; hipóteses em que o acórdão recorrido contrariar jurisprudência dominante do Superior Tribunal de Justiça; outras hipóteses previstas em lei
-- art. 4º da Lei 15.484/2026: o tópico da relevância é exigido nos recursos contra acórdãos publicados após a entrada em vigor da lei, que se deu 30 dias depois da publicação dela (a lei é de 4 de agosto de 2026)
+- art. 4º da Lei 15.484/2026: o tópico da relevância é exigido nos recursos contra acórdãos publicados a partir de 3 de setembro de 2026 (publicação no Diário Oficial em 4 de agosto de 2026, mais 30 dias; o STJ informa a mesma data)
 ## Estrutura
 - Cabimento e prazo
 - Questão federal ou constitucional
