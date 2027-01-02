@@ -5,6 +5,8 @@
 //! - `POST /api/v1/julgamentos` `{execucoes, juiz, rubrica?, amostra?, semente?, so_estimar?}`:
 //!   julga as execuções pelos critérios da rubrica. `so_estimar` diz quanto custaria.
 
+use std::sync::Arc;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -171,7 +173,13 @@ async fn julgamentos(
         };
         let pedidos: Vec<_> = execucoes
             .iter()
-            .map(|e| juiz::julgar(e, &rubrica, &testado, Some(&guarda)))
+            .map(|e| {
+                // F110.4: o juiz também não recebe o que a execução leu de um cliente reservado.
+                zylos_egress::reservado::na_execucao(
+                    Arc::new(e.reservada.into()),
+                    juiz::julgar(e, &rubrica, &testado, Some(&guarda)),
+                )
+            })
             .collect();
         resposta.julgamentos = futures_util::stream::iter(pedidos)
             .buffered(EM_PARALELO)

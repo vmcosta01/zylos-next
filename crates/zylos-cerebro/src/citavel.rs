@@ -104,6 +104,7 @@ impl Resultado {
                     "trecho": a.mostrado(),
                     "data": a.data,
                     "marca": a.marca(),
+                    "id": a.id,
                 })
             })
             .collect();

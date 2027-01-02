@@ -123,6 +123,14 @@ impl Cerebro for CerebroAgente {
         mensagens: &[Mensagem],
         ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
+        // F110.4: o agente externo manda o texto ao modelo dele, que não está neste computador.
+        if zylos_egress::reservado::conferir_com(|| {
+            crate::mascara_provedor::tudo(sistema, mensagens)
+        }) {
+            return Err(ErroProvedor::RespostaEstranha {
+                motivo: zylos_egress::reservado::MOTIVO.into(),
+            });
+        }
         let sis = if ferramentas.is_empty() {
             sistema.to_string()
         } else {

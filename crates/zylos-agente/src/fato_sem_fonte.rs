@@ -47,6 +47,12 @@ static RE_ADMITE: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("regex")
 });
+static RE_NAO_ACHOU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\bnao (?:sei|tenho ess[ea] (?:informacao|dado)|encontrei|achei|localizei|consegui (?:encontrar|achar|localizar))\b",
+    )
+    .expect("regex")
+});
 static RE_MARCA_DE_LISTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*\d{1,3}[.)]\s+").expect("regex"));
 
@@ -132,6 +138,12 @@ pub fn admite(resposta: &str) -> bool {
     RE_ADMITE.is_match(&sem_acento(resposta))
 }
 
+/// A resposta diz que não achou? Os avisos que o zylos põe no fim não contam.
+pub fn nao_achou(resposta: &str) -> bool {
+    let do_modelo = resposta.split("⚠️ Aviso:").next().unwrap_or_default();
+    RE_NAO_ACHOU.is_match(&sem_acento(do_modelo))
+}
+
 /// Decide se entrega a resposta ou volta ao modelo uma vez.
 pub fn decidir(
     pergunta: &str,
@@ -184,6 +196,19 @@ fn aviso(dados: &[String]) -> String {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn nao_achou_nao_conta_o_aviso_do_zylos_nem_pedido_de_conferir() {
+        assert!(nao_achou("Não encontrei esse telefone."));
+        assert!(nao_achou("Não consegui achar."));
+        assert!(nao_achou(
+            "Não achei a resposta.\n\n⚠️ Aviso: o modelo respondeu isto."
+        ));
+        assert!(!nao_achou("É R$ 5 mil. Confira com a dona."));
+        assert!(!nao_achou(
+            "É R$ 5 mil.\n\n⚠️ Aviso: não achei a fonte; confira."
+        ));
+    }
 
     #[test]
     fn ano_sem_origem_volta_e_depois_avisa() {

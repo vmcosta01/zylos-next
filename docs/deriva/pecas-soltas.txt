@@ -31,7 +31,6 @@ zylos-agente Agente::com_modo_fila
 zylos-agente Agente::com_programa_sob_demanda
 zylos-agente Agente::com_retencao
 zylos-agente Agente::tem_armazem
-zylos-agente Banco::carregar_do_tenant
 zylos-agente CachePedidos::estatisticas
 zylos-agente Capacidades::sem_saldo_desde
 zylos-agente CerebroProvedor::com_max_tokens

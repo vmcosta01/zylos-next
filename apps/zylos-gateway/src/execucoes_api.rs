@@ -1253,6 +1253,10 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 }
             }
         };
+        // F110.4: o pai recebe o que a filha leu, e fecha junto.
+        if fim.as_ref().is_some_and(|(e, _)| e.reservada) {
+            zylos_egress::reservado::fechar();
+        }
         match fim {
             Some((e, parado)) => zylos_agente::subagentes::Delegado {
                 execucao_id: e.id.clone(),
@@ -1526,6 +1530,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::caderno_api::rotas())
         .merge(crate::cerebro_anotar::rotas())
         .merge(crate::cerebro_levar::rotas())
+        .merge(crate::cerebro_reservados::rotas())
         .merge(crate::cerebro_arrumar::rotas())
         .merge(crate::manifesto_api::rotas())
         .merge(crate::correcao_api::rotas())
@@ -3155,7 +3160,7 @@ pub(crate) fn terminadas_recentes(st: &ExecucoesState, limite: usize) -> Vec<Exe
         .iter()
         .filter_map(|kv| {
             let e = kv.value().execucao.lock().ok()?;
-            e.estado.terminou().then(|| e.clone())
+            (e.estado.terminou() && !e.reservada).then(|| e.clone())
         })
         .collect();
     v.sort_by_key(|e| std::cmp::Reverse(e.criada_em));
@@ -3178,7 +3183,12 @@ async fn revisar_se_terminou(
         return;
     };
     // F37.26: conversa temporária não ensina nada à evolução. F87: página da internet também não.
-    if fim.escolha.temporaria || fim.escolha.texto_de_fora || fim.escolha.tarefa_de_fora {
+    // F110.4: nem a que leu algo de um cliente que não sai do computador.
+    if fim.escolha.temporaria
+        || fim.escolha.texto_de_fora
+        || fim.escolha.tarefa_de_fora
+        || fim.reservada
+    {
         return;
     }
     // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
@@ -3627,17 +3637,21 @@ pub(crate) fn cerebros_do_bot(
     // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
     // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
     let segredos = segredos_do_bot(st, cofre);
+    let principal =
+        zylos_agente::mascara_provedor::CerebroMascarado::envolver(principal, segredos.clone());
     let envolver = |c: Arc<dyn zylos_agente::Cerebro>| {
-        zylos_agente::mascara_provedor::CerebroMascarado::envolver(c, segredos.clone())
+        zylos_agente::mascara_provedor::CerebroMascarado::envolver_ajudante(
+            c,
+            segredos.clone(),
+            Some(principal.clone()),
+        )
     };
     // Revisor de aprovações (F32.2): só com `[aprovacao] revisor`; desligado por padrão.
     let revisor = pronto.bot.agente.aprovacao.revisor.as_deref().and_then(um);
-    (
-        envolver(principal),
-        resumidor.map(envolver),
-        juizes.into_iter().map(&envolver).collect(),
-        revisor.map(envolver),
-    )
+    let resumidor = resumidor.map(envolver);
+    let juizes = juizes.into_iter().map(envolver).collect();
+    let revisor = revisor.map(envolver);
+    (principal, resumidor, juizes, revisor)
 }
 
 /// O que a máscara (F35.7) nunca deixa ir a um provedor: segredos do operador e do cofre.
@@ -3821,6 +3835,56 @@ fn fonte_recuperacao(
     }
 }
 
+/// F110.4: põe em vigor a lista de clientes que não saem do computador e diz se esta execução já
+/// começa fechada: o pai dela ou a conversa já leram algo de um deles. Sem ler a lista, nada roda.
+async fn cliente_reservado(st: &ExecucoesState, pedido: &Inicio) -> Result<bool, Box<Response>> {
+    let (cadernos, tenant) = (st.areas.cadernos.clone(), pedido.quem.tenant.clone());
+    let lida = tokio::task::spawn_blocking(move || {
+        crate::cerebro_reservados::valer(&cadernos, &tenant).map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    if let Err(erro) = lida {
+        tracing::error!(erro, "não li os clientes que não saem do computador");
+        return Err(Box::new(problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "clientes-reservados",
+            "Não comecei",
+            "não consegui ler a lista de clientes que não saem deste computador, e sem ela algo \
+             deles poderia sair"
+                .to_string(),
+        )));
+    }
+    if zylos_egress::reservado::fechada() {
+        return Ok(true);
+    }
+    let Some(conversa) = pedido
+        .conversa_id
+        .clone()
+        .filter(|_| zylos_egress::reservado::ha())
+    else {
+        return Ok(false);
+    };
+    let quem = pedido.quem.clone();
+    let na_memoria = st.execucoes.iter().any(|x| {
+        x.execucao.lock().is_ok_and(|e| {
+            e.reservada
+                && e.tenant == quem.tenant
+                && e.conversa_id.as_deref() == Some(conversa.as_str())
+        })
+    });
+    let Some(banco) = st.banco.clone().filter(|_| !na_memoria) else {
+        return Ok(na_memoria);
+    };
+    let ultima =
+        tokio::task::spawn_blocking(move || banco.ultima_de(&quem.tenant, &quem.dono, &conversa));
+    Ok(match ultima.await {
+        Ok(Ok(e)) => e.is_some_and(|e| e.reservada),
+        // Sem saber, não sai.
+        _ => true,
+    })
+}
+
 pub(crate) async fn iniciar(
     st: &ExecucoesState,
     nome: &str,
@@ -3921,6 +3985,7 @@ pub(crate) async fn iniciar_ajustado(
             ajustes.recuperacao = Some(fonte_recuperacao(st, nome, &pedido));
         }
     }
+    let reservada = cliente_reservado(st, &pedido).await?;
     let mut m = montar(
         st,
         &pedido.quem.tenant,
@@ -4138,6 +4203,7 @@ pub(crate) async fn iniciar_ajustado(
     execucao.aninhada = pedido.cliente.aninhada;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
+    execucao.reservada = reservada;
     execucao.pai_id = pedido.pai.map(|p| p.0);
     execucao.worktree = pedido.fim.worktree.clone();
     execucao.escolha = escolha;

@@ -34,6 +34,8 @@ use axum::{Json, Router};
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use zylos_agente::duravel::ErroBanco;
+use zylos_agente::{corrigido, EstadoExecucao, Execucao};
 use zylos_cerebro::cabecalho::Tipo;
 use zylos_cerebro::cofre::{dobrar, Autor, Cerebro, Nova, Pagina};
 use zylos_cerebro::escritor::Escritor;
@@ -52,6 +54,8 @@ const MAX_ANEXO: usize = 30 * MB;
 const MAX_LISTA: usize = 200;
 const MAX_SUGESTOES: usize = 8;
 const LETRAS_DO_TRECHO: usize = 160;
+/// Como a busca única chama o caderno.
+pub(crate) const LUGAR: &str = "caderno";
 
 /// Os cérebros abertos, um por tenant.
 pub struct Cadernos {
@@ -188,6 +192,10 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/cerebro/paginas/:id/voltar", post(post_voltar))
         .route("/cerebro/paginas/:id/versoes", get(get_versoes))
         .route("/cerebro/paginas/:id/versoes/:versao", get(get_versao))
+        .route(
+            "/cerebro/paginas/:id/respostas-antigas",
+            get(get_respostas_antigas),
+        )
         .route("/cerebro/clientes", get(get_clientes))
         .route("/cerebro/sugestoes", get(get_sugestoes))
         .route("/cerebro/anexos", anexos)
@@ -408,6 +416,59 @@ async fn get_pagina(
     Ok(Json(achada).into_response())
 }
 
+/// F110.5: as respostas que usaram um trecho desta página que depois mudou, com a frase de antes
+/// e a de agora. Só as execuções gravadas com a origem de cada frase entram.
+async fn get_respostas_antigas(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
+    let qual = id.clone();
+    let pagina = no_cerebro(&st.areas.cadernos, &quem, move |c| c.ler(&qual)).await?;
+    let Some(banco) = st.banco.clone() else {
+        return Ok(Json(json!({ "respostas": [] })).into_response());
+    };
+    let achadas = tokio::task::spawn_blocking(move || {
+        let atual = format!("{}\n{}", pagina.titulo, pagina.corpo);
+        let execucoes = banco.que_citaram(&quem.tenant, LUGAR, &id)?;
+        let respostas = execucoes
+            .iter()
+            .filter(|e| e.estado == EstadoExecucao::Concluida);
+        Ok::<_, ErroBanco>(
+            respostas
+                .filter_map(|e| resposta_antiga(&e.escondida(), &id, &atual))
+                .collect::<Vec<_>>(),
+        )
+    });
+    let respostas = achadas
+        .await
+        .map_err(|e| falhou(&e.to_string()))?
+        .map_err(|e| falhou(&e.to_string()))?;
+    Ok(Json(json!({ "respostas": respostas })).into_response())
+}
+
+fn resposta_antiga(e: &Execucao, pagina: &str, atual: &str) -> Option<Value> {
+    let mudou: Vec<Value> = e
+        .origens
+        .citados()
+        .filter(|(_, t)| t.lugar == LUGAR && t.id == pagina)
+        .filter_map(|(frase, t)| {
+            let m = corrigido::usou_o_antigo(frase, &t.trecho, atual)?;
+            Some(json!({ "frase": frase, "antes": m.antes, "agora": m.agora }))
+        })
+        .collect();
+    (!mudou.is_empty()).then(|| {
+        json!({
+            "execucao_id": e.id,
+            "conversa_id": e.conversa_id,
+            "bot": e.bot,
+            "em": e.criada_em,
+            "pergunta": e.tarefa.chars().take(LETRAS_DO_TRECHO).collect::<String>(),
+            "mudou": mudou,
+        })
+    })
+}
+
 #[derive(Deserialize)]
 struct Gravacao {
     versao: i64,
@@ -595,8 +656,15 @@ async fn get_versao(
 }
 
 async fn get_clientes(State(st): State<Areas>, quem: Identidade) -> Result<Response, Response> {
-    let clientes = no_cerebro(&st.cadernos, &quem, Cerebro::clientes).await?;
-    Ok(Json(json!({ "clientes": clientes })).into_response())
+    let pasta = st.cadernos.pasta_do_tenant(&quem.tenant);
+    let v = no_cerebro(&st.cadernos, &quem, move |c| {
+        Ok(json!({
+            "clientes": c.clientes()?,
+            "reservados": crate::cerebro_reservados::ler(&pasta)?,
+        }))
+    })
+    .await?;
+    Ok(Json(v).into_response())
 }
 
 #[derive(Deserialize)]

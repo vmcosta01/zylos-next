@@ -350,6 +350,8 @@ fn continuar_cadeia(ultimo: &str, recibos: &[Recibo]) -> Result<(), String> {
 pub enum Bloqueio {
     SemConsentimento,
     ProcessoParaRemoto(String),
+    /// F110.4: o texto é de um cliente que só pode ir a modelo deste computador.
+    ClienteReservado(&'static str),
     NaoGravou(String),
 }
 
@@ -359,6 +361,8 @@ pub enum Bloqueio {
 ///   sem gravar nada.
 /// - Provedor de IA remoto + número de processo (CNJ) no corpo →
 ///   `Err(ProcessoParaRemoto(motivo))` sem gravar nada (63.10).
+/// - Provedor de IA remoto + cliente reservado → `Err(ClienteReservado(motivo))` sem gravar nada
+///   (F110.4).
 /// - Sensível + falha de gravação → `Err(NaoGravou)`.
 /// - Não sensível + falha de gravação → `Ok(recibo)` e aviso via `eprintln!`.
 pub fn antes_de_enviar(
@@ -374,10 +378,11 @@ pub fn antes_de_enviar(
     // 63.10: número de processo (CNJ) não sai para provedor de IA remoto.
     if destino.tipo == TipoDestino::ProvedorIa {
         let corpo = String::from_utf8_lossy(dados);
-        if let Err(motivo) = crate::processo::exigir_local(
-            &corpo,
-            crate::processo::endereco_local(&destino.endereco),
-        ) {
+        let local = crate::processo::endereco_local(&destino.endereco);
+        if !local && crate::reservado::conferir(&corpo) {
+            return Err(Bloqueio::ClienteReservado(crate::reservado::MOTIVO));
+        }
+        if let Err(motivo) = crate::processo::exigir_local(&corpo, local) {
             return Err(Bloqueio::ProcessoParaRemoto(motivo));
         }
     }

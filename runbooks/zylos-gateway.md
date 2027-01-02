@@ -211,7 +211,7 @@ Um runbook executável deste componente existe em
 
 1. Confira se o gateway responde: `curl http://127.0.0.1:3000/api/v1/health`. Se não responder, suba o gateway com `cargo run -p zylos-gateway` ou pelo daemon.
 2. Para ver o estado completo, use `GET /api/v1/health/detalhada`. Só quem administra a instalação pode ler. O comando `zylos-cli status` também mostra o estado do gateway e dos subsistemas.
-3. Para fazer um backup, chame `POST /api/v1/sistema/backup`. O `.zip` fica na pasta de dados. Guarde-o como se guarda a senha, porque ele leva o `cofre.senha`.
+3. Para fazer um backup, chame `POST /api/v1/sistema/backup`. A cópia fica na pasta de dados: um `.zip` aberto ou, depois de trancar com um código em Preferências, um arquivo `.zylos` cifrado. Guarde a aberta como se guarda a senha, porque ela leva o `cofre.senha`.
    - No app, os bots, o `provedores.toml`, os gatilhos e o `agentes_acp.toml` ficam em `.zylos`, na pasta do usuário, fora da pasta de dados. O backup leva todos, em `fora-da-pasta/`. O mesmo vale para o que `ZYLOS_BOTS_DIR`, `ZYLOS_PROVEDORES`, `ZYLOS_GATILHOS_DIR` e `ZYLOS_AGENTES_ACP` puserem fora dela.
    - Vão junto os segredos dos gatilhos e qualquer chave escrita à mão na pasta de um bot. Não vão: as chaves dos provedores (ficam no cofre do sistema ou no `.env` do Hermes), os logins do navegador dos bots e, no app, a `aprovacao.chave`. O resto de `.zylos` também fica de fora, como as buscas de DJEN, processos e jurisprudência feitas pela linha de comando.
 4. Para restaurar, pare o gateway e use `zylos-gateway dados restaurar <arquivo.zip>`. A pasta atual fica guardada ao lado, como `<pasta>.antes-<data>`, e só então o backup é extraído.
@@ -228,6 +228,8 @@ Um runbook executável deste componente existe em
 | `GET /api/v1/health` | Saber se o gateway está de pé (público e curto) |
 | `GET /api/v1/health/detalhada` | Versão, uptime, pasta de dados, bancos, executores, provedores (só o nome), aprovações pendentes e `vigia` |
 | `POST /api/v1/sistema/backup` | Grava o `.zip` de backup na pasta de dados |
+| `POST /api/v1/sistema/copia/codigo` | Sorteia um código de recuperação e mostra uma vez, sem gravar |
+| `POST /api/v1/sistema/copia/trancar` `{"codigo": "..."}` | Tranca as cópias com esse código |
 | `POST /api/v1/sistema/encerrar` | Encerra limpo o gateway |
 | `zylos-gateway dados restaurar <arquivo.zip>` | Restaura um backup com o gateway parado |
 | `zylos-cli status` | Estado do gateway e dos subsistemas |
@@ -255,7 +257,7 @@ Um runbook executável deste componente existe em
 
 ### Limites e riscos
 
-- O backup leva o `cofre.senha`. Quem tem o `.zip` abre o cofre. Guarde-o como senha.
+- O backup leva o `cofre.senha`. Quem tem um `.zip` aberto abre o cofre. A cópia trancada só abre neste computador ou com o código de recuperação; sem os dois, ninguém a abre.
 - O backup deixa fora `modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, `navegador-bots/` (logins dos bots), logs e arquivos `-wal`/`-shm`. Esses itens não voltam com a restauração.
 - Restaurar é com o gateway parado. Restaurar com ele ligado pode deixar banco e pasta misturados.
 - O encerramento limpo espera as conexões abertas até o prazo. Se o prazo acabar, o gateway sai mesmo assim.

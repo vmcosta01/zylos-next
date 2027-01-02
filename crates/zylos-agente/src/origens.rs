@@ -49,6 +49,9 @@ const MAX_SUSPEITAS: usize = 8;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trecho {
     pub marca: String,
+    /// Como o lugar encontra o original de novo.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     #[serde(default)]
     pub lugar: String,
     #[serde(default)]
@@ -57,6 +60,13 @@ pub struct Trecho {
     pub data: String,
     #[serde(default)]
     pub trecho: String,
+}
+
+/// Uma frase entregue e o trecho que ela cita.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usada {
+    pub marca: String,
+    pub frase: String,
 }
 
 /// O que a execução sabe das buscas que fez, guardado com ela.
@@ -70,6 +80,9 @@ pub struct Origens {
     /// A resposta já voltou ao modelo por causa das origens.
     #[serde(default)]
     pub voltou: bool,
+    /// F110.5: o que a resposta entregue citou, para achar as que usaram um texto corrigido.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usadas: Vec<Usada>,
 }
 
 impl Origens {
@@ -90,6 +103,7 @@ impl Origens {
             let s = |k: &str| f[k].as_str().unwrap_or_default().to_string();
             let t = Trecho {
                 marca: s("marca"),
+                id: s("id"),
                 lugar: s("colecao"),
                 titulo: f["onde"]
                     .as_str()
@@ -105,6 +119,12 @@ impl Origens {
         }
         let sobra = self.trechos.len().saturating_sub(MAX_TRECHOS);
         self.trechos.drain(..sobra);
+    }
+
+    /// As frases entregues com o trecho que cada uma citou.
+    pub fn citados(&self) -> impl Iterator<Item = (&str, &Trecho)> {
+        let usadas = self.usadas.iter();
+        usadas.filter_map(|u| Some((u.frase.as_str(), self.achar(&u.marca)?)))
     }
 
     fn achar(&self, marca: &str) -> Option<&Trecho> {
@@ -136,7 +156,7 @@ static CONTA: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Os números do texto, com `5 mil` valendo 5000.
-fn valores(texto: &str) -> BTreeSet<String> {
+pub(crate) fn valores(texto: &str) -> BTreeSet<String> {
     let t = MIL.replace_all(texto, |c: &Captures| {
         let vezes = if c[2].eq_ignore_ascii_case("mil") {
             1_000.0
@@ -798,7 +818,32 @@ pub fn decidir(o: &mut Origens, texto: &str, p: Problemas) -> Decisao {
         o.voltou = true;
         return Decisao::Voltar(nota(&p, o), p);
     }
+    o.usadas = usadas(o, texto, &p);
     Decisao::Entregar(entregar(o, texto, &p), p)
+}
+
+/// As frases que saem na entrega com origem conhecida.
+fn usadas(o: &Origens, texto: &str, p: &Problemas) -> Vec<Usada> {
+    if p.nao_achou {
+        return Vec::new();
+    }
+    let mut v = Vec::new();
+    for c in citadas(texto) {
+        let frase = c.dito();
+        if p.fora.contains(&linha(&frase, MAX_LISTA)) {
+            continue;
+        }
+        v.extend(
+            c.marcas
+                .iter()
+                .filter(|m| o.achar(m).is_some())
+                .map(|m| Usada {
+                    marca: m.to_string(),
+                    frase: frase.clone(),
+                }),
+        );
+    }
+    v
 }
 
 /// Ferramentas que não trazem informação de fora dos registros da pessoa.

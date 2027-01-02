@@ -150,6 +150,21 @@ pub fn verificacoes(
             checar(FILA_PRS, intervalo * 3 + Duration::from_secs(2 * 3_600)),
         );
     }
+    if crate::esquecidos::ha_pendente(pasta) {
+        saida.insert(
+            "esquecer_de_novo".into(),
+            HealthCheck::new(
+                "marcador_verificacao",
+                "esquecer_de_novo",
+                Severity::Critical,
+                "nome_esquecido_voltou",
+                Some(
+                    "uma cópia antiga foi restaurada e os nomes esquecidos ainda não saíram".into(),
+                ),
+                0,
+            ),
+        );
+    }
     saida
 }
 

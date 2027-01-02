@@ -183,6 +183,12 @@ CREATE TABLE IF NOT EXISTS orientacoes (
   criada_em TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orientacoes_execucao ON orientacoes(execucao_id);
+CREATE TABLE IF NOT EXISTS citados (
+  lugar TEXT NOT NULL,
+  fonte TEXT NOT NULL,
+  execucao_id TEXT NOT NULL,
+  PRIMARY KEY (lugar, fonte, execucao_id)
+) WITHOUT ROWID;
 ";
 
 /// Versão do esquema. A 2 (fase F16) põe `tenant` e `dono` em cada execução.
@@ -415,6 +421,12 @@ impl Banco {
                 "DELETE FROM orientacoes WHERE execucao_id = ?1",
                 params![e.id],
             )?;
+            for (_, t) in e.origens.citados().filter(|(_, t)| !t.id.is_empty()) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO citados (lugar, fonte, execucao_id) VALUES (?1, ?2, ?3)",
+                    params![t.lugar, t.id, e.id],
+                )?;
+            }
         } else {
             for chave in &e.orientacoes_recebidas {
                 tx.execute("DELETE FROM orientacoes WHERE chave = ?1", params![chave])?;
@@ -747,6 +759,28 @@ impl Banco {
             v.push(Gravada { execucao, eventos });
         }
         v.reverse();
+        Ok(v)
+    }
+
+    /// F110.5: as execuções terminadas do tenant cuja resposta citou esta fonte, da mais nova
+    /// para a mais velha.
+    pub fn que_citaram(
+        &self,
+        tenant: &str,
+        lugar: &str,
+        fonte: &str,
+    ) -> Result<Vec<Execucao>, ErroBanco> {
+        let c = self.conn();
+        let mut q = c.prepare(
+            "SELECT e.corpo_json FROM citados c JOIN execucoes e ON e.id = c.execucao_id
+             WHERE c.lugar = ?1 AND c.fonte = ?2 AND e.tenant = ?3
+             ORDER BY e.criada_em DESC",
+        )?;
+        let corpos = q.query_map(params![lugar, fonte, tenant], |l| l.get::<_, String>(0))?;
+        let mut v = Vec::new();
+        for corpo in corpos {
+            v.push(serde_json::from_str(&corpo?)?);
+        }
         Ok(v)
     }
 

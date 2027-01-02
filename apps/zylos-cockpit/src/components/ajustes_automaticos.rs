@@ -4,6 +4,8 @@
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::copia_trancada::{CopiaTrancada, Situacao};
+
 const CAMINHO: &str = "/api/v1/ajustes";
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -58,6 +60,8 @@ struct Resposta {
     /// RFC 3339; `None` = nenhuma cópia ainda.
     #[serde(default)]
     ultima_copia: Option<String>,
+    #[serde(flatten)]
+    situacao: Situacao,
 }
 
 /// Monta o corpo do PUT a partir dos campos da tela. Os limites, quem confere é o gateway.
@@ -95,7 +99,7 @@ fn montar_envio(
 }
 
 /// "2026-12-25T12:00:00Z" na hora do computador; texto que não é data volta como veio.
-fn data_local(rfc3339: &str) -> String {
+pub(super) fn data_local(rfc3339: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(rfc3339).map_or_else(
         |_| rfc3339.to_string(),
         |d| {
@@ -117,6 +121,7 @@ pub fn AjustesAutomaticos() -> impl IntoView {
     let resposta_direta = RwSignal::new(false);
     let travado = RwSignal::new(TravadoPor::default());
     let ultima = RwSignal::new(None::<String>);
+    let situacao = RwSignal::new(Situacao::default());
     let erro = RwSignal::new(None::<String>);
     let salvo = RwSignal::new(false);
     let ocupado = RwSignal::new(false);
@@ -133,6 +138,7 @@ pub fn AjustesAutomaticos() -> impl IntoView {
         resposta_direta.try_set(r.ajustes.resposta_direta);
         travado.try_set(r.travado_por);
         ultima.try_set(r.ultima_copia);
+        situacao.try_set(r.situacao);
         erro.try_set(None);
         carregado.try_set(true);
     };
@@ -191,6 +197,7 @@ pub fn AjustesAutomaticos() -> impl IntoView {
                         Some(d) => crate::tf!("Última cópia: {}", "Last backup: {}", data_local(&d)),
                         None => crate::t!("Nenhuma cópia feita ainda.", "No backup made yet.").to_string(),
                     }}</p>
+                    <CopiaTrancada situacao />
                     {move || travado.get().copia.map(|nome| view! {
                         <p class="muted" data-teste="copia-travada">
                             {crate::t!("Definido por uma variável do sistema neste computador (", "Set by a system variable on this computer (")}

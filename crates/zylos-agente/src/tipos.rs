@@ -805,6 +805,9 @@ pub struct Execucao {
     /// Os trechos que a busca única trouxe e a resposta pode citar (F89.5).
     #[serde(default, skip_serializing_if = "crate::origens::Origens::vazio")]
     pub origens: crate::origens::Origens,
+    /// F110.4: leu algo de um cliente que não sai do computador; só modelo local responde.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reservada: bool,
     /// 68.15: quais conferências de conteúdo já devolveram a resposta ao modelo.
     #[serde(default, skip_serializing_if = "crate::conferencia::Estado::vazio")]
     pub conferencia: crate::conferencia::Estado,

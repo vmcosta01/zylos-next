@@ -55,6 +55,7 @@ pub mod contexto;
 pub mod contrato;
 pub mod coordenacao;
 pub mod coorte;
+pub mod corrigido;
 pub mod cuidadoso;
 pub mod decisao_forma;
 pub mod decisor_ponte;
@@ -615,6 +616,7 @@ impl Execucao {
             trava: None,
             citacoes: None,
             origens: Default::default(),
+            reservada: false,
             conferencia: Default::default(),
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
@@ -2909,6 +2911,12 @@ impl Agente {
     /// ambiente (F40.12) entram aqui também (antes só entravam em [`Agente::executar`], e as
     /// execuções do gateway nunca os viam; aceite de 2026-12-08).
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        let fechada = Arc::new(e.reservada.into());
+        let tudo = Box::pin(self.executar_do_comeco(e, cancelar));
+        zylos_egress::reservado::na_execucao(fechada, tudo).await;
+    }
+
+    async fn executar_do_comeco(&self, e: &mut Execucao, cancelar: CancellationToken) {
         let ligadas =
             contaminacoes::da_execucao(&e.aprovacao, self.cerebro.modelo(), &self.contaminacoes);
         contaminacoes::juntar(&mut e.contaminacoes, &ligadas);
@@ -3015,6 +3023,12 @@ impl Agente {
         cancelar: CancellationToken,
         caiu: bool,
     ) {
+        let fechada = Arc::new(e.reservada.into());
+        let tudo = Box::pin(self.seguir_dali(e, cancelar, caiu));
+        zylos_egress::reservado::na_execucao(fechada, tudo).await;
+    }
+
+    async fn seguir_dali(&self, e: &mut Execucao, cancelar: CancellationToken, caiu: bool) {
         if caiu {
             if let Err(motivo) = self.conferir_depois_da_queda(e) {
                 e.erro = Some(motivo);
@@ -3061,6 +3075,17 @@ impl Agente {
 
     /// Continua uma execução que aguardava aprovação.
     pub async fn retomar(
+        &self,
+        e: &mut Execucao,
+        decisao: Decisao,
+        cancelar: CancellationToken,
+    ) -> Result<(), ErroAgente> {
+        let fechada = Arc::new(e.reservada.into());
+        let tudo = Box::pin(self.retomar_dali(e, decisao, cancelar));
+        zylos_egress::reservado::na_execucao(fechada, tudo).await
+    }
+
+    async fn retomar_dali(
         &self,
         e: &mut Execucao,
         mut decisao: Decisao,
@@ -3536,6 +3561,7 @@ impl Agente {
     }
 
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
+        e.reservada |= zylos_egress::reservado::fechada();
         e.atualizada_em = Utc::now();
         for o in &self.observadores {
             o.evento(ev, e).await;
@@ -4144,6 +4170,13 @@ impl Agente {
                     if let Some(p) = e.passos.get_mut(i) {
                         p.detalhe = json!({"falha": classe, "explicacao": classe.em_texto()});
                     }
+                    let dito = zylos_pensar::erro_do_provedor(erro).to_string();
+                    if zylos_egress::reservado::e_desta_trava(&dito) {
+                        e.erro = Some(zylos_egress::reservado::MOTIVO.into());
+                        return self
+                            .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
+                            .await;
+                    }
                     // Uma resposta quebrada pode ser tropeço: vale o mesmo que a vazia (252).
                     if classe == zylos_pensar::falhas::ClasseFalha::RespostaEstranha
                         && ilegiveis < LIMITE_VAZIAS
@@ -4151,11 +4184,7 @@ impl Agente {
                         ilegiveis += 1;
                         continue;
                     }
-                    e.erro = Some(format!(
-                        "{}: {}",
-                        classe.em_texto(),
-                        zylos_pensar::erro_do_provedor(erro)
-                    ));
+                    e.erro = Some(format!("{}: {dito}", classe.em_texto()));
                     return self
                         .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
                         .await;

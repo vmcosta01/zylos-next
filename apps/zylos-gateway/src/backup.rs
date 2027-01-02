@@ -9,8 +9,9 @@
 //!   no app, os bots ficam em `.zylos`, na pasta do usuário, e voltam para lá;
 //! - `manifesto.json`: formato, versão do zylos, data e o `user_version` de cada banco.
 //!
-//! O `.zip` leva o `cofre.senha` (sem ela o cofre não abre na restauração): guarde o backup
-//! como se guarda a senha. Vão também os segredos dos gatilhos e qualquer chave que a pessoa tenha
+//! Com o código de recuperação guardado, a cópia sai trancada, num arquivo `.zylos` com esse
+//! mesmo `.zip` dentro ([`crate::backup_chave`]). Sem ele, sai aberta e leva o `cofre.senha`
+//! (sem ela o cofre não abre na restauração): guarde a cópia como se guarda a senha. Vão também os segredos dos gatilhos e qualquer chave que a pessoa tenha
 //! escrito na pasta de um bot. As chaves dos provedores não vão: ficam no cofre do sistema ou no
 //! `.env` do Hermes.
 //!
@@ -18,11 +19,14 @@
 //! dos bancos), guarda a pasta atual ao lado (`<pasta>.antes-<data>`) e só então extrai.
 //! Restaurar é com o gateway parado: `zylos-gateway dados restaurar <arquivo.zip>`.
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use zylos_evolucao::copia_segura;
+use zylos_vault::copia::Escritor;
 
+use crate::backup_chave::{self, Guardada};
 use crate::backup_lugares::Lugares;
 
 /// Formato do manifesto.
@@ -46,6 +50,8 @@ const PASTAS_FORA: &[&str] = &[
     // F32.14: sessões abertas de sites. O Chrome trava os arquivos em uso, e quem tivesse o
     // `.zip` entraria nos sites; depois de restaurar, a pessoa entra de novo.
     "navegador-bots",
+    // F110.1: a chave que tranca a cópia não pode ir dentro dela.
+    backup_chave::ARQUIVO,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -141,7 +147,7 @@ fn da_peca(nome: &str, lugar: &Path) -> Result<Vec<Entrada>, String> {
 }
 
 /// Cria o arquivo da cópia. Ele leva senhas: só o dono lê.
-fn criar_zip(destino: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn criar_arquivo(destino: &Path) -> std::io::Result<std::fs::File> {
     let mut op = std::fs::OpenOptions::new();
     op.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -186,20 +192,39 @@ fn escrever(
             lista.extend(da_peca);
         }
     }
-    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    // O próprio destino pode estar dentro da pasta (backups/ fica fora, mas por garantia).
+    let pular = [destino, destino_final];
     if let Some(m) = destino.parent() {
         std::fs::create_dir_all(m).map_err(|e| e.to_string())?;
     }
-    let f = criar_zip(destino).map_err(|e| format!("{}: {e}", destino.display()))?;
-    let mut z = zip::ZipWriter::new(f);
+    let f = criar_arquivo(destino).map_err(|e| format!("{}: {e}", destino.display()))?;
+    let Some((chave, fechadura)) = backup_chave::tranca(pasta)? else {
+        let (m, f) = compactar(zip::ZipWriter::new(f), &lista, pecas_de_fora, &pular)?;
+        f.sync_all().map_err(|e| e.to_string())?;
+        return Ok(m);
+    };
+    // Nada em claro passa pelo destino, que pode ser um pendrive.
+    let e = Escritor::novo(f, &chave, &fechadura).map_err(|e| e.to_string())?;
+    let (m, e) = compactar(zip::ZipWriter::new_stream(e), &lista, pecas_de_fora, &pular)?;
+    let f = e.into_inner().terminar().map_err(|e| e.to_string())?;
+    f.sync_all().map_err(|e| e.to_string())?;
+    Ok(m)
+}
+
+fn compactar<W: Write + Seek>(
+    mut z: zip::ZipWriter<W>,
+    lista: &[Entrada],
+    fora: Vec<String>,
+    pular: &[&Path],
+) -> Result<(Manifesto, W), String> {
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     let op = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
     let mut bancos = Vec::new();
     let mut n = 0;
-    for (origem, rel) in &lista {
-        // O próprio destino pode estar dentro da pasta (backups/ fica fora, mas por garantia).
-        if origem == destino_final || origem == destino {
+    for (origem, rel) in lista {
+        if pular.contains(&origem.as_path()) {
             continue;
         }
         let eh_banco = rel.extension().is_some_and(|x| x == "db");
@@ -236,13 +261,13 @@ fn escrever(
         criado_em: chrono::Utc::now().to_rfc3339(),
         bancos,
         arquivos: n,
-        fora: pecas_de_fora,
+        fora,
     };
     z.start_file(MANIFESTO, op).map_err(|e| e.to_string())?;
     z.write_all(&serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    z.finish().map_err(|e| e.to_string())?;
-    Ok(m)
+    let w = z.finish().map_err(|e| e.to_string())?;
+    Ok((m, w))
 }
 
 /// 63.18: pasta dos marcadores de verificação, dentro da pasta de dados.
@@ -253,20 +278,80 @@ pub fn pasta_marcadores(pasta: &Path) -> PathBuf {
 /// Nome da verificação do backup no marcador.
 pub const VERIFICACAO_BACKUP: &str = "backup";
 
-/// 63.18: faz o backup, confere que o `.zip` abre com o mesmo manifesto e grava o marcador
-/// (verificou ok ou verificou e falhou). Sem marcador recente, a saúde detalhada avisa.
+/// Final do nome da cópia que não passou na conferência. Só a última fica, e ela não conta como
+/// cópia nem apaga as boas.
+const COM_DEFEITO: &str = ".com-defeito";
+
+/// F110.2: relê a cópia inteira e abre cada banco. Arquivo cortado, banco estragado ou faltando
+/// reprova.
+pub fn conferir(pasta: &Path, arquivo: &Path, gravado: &Manifesto) -> Result<(), String> {
+    let mut a = backup_chave::abrir(arquivo, pasta, &|| None)?;
+    if ler_manifesto(&mut a.zip)? != *gravado {
+        return Err("o manifesto lido de volta do backup não bate com o gravado".into());
+    }
+    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (mut arquivos, mut bancos) = (0, 0);
+    for i in 0..a.zip.len() {
+        let mut e = a.zip.by_index(i).map_err(|e| e.to_string())?;
+        let nome = e.name().map_err(|e| e.to_string())?.into_owned();
+        if nome == MANIFESTO {
+            continue;
+        }
+        arquivos += 1;
+        let Some(banco) = gravado.bancos.iter().find(|b| b.nome == nome) else {
+            // Ler até o fim confere a soma de cada arquivo.
+            std::io::copy(&mut e, &mut std::io::sink()).map_err(|e| format!("{nome}: {e}"))?;
+            continue;
+        };
+        bancos += 1;
+        let copia = tmp.path().join("banco.db");
+        let mut w = criar_arquivo(&copia).map_err(|e| e.to_string())?;
+        std::io::copy(&mut e, &mut w).map_err(|e| format!("{nome}: {e}"))?;
+        drop(w);
+        conferir_banco(&copia, banco.user_version).map_err(|e| format!("{nome}: {e}"))?;
+    }
+    if arquivos != gravado.arquivos || bancos != gravado.bancos.len() {
+        return Err(format!(
+            "a cópia tem {arquivos} de {} arquivos e {bancos} de {} bancos",
+            gravado.arquivos,
+            gravado.bancos.len()
+        ));
+    }
+    Ok(())
+}
+
+fn conferir_banco(arquivo: &Path, user_version: i64) -> Result<(), String> {
+    let olhar = || -> rusqlite::Result<(String, i64)> {
+        let c = rusqlite::Connection::open_with_flags(
+            arquivo,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let estado = c.query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))?;
+        Ok((
+            estado,
+            c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
+        ))
+    };
+    match olhar() {
+        Ok((estado, v)) if estado == "ok" && v == user_version => Ok(()),
+        Ok((estado, _)) if estado != "ok" => Err(format!("banco estragado ({estado})")),
+        Ok((_, v)) => Err(format!("versão {v} do banco, e não {user_version}")),
+        Err(e) => Err(format!("o banco não abre ({e})")),
+    }
+}
+
+/// 63.18 e F110.2: faz o backup, confere ([`conferir`]) e grava o marcador (verificou ok ou
+/// verificou e falhou). Sem marcador recente, a saúde detalhada avisa. Devolve onde a cópia
+/// ficou: o final do nome de `destino` muda se ela sai trancada.
 pub fn fazer_e_marcar(
     pasta: &Path,
     lugares: &Lugares,
     destino: &Path,
-) -> Result<Manifesto, String> {
-    let r = fazer(pasta, lugares, destino).and_then(|m| {
-        let lido = manifesto(destino)?;
-        if lido == m {
-            Ok(m)
-        } else {
-            Err("o manifesto lido de volta do backup não bate com o gravado".into())
-        }
+) -> Result<(PathBuf, Manifesto), String> {
+    let r = backup_chave::com_o_final_certo(pasta, destino).and_then(|destino| {
+        let m = fazer(pasta, lugares, &destino)?;
+        conferir_ou_separar(pasta, &destino, &m)?;
+        Ok((destino, m))
     });
     let estado = zylos_sentinel::marcador::Estado::Verificou { ok: r.is_ok() };
     if let Err(e) =
@@ -275,6 +360,27 @@ pub fn fazer_e_marcar(
         tracing::warn!("não gravei o marcador do backup: {e}");
     }
     r
+}
+
+/// A cópia reprovada troca de nome, para não passar por boa nem empurrar as boas para fora.
+fn conferir_ou_separar(pasta: &Path, arquivo: &Path, m: &Manifesto) -> Result<(), String> {
+    let Err(e) = conferir(pasta, arquivo, m) else {
+        return Ok(());
+    };
+    if let Some(mae) = arquivo.parent() {
+        for velha in com_defeito(mae) {
+            let _ = std::fs::remove_file(velha);
+        }
+    }
+    let separada = PathBuf::from(format!("{}{COM_DEFEITO}", arquivo.display()));
+    let onde = match std::fs::rename(arquivo, &separada) {
+        Ok(()) => format!("ficou separada em {}", separada.display()),
+        Err(_) => {
+            let _ = std::fs::remove_file(arquivo);
+            "foi apagada".into()
+        }
+    };
+    Err(format!("a cópia não passou na conferência e {onde}: {e}"))
 }
 
 /// `a.b.c[-x]` → (a, b, c); o que não for número conta 0.
@@ -288,10 +394,16 @@ fn versao(v: &str) -> (u64, u64, u64) {
     )
 }
 
-/// Lê só o manifesto do backup.
-pub fn manifesto(arquivo: &Path) -> Result<Manifesto, String> {
-    let f = std::fs::File::open(arquivo).map_err(|e| format!("{}: {e}", arquivo.display()))?;
-    let mut z = zip::ZipArchive::new(f).map_err(|e| format!("não é um backup do zylos: {e}"))?;
+/// Lê só o manifesto do backup. `pasta` e `codigo`: veja [`backup_chave::abrir`].
+pub fn manifesto(
+    arquivo: &Path,
+    pasta: &Path,
+    codigo: &dyn Fn() -> Option<String>,
+) -> Result<Manifesto, String> {
+    ler_manifesto(&mut backup_chave::abrir(arquivo, pasta, codigo)?.zip)
+}
+
+fn ler_manifesto<R: Read + Seek>(z: &mut zip::ZipArchive<R>) -> Result<Manifesto, String> {
     let mut s = String::new();
     z.by_name(MANIFESTO)
         .map_err(|_| "backup sem manifesto.json".to_string())?
@@ -393,16 +505,17 @@ fn conferir_versao(m: &Manifesto) -> Result<(), String> {
 
 /// Restaura `arquivo` em `pasta` e as peças de fora nos `lugares`; a peça que aqui fica dentro
 /// da pasta de dados volta para dentro dela. O que havia em cada lugar vai para
-/// `<lugar>.antes-<data>`. O primeiro [`Posto`] é a pasta de dados.
+/// `<lugar>.antes-<data>`. O primeiro [`Posto`] é a pasta de dados. O texto, se vier, é um aviso
+/// para a pessoa ([`crate::esquecidos::ao_restaurar`]).
 pub fn restaurar(
     arquivo: &Path,
     pasta: &Path,
     lugares: &Lugares,
-) -> Result<(Manifesto, Vec<Posto>), String> {
-    let m = manifesto(arquivo)?;
+    codigo: &dyn Fn() -> Option<String>,
+) -> Result<(Manifesto, Vec<Posto>, Option<String>), String> {
+    let backup_chave::Aberta { zip: mut z, chave } = backup_chave::abrir(arquivo, pasta, codigo)?;
+    let m = ler_manifesto(&mut z)?;
     conferir_versao(&m)?;
-    let f = std::fs::File::open(arquivo).map_err(|e| e.to_string())?;
-    let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
     // Extrai ao lado e troca no fim: uma falha no meio não deixa nada pela metade.
     let nova = ao_lado(pasta)?;
     let mut de_fora = Vec::new();
@@ -442,6 +555,17 @@ pub fn restaurar(
         let mut w = std::fs::File::create(&alvo).map_err(|e| e.to_string())?;
         std::io::copy(&mut e, &mut w).map_err(|e| e.to_string())?;
     }
+    let chave_da_copia = chave.as_ref().map(|(c, _)| c.clone());
+    // A chave daqui continua valendo; num computador novo, vale a da cópia.
+    let da_copia = chave.map(|(chave, fechadura)| Guardada {
+        chave,
+        fechadura: Some(fechadura),
+    });
+    if let Some(g) = Guardada::ler(pasta).unwrap_or_default().or(da_copia) {
+        g.gravar(nova.path())?;
+    }
+    let aviso =
+        crate::esquecidos::ao_restaurar(pasta, nova.path(), chave_da_copia.as_ref(), &m.criado_em)?;
     let mut pares = vec![(nova.path().to_path_buf(), pasta.to_path_buf())];
     pares.extend(
         de_fora
@@ -451,7 +575,7 @@ pub fn restaurar(
     let postos = trocar(&pares)?;
     // A pasta saiu de onde estava: não há mais nada temporário para apagar.
     let _ = nova.keep();
-    Ok((m, postos))
+    Ok((m, postos, aviso))
 }
 
 /// 63.11: backup agendado e espelho num segundo lugar que se recusa a encolher. A variável
@@ -513,26 +637,54 @@ pub fn agenda(
     })
 }
 
-/// Os `.zip` de backup automático (`zylos-AAAAMMDD-HHMMSS.zip`), do mais velho ao mais novo.
-fn zips_de_backup(pasta_backups: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(pasta_backups)
+/// A data no nome de uma cópia automática: `zylos-AAAAMMDD-HHMMSS` e o final.
+fn data_da_copia(p: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
+    let n = p.file_name()?.to_str()?.strip_prefix("zylos-")?;
+    let ts = [backup_chave::ABERTA, backup_chave::TRANCADA]
+        .iter()
+        .find_map(|f| n.strip_suffix(f))?;
+    let d = chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S").ok()?;
+    Some(d.and_utc())
+}
+
+fn arquivos_de(pasta: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(pasta)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_prefix("zylos-"))
-                .and_then(|n| n.strip_suffix(".zip"))
-                .is_some_and(|ts| {
-                    chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S").is_ok()
-                })
-        })
+}
+
+/// As cópias automáticas, abertas e trancadas, da mais velha à mais nova.
+pub fn copias(pasta_backups: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = arquivos_de(pasta_backups)
+        .filter(|p| data_da_copia(p).is_some())
         .collect();
     v.sort();
     v
+}
+
+/// As que não passaram na conferência.
+fn com_defeito(pasta_backups: &Path) -> Vec<PathBuf> {
+    arquivos_de(pasta_backups)
+        .filter(|p| data_do_defeito(p).is_some())
+        .collect()
+}
+
+fn data_do_defeito(p: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
+    data_da_copia(Path::new(p.to_str()?.strip_suffix(COM_DEFEITO)?))
+}
+
+/// A data da última cópia reprovada, se nenhuma boa veio depois.
+pub fn ultima_com_defeito(pasta_backups: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
+    let d = com_defeito(pasta_backups)
+        .iter()
+        .filter_map(|p| data_do_defeito(p))
+        .max()?;
+    ultima_copia(pasta_backups)
+        .is_none_or(|boa| boa < d)
+        .then_some(d)
 }
 
 /// Uma volta da agenda: faz o backup se o último tem mais de `horas`, apaga os automáticos
@@ -544,7 +696,14 @@ pub fn rodada(
     agora: chrono::DateTime<chrono::Utc>,
 ) -> Result<String, String> {
     let pasta_backups = pasta.join("backups");
-    let ultimo = ultima_copia(&pasta_backups);
+    backup_chave::trancar_as_abertas(&pasta_backups, pasta)?;
+    let trancada = backup_chave::tranca(pasta)?.is_some();
+    let so = |r: &Path| !trancada || data_da_copia(r).is_some();
+    if let Some(espelho) = a.espelho.as_deref().filter(|_| trancada) {
+        trancar_o_espelho(pasta, espelho, &so)?;
+    }
+    // A reprovada também conta: refazer tudo a cada 10 minutos não conserta o banco.
+    let ultimo = ultima_copia(&pasta_backups).max(ultima_com_defeito(&pasta_backups));
     // Relógio que voltou (zip "do futuro") não pode travar a agenda: aí faz a cópia.
     if ultimo.is_some_and(|u| {
         let d = agora - u;
@@ -553,12 +712,13 @@ pub fn rodada(
         return Ok("backup recente; nada a fazer".into());
     }
     let destino = pasta_backups.join(format!("zylos-{}.zip", agora.format("%Y%m%d-%H%M%S")));
+    let destino = backup_chave::com_o_final_certo(pasta, &destino)?;
     // Relógio que voltou para um segundo que já tem cópia: não sobrescreve a cópia.
     if destino.exists() {
         return Ok("backup recente; nada a fazer".into());
     }
-    let m = fazer_e_marcar(pasta, lugares, &destino)?;
-    let zips = zips_de_backup(&pasta_backups);
+    let (destino, m) = fazer_e_marcar(pasta, lugares, &destino)?;
+    let zips = copias(&pasta_backups);
     let sobra = zips.len().saturating_sub(a.manter);
     for velho in &zips[..sobra] {
         if let Err(e) = std::fs::remove_file(velho) {
@@ -571,11 +731,12 @@ pub fn rodada(
         m.arquivos
     );
     if let Some(espelho) = &a.espelho {
-        let t = zylos_evolucao::copia_segura::espelhar(
+        let t = copia_segura::espelhar(
             &pasta_backups,
             espelho,
-            zylos_evolucao::copia_segura::Limites::default(),
+            copia_segura::Limites::default(),
             false,
+            &so,
         )
         .map_err(|e| format!("{feito}; espelho recusado: {e}"))?;
         feito.push_str(&format!("; espelhado ({} arquivos)", t.arquivos));
@@ -583,15 +744,23 @@ pub fn rodada(
     Ok(feito)
 }
 
-/// A data do `.zip` mais novo de `pasta_backups`, ou `None` se não há cópia.
+/// Tranca as cópias abertas que o espelho já tinha, e mede o espelho de novo: só as trancadas
+/// contam, e a cópia seguinte não parece ter encolhido.
+fn trancar_o_espelho(
+    pasta: &Path,
+    espelho: &Path,
+    so: &dyn Fn(&Path) -> bool,
+) -> Result<(), String> {
+    backup_chave::trancar_as_abertas(&copia_segura::anterior(espelho), pasta)?;
+    if backup_chave::trancar_as_abertas(espelho, pasta)? > 0 {
+        copia_segura::medir_de_novo(espelho, so)?;
+    }
+    Ok(())
+}
+
+/// A data da cópia mais nova de `pasta_backups`, ou `None` se não há cópia.
 pub fn ultima_copia(pasta_backups: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
-    zips_de_backup(pasta_backups).last().and_then(|p| {
-        let n = p.file_name()?.to_str()?;
-        let ts = n.strip_prefix("zylos-")?.strip_suffix(".zip")?;
-        chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d-%H%M%S")
-            .ok()
-            .map(|d| d.and_utc())
-    })
+    copias(pasta_backups).last().and_then(|p| data_da_copia(p))
 }
 
 /// Roda a agenda enquanto o gateway estiver de pé (confere a cada 10 minutos). Relê ambiente
@@ -644,9 +813,10 @@ fn restaurar_comando(
     lugares: &Lugares,
     arquivo: &Path,
     sim: bool,
+    codigo: &dyn Fn() -> Option<String>,
 ) -> Result<String, String> {
     if !sim {
-        let m = manifesto(arquivo)?;
+        let m = manifesto(arquivo, pasta, codigo)?;
         let de_fora = m.fora.iter().filter_map(|n| lugares.de_fora(n));
         let mut texto = format!(
             "trocaria o conteúdo de {} pelo do backup de {} (versão {})",
@@ -673,7 +843,7 @@ fn restaurar_comando(
     if gateway_no_ar(pasta) {
         return Err("o gateway está no ar; feche o zylos antes de restaurar".into());
     }
-    let (m, postos) = restaurar(arquivo, pasta, lugares)?;
+    let (m, postos, aviso) = restaurar(arquivo, pasta, lugares, codigo)?;
     let mut texto = format!("restaurado do backup da versão {}", m.versao_zylos);
     for p in &postos {
         texto.push_str(&format!("\n  {}", p.lugar.display()));
@@ -682,6 +852,9 @@ fn restaurar_comando(
         }
     }
     texto.push_str(&sem_os_bots(&m, lugares));
+    if let Some(a) = aviso {
+        texto.push_str(&format!("\n  atenção: {a}"));
+    }
     Ok(texto)
 }
 
@@ -695,6 +868,14 @@ fn sem_os_bots(m: &Manifesto, lugares: &Lugares) -> String {
         ),
         _ => String::new(),
     }
+}
+
+/// O código de recuperação, digitado: como argumento, ele ficaria no histórico do terminal.
+fn pedir_codigo() -> Option<String> {
+    eprintln!("esta cópia está trancada. Digite o código de recuperação e aperte Enter:");
+    let mut linha = String::new();
+    std::io::stdin().read_line(&mut linha).ok()?;
+    Some(linha.trim().to_string()).filter(|l| !l.is_empty())
 }
 
 /// F18.4: `zylos-gateway dados backup [saida.zip]` e `zylos-gateway dados restaurar <arquivo.zip>`.
@@ -711,7 +892,7 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
             let destino = saida
                 .map(PathBuf::from)
                 .unwrap_or_else(|| destino_padrao(&pasta));
-            fazer_e_marcar(&pasta, &lugares, &destino).map(|m| {
+            fazer_e_marcar(&pasta, &lugares, &destino).map(|(destino, m)| {
                 format!(
                     "backup feito: {} ({} bancos, {} arquivos)",
                     destino.display(),
@@ -725,6 +906,7 @@ pub fn linha_de_comando(args: &[String]) -> Option<i32> {
             &lugares,
             Path::new(arq),
             args.get(3).map(String::as_str) == Some("--sim"),
+            &pedir_codigo,
         ),
         _ => Err(
             "uso: zylos-gateway dados backup [saida.zip] | dados restaurar <arquivo.zip> --sim"
@@ -760,6 +942,70 @@ mod testes {
         );
     }
 
+    /// Refaz o `.zip` com um arquivo trocado, ou sem ele.
+    fn mexer(zip: &Path, nome: &str, novo: Option<&[u8]>) {
+        let mut de = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+        let mut para = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for i in 0..de.len() {
+            let mut e = de.by_index(i).unwrap();
+            let n = e.name().unwrap().into_owned();
+            let mut b = Vec::new();
+            e.read_to_end(&mut b).unwrap();
+            if n == nome {
+                let Some(novo) = novo else { continue };
+                b = novo.to_vec();
+            }
+            para.start_file(n, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            para.write_all(&b).unwrap();
+        }
+        std::fs::write(zip, para.finish().unwrap().into_inner()).unwrap();
+    }
+
+    #[test]
+    fn copia_com_banco_estragado_reprova_e_nao_conta_como_copia() {
+        let a = tempfile::tempdir().unwrap();
+        let banco = a.path().join("metas.db");
+        let c = rusqlite::Connection::open(&banco).unwrap();
+        c.execute_batch("CREATE TABLE t(x); CREATE INDEX i ON t(x);")
+            .unwrap();
+        for n in 0..2000 {
+            c.execute("INSERT INTO t VALUES (?1)", [n]).unwrap();
+        }
+        drop(c);
+        std::fs::write(a.path().join("nota.txt"), "nota").unwrap();
+        let copias = a.path().join("backups");
+        let zip = copias.join("zylos-20270101-100000.zip");
+        let m = fazer(a.path(), &Lugares::default(), &zip).unwrap();
+        let pasta = a.path();
+        conferir(pasta, &zip, &m).unwrap();
+
+        let boa = std::fs::read(&zip).unwrap();
+        let mut estragado = std::fs::read(&banco).unwrap();
+        let meio = estragado.len() / 2;
+        estragado[meio..meio + 4096].fill(0xAA);
+        for (nome, novo) in [
+            ("metas.db", Some(&estragado[..])),
+            ("metas.db", Some(&b"nada"[..])),
+            ("metas.db", None),
+            ("nota.txt", None),
+        ] {
+            std::fs::write(&zip, &boa).unwrap();
+            mexer(&zip, nome, novo);
+            let e = conferir(pasta, &zip, &m).unwrap_err();
+            assert!(!e.contains("manifesto"), "{e}");
+        }
+
+        mexer(&zip, "nota.txt", None);
+        let e = conferir_ou_separar(pasta, &zip, &m).unwrap_err();
+        assert!(e.contains("com-defeito"), "{e}");
+        assert_eq!(ultima_copia(&copias), None);
+        assert!(ultima_com_defeito(&copias).is_some());
+        // Uma cópia boa mais nova encerra o aviso.
+        std::fs::write(copias.join("zylos-20270102-100000.zip"), &boa).unwrap();
+        assert!(ultima_com_defeito(&copias).is_none());
+    }
+
     #[test]
     fn restaurar_sem_sim_nao_muda_nada() {
         let mae = tempfile::tempdir().unwrap();
@@ -771,7 +1017,8 @@ mod testes {
         std::fs::write(pasta.join("marcador"), "original").unwrap();
         let zip = mae.path().join("b.zip");
         fazer(&origem, &Lugares::default(), &zip).unwrap();
-        let recusa = restaurar_comando(&pasta, &Lugares::default(), &zip, false).unwrap_err();
+        let recusa =
+            restaurar_comando(&pasta, &Lugares::default(), &zip, false, &|| None).unwrap_err();
         assert!(recusa.contains("rode de novo com --sim"), "{recusa}");
         assert_eq!(
             std::fs::read_to_string(pasta.join("marcador")).unwrap(),
@@ -870,7 +1117,7 @@ mod testes {
         fazer(a.path(), &Lugares::default(), &zip).unwrap();
 
         let destino = a.path().join("voltou");
-        restaurar(&zip, &destino, &Lugares::default()).unwrap();
+        restaurar(&zip, &destino, &Lugares::default(), &|| None).unwrap();
         assert!(destino.join("cerebro/.zylos/busca.db").is_file());
         let voltou = Cerebro::abrir(&destino.join("cerebro")).unwrap();
         assert_eq!(voltou.ler(&id).unwrap().corpo, pagina.corpo);
@@ -895,13 +1142,13 @@ mod testes {
             m.arquivos, 2,
             "banco e bot; modelos/, backups/ e os logins ficam fora"
         );
-        assert_eq!(manifesto(&zip).unwrap(), m);
+        assert_eq!(manifesto(&zip, a.path(), &|| None).unwrap(), m);
 
         let b = tempfile::tempdir().unwrap();
         let destino = b.path().join("dados");
         std::fs::create_dir_all(&destino).unwrap();
         std::fs::write(destino.join("velho.txt"), "x").unwrap();
-        let (_, postos) = restaurar(&zip, &destino, &Lugares::default()).unwrap();
+        let (_, postos, _) = restaurar(&zip, &destino, &Lugares::default(), &|| None).unwrap();
         let antes = postos[0]
             .antes
             .clone()
@@ -968,14 +1215,14 @@ mod testes {
         gravar(casa.join("bots/novo/bot.toml"), "só deste computador");
         gravar(casa.join("provedores.toml"), "antigas");
 
-        let previa = restaurar_comando(&dados, &lugares, &zip, false).unwrap_err();
+        let previa = restaurar_comando(&dados, &lugares, &zip, false, &|| None).unwrap_err();
         assert!(
             previa.contains(&format!("{}", casa.join("bots").display())),
             "{previa}"
         );
         assert_eq!(ler(casa.join("provedores.toml")), "antigas");
 
-        let (_, postos) = restaurar(&zip, &dados, &lugares).unwrap();
+        let (_, postos, _) = restaurar(&zip, &dados, &lugares, &|| None).unwrap();
         assert!(dados.join("desktop.json").is_file());
         assert!(!dados.join(FORA).exists());
         assert_eq!(ler(casa.join("bots/analista/bot.toml")), "em uso");
@@ -998,7 +1245,7 @@ mod testes {
         let a = tempfile::tempdir().unwrap();
         let zip = copia_do_app(a.path());
         let d = a.path().join("ensaio");
-        let (_, postos) = restaurar(&zip, &d, &Lugares::default()).unwrap();
+        let (_, postos, _) = restaurar(&zip, &d, &Lugares::default(), &|| None).unwrap();
         assert_eq!(postos.len(), 1);
         assert_eq!(ler(d.join("bots/analista/bot.toml")), "em uso");
         assert_eq!(ler(d.join("provedores.toml")), "fichas");
@@ -1027,7 +1274,7 @@ mod testes {
         gravar(casa.join("bots/analista/bot.toml"), "atual");
         let zip = t.path().join("z.zip");
         fazer(&dados, &Lugares::default(), &zip).unwrap();
-        let r = restaurar_comando(&dados, &lugares, &zip, true).unwrap();
+        let r = restaurar_comando(&dados, &lugares, &zip, true, &|| None).unwrap();
         assert!(r.contains("não traz os bots"), "{r}");
         assert_eq!(ler(casa.join("bots/analista/bot.toml")), "atual");
     }
@@ -1049,7 +1296,7 @@ mod testes {
         let zip = a.path().join("b.zip");
         fazer(a.path(), &Lugares::default(), &zip).unwrap();
         // Reescreve o manifesto com uma versão do futuro.
-        let mut m = manifesto(&zip).unwrap();
+        let mut m = manifesto(&zip, a.path(), &|| None).unwrap();
         m.versao_zylos = "99.0.0".into();
         let novo = a.path().join("futuro.zip");
         let mut z = zip::ZipWriter::new(std::fs::File::create(&novo).unwrap());
@@ -1058,7 +1305,7 @@ mod testes {
         z.write_all(&serde_json::to_vec(&m).unwrap()).unwrap();
         z.finish().unwrap();
         let destino = a.path().join("restaurado");
-        let e = restaurar(&novo, &destino, &Lugares::default()).unwrap_err();
+        let e = restaurar(&novo, &destino, &Lugares::default(), &|| None).unwrap_err();
         assert!(e.contains("mais nova"), "{e}");
         assert!(!destino.exists(), "nada mudou");
     }
@@ -1085,7 +1332,7 @@ mod testes {
         z.start_file("../fora.txt", op).unwrap();
         z.write_all(b"x").unwrap();
         z.finish().unwrap();
-        let e = restaurar(&zip, &a.path().join("d"), &Lugares::default()).unwrap_err();
+        let e = restaurar(&zip, &a.path().join("d"), &Lugares::default(), &|| None).unwrap_err();
         assert!(e.contains("recusado"), "{e}");
         assert!(!a.path().join("fora.txt").exists());
     }
@@ -1187,7 +1434,7 @@ mod testes {
             .unwrap();
             assert!(r.contains("backup feito"), "{r}");
         }
-        assert_eq!(zips_de_backup(&a.path().join("backups")).len(), 2);
+        assert_eq!(copias(&a.path().join("backups")).len(), 2);
         let r = rodada(
             a.path(),
             &Lugares::default(),
@@ -1210,7 +1457,7 @@ mod testes {
             .join(".testemunha.json")
             .exists());
         // A pasta de backups some: o espelho recusa trocar a cópia boa.
-        for z in zips_de_backup(&a.path().join("backups")) {
+        for z in copias(&a.path().join("backups")) {
             std::fs::remove_file(z).unwrap();
         }
         std::fs::write(a.path().join("backups/zylos-20000101-000000.zip"), "").unwrap();

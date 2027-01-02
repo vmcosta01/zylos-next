@@ -39,8 +39,11 @@ async fn get_ajustes(quem: Identidade) -> Response {
 }
 
 fn mostrar(ajustes: &Ajustes) -> Response {
-    let ultima =
-        crate::backup::ultima_copia(&crate::dados::caminho("backups")).map(|d| d.to_rfc3339());
+    let copias = crate::dados::caminho("backups");
+    let ultima = crate::backup::ultima_copia(&copias).map(|d| d.to_rfc3339());
+    let defeito = crate::backup::ultima_com_defeito(&copias).map(|d| d.to_rfc3339());
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let tranca = crate::backup_chave::tranca(&casa);
     Json(json!({
         "ajustes": ajustes,
         "travado_por": {
@@ -49,6 +52,9 @@ fn mostrar(ajustes: &Ajustes) -> Response {
             "resumo_antes": travado_por("ZYLOS_RESUMO_ANTES"),
         },
         "ultima_copia": ultima,
+        "copia_com_defeito": defeito,
+        "copia_trancada": matches!(tranca, Ok(Some(_))),
+        "copia_erro": tranca.err(),
     }))
     .into_response()
 }

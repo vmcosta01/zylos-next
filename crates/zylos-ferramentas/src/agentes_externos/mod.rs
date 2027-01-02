@@ -819,6 +819,13 @@ impl Ferramenta for DelegarCodigo {
         if tarefa.is_empty() {
             return Err(ErroFerramenta::ArgumentosInvalidos("tarefa vazia".into()));
         }
+        // F110.4: o agente externo usa um modelo de fora.
+        if zylos_egress::reservado::conferir(&tarefa) {
+            return Err(ErroFerramenta::falhou(
+                "esta conversa usa dados de um cliente que não pode sair deste computador, e este \
+                 agente usa um modelo de fora. Faça a tarefa aqui, sem ele.",
+            ));
+        }
         let permissoes = match a["permissoes"].as_str() {
             Some(p) => Permissoes::de_texto(p)
                 .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos(format!("permissoes {p:?}")))?,

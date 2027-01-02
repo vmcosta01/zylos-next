@@ -2925,3 +2925,20 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
+
+## F110. Cópia trancada, cliente que não sai do computador e memória conferida (aprovada pelo Victor em 2027-01-02, 6 itens, ~14 dias)
+
+Vem da leitura de parte do código do Girru (Dpro-at/Girru, MIT). Entram ideias, escritas de novo em Rust; nenhum código dele foi copiado. O estudo achou duas falhas no zylos: a cópia de segurança era um `.zip` aberto com a senha do cofre dentro, e voltar uma cópia antiga trazia de volta o nome que a pessoa tinha mandado esquecer.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 110.1 | **Cópia de segurança trancada.** O arquivo sai cifrado depois que a pessoa guarda um código de recuperação. Aceite: sem o código, a cópia não abre em outro computador e a chave não está nela; com o código, volta inteira; as cópias antigas continuam abrindo. | P1 | 4 |
+| 110.2 | **Cópia testada.** Depois de gravar, o zylos abre cada banco da cópia e confere. Aceite: uma cópia com um banco estragado de propósito é recusada e avisada. | P1 | 1 |
+| 110.3 | **Esquecido continua esquecido.** A volta de uma cópia antiga aplica de novo os pedidos de esquecer. Aceite: esquecer um cliente fictício, voltar a cópia da véspera e não achar o nome em nenhum banco nem arquivo de texto; a lista dos pedidos não guarda o nome às claras. | P1 | 2 |
+| 110.4 | **Cliente que não sai do computador.** Uma marca por cliente: o que é dele só vai para modelo que roda no computador. Sem modelo local, o zylos diz que não pode responder. Aceite: com um modelo de fora falso, nenhum texto do cliente marcado chega a ele, nem por busca, resumo ou juiz. | P1 | 4 |
+| 110.5 | **Aviso de resposta com dado antigo.** Quando a pessoa corrige uma nota, o zylos lista as respostas que usaram o texto de antes. Aceite: só elas aparecem, e a lista fica vazia quando não há nenhuma. | P1 | 2 |
+| 110.6 | **Pergunta respondida vira prova.** O que o zylos não soube e a pessoa respondeu é perguntado de novo à noite, só na busca, sem modelo. Aceite: esconder uma resposta de propósito e receber o aviso com o motivo, sem nenhuma chamada a modelo. | P2 | 1 |
+
+**Ordem.** 110.2, 110.1, 110.3, 110.5, 110.4 e 110.6.

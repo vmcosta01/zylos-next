@@ -24,6 +24,7 @@ pub mod avaliacao_api;
 pub mod avisos;
 pub mod axiom_logging;
 pub mod backup;
+pub mod backup_chave;
 pub mod backup_lugares;
 pub mod bots_api;
 pub mod busca_conversas;
@@ -42,6 +43,8 @@ pub mod cerebro_escrita;
 pub mod cerebro_esquecer;
 pub mod cerebro_ficha;
 pub mod cerebro_levar;
+pub mod cerebro_provas;
+pub mod cerebro_reservados;
 pub mod channels_api;
 pub mod ci_api;
 pub mod ci_repair;
@@ -71,6 +74,7 @@ pub mod editor;
 pub mod empresas_api;
 pub mod encerramento;
 pub mod erros_contrato;
+pub mod esquecidos;
 pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
@@ -721,18 +725,32 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         casa: zylos_pensar::casa_zylos(&bots_api::ambiente),
         ambiente: std::sync::Arc::new(bots_api::ambiente),
     }));
-    let conversas = conversas.merge(cerebro_esquecer::rotas(cerebro_esquecer::Esquecedor {
+    let esquecedor = cerebro_esquecer::Esquecedor {
         st: estado_execucoes.clone(),
         threads: threads.clone(),
         busca,
         dados: zylos_pensar::casa_zylos(&bots_api::ambiente),
         memoria: zylos_ferramentas::memoria::pasta_do_ambiente(&bots_api::ambiente),
-    }));
+    };
+    // F110.4: antes de atender, o zylos já sabe que clientes não saem do computador.
+    tokio::task::block_in_place(|| {
+        cerebro_reservados::valer_todas(&esquecedor.st.areas.cadernos);
+    });
+    // F110.3: uma cópia antiga foi restaurada. Os nomes esquecidos saem antes de o zylos atender.
+    if esquecidos::ha_pendente(&esquecedor.dados) {
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(esquecedor.esquecer_de_novo())
+        });
+    }
+    let conversas = conversas.merge(cerebro_esquecer::rotas(esquecedor));
     let conversas = conversas.merge(limpeza_memoria.unwrap_or_default());
     // F89.7: as páginas que se escrevem, quando a pessoa liga.
     let escrita = cerebro_escrita::Escrita::novo(estado_execucoes.clone(), threads.clone());
     tokio::spawn(cerebro_escrita::manter(escrita.clone()));
     let conversas = conversas.merge(cerebro_escrita::rotas(escrita));
+    // F110.6: o que o zylos não sabia e a pessoa respondeu é perguntado de novo toda noite.
+    tokio::spawn(cerebro_provas::manter(estado_execucoes.clone()));
+    let conversas = conversas.merge(cerebro_provas::rotas(estado_execucoes.clone()));
     let importar_espacos = caderno_importar::rotas(caderno_importar::Importacao {
         notas: handles.memory.clone(),
         espacos: spaces_store,

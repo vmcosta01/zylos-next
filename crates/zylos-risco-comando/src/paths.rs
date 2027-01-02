@@ -23,6 +23,7 @@ const PROTECTED_CREDENTIAL_SUBPATHS: &[&str] = &[
     ".config/gcloud",
     ".zylos/cofre.db",
     ".zylos/cofre.senha",
+    ".zylos/copia.chave",
     ".zylos/cofres",
     ".zylos/tokens.db",
     ".zylos/auditoria.db",

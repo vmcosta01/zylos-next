@@ -345,6 +345,19 @@ impl Clientes {
         }
     }
 
+    /// Tudo o que aponta para `cliente`: os nomes, os apelidos e os números das páginas dele. O
+    /// número que talvez seja de outra pessoa também vem.
+    pub(crate) fn jeitos_de_citar(&self, cliente: &str) -> Vec<String> {
+        let nomes = self.partes.iter().filter(|(_, c)| *c == cliente);
+        let donos = self.donos.iter().filter(|(_, d)| {
+            !d.de_todos && (d.certos.contains(cliente) || d.talvez.contains(cliente))
+        });
+        let numeros = donos.map(|(s, _)| match s {
+            Sinal::Processo(n) | Sinal::Documento(n) | Sinal::Email(n) => n.clone(),
+        });
+        nomes.map(|(n, _)| n.clone()).chain(numeros).collect()
+    }
+
     fn citados(&self, texto: &str) -> BTreeSet<&str> {
         let texto = palavras(texto);
         let mut citados = BTreeSet::new();
