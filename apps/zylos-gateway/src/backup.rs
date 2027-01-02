@@ -4,7 +4,8 @@
 //! - cada banco (`*.db`) copiado com `VACUUM INTO` (cópia consistente com o gateway rodando);
 //! - os outros arquivos da pasta (bots, fluxos, `cofre.senha`, configurações), menos o que é
 //!   cache ou se baixa de novo (`modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs, `-wal`
-//!   e `-shm`) e menos os logins dos bots (`navegador-bots/`);
+//!   e `-shm`), menos os logins dos bots (`navegador-bots/`) e menos a pasta temporária dos
+//!   programas que os bots estão rodando (`.zylos/tmp-*`);
 //! - em `fora-da-pasta/`, o que o zylos usa fora da pasta de dados ([`crate::backup_lugares`]):
 //!   no app, os bots ficam em `.zylos`, na pasta do usuário, e voltam para lá;
 //! - `manifesto.json`: formato, versão do zylos, data e o `user_version` de cada banco.
@@ -72,8 +73,28 @@ fn lateral_de_banco(rel: &Path) -> bool {
     s.ends_with("-wal") || s.ends_with("-shm") || s.ends_with("-journal")
 }
 
+/// Casa descartável de um programa que um bot está rodando: some quando ele termina, e no
+/// Windows os arquivos em uso nem abrem.
+fn casa_de_execucao(rel: &Path) -> bool {
+    let partes: Vec<_> = rel.iter().map(|c| c.to_string_lossy()).collect();
+    partes
+        .windows(2)
+        .any(|p| p[0] == ".zylos" && p[1].starts_with("tmp-"))
+}
+
+/// O que nunca vai, na pasta de dados e nas peças de fora.
+fn passageiro(rel: &Path) -> bool {
+    lateral_de_banco(rel) || casa_de_execucao(rel)
+}
+
+/// Com o zylos ligado, um arquivo pode sumir entre a lista e a cópia: aí ele não existe mais e não
+/// é falha. Erro em arquivo que continua lá ainda derruba a cópia.
+fn sumiu(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn fora(rel: &Path) -> bool {
-    lateral_de_banco(rel)
+    passageiro(rel)
         || rel
             .components()
             .next()
@@ -88,14 +109,21 @@ fn arquivos(
 ) -> std::io::Result<()> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
-        let t = e.file_type()?;
         let p = e.path();
+        let t = match e.file_type() {
+            Ok(t) => t,
+            Err(_) if sumiu(&p) => continue,
+            Err(e) => return Err(e),
+        };
         let rel = p.strip_prefix(raiz).unwrap_or(&p).to_path_buf();
         if t.is_symlink() || fora(&rel) {
             continue;
         }
         if t.is_dir() {
-            arquivos(raiz, &p, fora, v)?;
+            match arquivos(raiz, &p, fora, v) {
+                Err(_) if sumiu(&p) => {}
+                r => r?,
+            }
         } else if t.is_file() {
             v.push(rel);
         }
@@ -131,7 +159,7 @@ fn da_peca(nome: &str, lugar: &Path) -> Result<Vec<Entrada>, String> {
     }
     let mut lista = Vec::new();
     // `PASTAS_FORA` é da pasta de dados: aqui, um bot pode se chamar "modelos".
-    arquivos(lugar, lugar, lateral_de_banco, &mut lista)
+    arquivos(lugar, lugar, passageiro, &mut lista)
         .map_err(|e| format!("{}: {e}", lugar.display()))?;
     lista.sort();
     Ok(lista
@@ -171,12 +199,28 @@ pub fn fazer(pasta: &Path, lugares: &Lugares, destino: &Path) -> Result<Manifest
     Ok(m)
 }
 
+/// Copia o banco com o gateway rodando e devolve o `user_version` dele.
+fn copiar_banco(origem: &Path, copia: &Path) -> rusqlite::Result<i64> {
+    let c =
+        rusqlite::Connection::open_with_flags(origem, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
+    c.execute("VACUUM INTO ?1", [copia.to_string_lossy()])?;
+    Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap_or(0))
+}
+
 fn escrever(
     pasta: &Path,
     lugares: &Lugares,
     destino: &Path,
     destino_final: &Path,
 ) -> Result<Manifesto, String> {
+    let (lista, pecas_de_fora) = listar(pasta, lugares)?;
+    escrever_lista(&lista, pecas_de_fora, destino, destino_final)
+}
+
+/// O que entra na cópia e os nomes das peças de fora que existem.
+fn listar(pasta: &Path, lugares: &Lugares) -> Result<(Vec<Entrada>, Vec<String>), String> {
     let mut lista = da_pasta(pasta)?;
     let mut pecas_de_fora = Vec::new();
     for (nome, lugar) in lugares.iter() {
@@ -186,6 +230,15 @@ fn escrever(
             lista.extend(da_peca);
         }
     }
+    Ok((lista, pecas_de_fora))
+}
+
+fn escrever_lista(
+    lista: &[Entrada],
+    pecas_de_fora: Vec<String>,
+    destino: &Path,
+    destino_final: &Path,
+) -> Result<Manifesto, String> {
     let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
     if let Some(m) = destino.parent() {
         std::fs::create_dir_all(m).map_err(|e| e.to_string())?;
@@ -197,36 +250,32 @@ fn escrever(
         .large_file(true);
     let mut bancos = Vec::new();
     let mut n = 0;
-    for (origem, rel) in &lista {
+    for (i, (origem, rel)) in lista.iter().enumerate() {
         // O próprio destino pode estar dentro da pasta (backups/ fica fora, mas por garantia).
         if origem == destino_final || origem == destino {
             continue;
         }
         let eh_banco = rel.extension().is_some_and(|x| x == "db");
         let ler_de = if eh_banco {
-            let copia = tmp.path().join(format!("b{n}.db"));
-            let c = rusqlite::Connection::open_with_flags(
-                origem,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )
-            .map_err(|e| format!("{}: {e}", rel.display()))?;
-            c.busy_timeout(std::time::Duration::from_secs(5))
-                .map_err(|e| e.to_string())?;
-            c.execute("VACUUM INTO ?1", [copia.to_string_lossy()])
-                .map_err(|e| format!("{}: {e}", rel.display()))?;
-            let uv: i64 = c
-                .query_row("PRAGMA user_version", [], |r| r.get(0))
-                .unwrap_or(0);
-            bancos.push(Banco {
-                nome: nome_zip(rel),
-                user_version: uv,
-            });
+            let copia = tmp.path().join(format!("b{i}.db"));
+            match copiar_banco(origem, &copia) {
+                Ok(user_version) => bancos.push(Banco {
+                    nome: nome_zip(rel),
+                    user_version,
+                }),
+                Err(_) if sumiu(origem) => continue,
+                Err(e) => return Err(format!("{}: {e}", rel.display())),
+            }
             copia
         } else {
             origem.clone()
         };
+        let mut r = match std::fs::File::open(&ler_de) {
+            Ok(r) => r,
+            Err(_) if sumiu(&ler_de) && !eh_banco => continue,
+            Err(e) => return Err(format!("{}: {e}", rel.display())),
+        };
         z.start_file(nome_zip(rel), op).map_err(|e| e.to_string())?;
-        let mut r = std::fs::File::open(&ler_de).map_err(|e| format!("{}: {e}", rel.display()))?;
         std::io::copy(&mut r, &mut z).map_err(|e| e.to_string())?;
         n += 1;
     }
@@ -1164,6 +1213,40 @@ mod testes {
         assert!(r.is_err());
         assert!(!destino.exists());
         assert!(!Path::new(&format!("{}.parcial", destino.display())).exists());
+    }
+
+    /// Um bot trabalhando durante a cópia agendada: a casa do programa fica de fora, e o que some
+    /// entre a lista e a cópia não derruba o resto.
+    #[test]
+    fn arquivo_que_some_no_meio_nao_derruba_a_copia() {
+        let a = tempfile::tempdir().unwrap();
+        let p = a.path();
+        let casa = p.join("bots/ana/.zylos/tmp-1a2b");
+        std::fs::create_dir_all(&casa).unwrap();
+        std::fs::write(casa.join("em-uso.txt"), "x").unwrap();
+        for nome in ["fica.txt", "some.txt"] {
+            std::fs::write(p.join(nome), nome).unwrap();
+        }
+        for nome in ["fica.db", "some.db"] {
+            let c = rusqlite::Connection::open(p.join(nome)).unwrap();
+            c.execute("CREATE TABLE t (x)", []).unwrap();
+        }
+        let (lista, _) = listar(p, &Lugares::default()).unwrap();
+        assert!(!lista.iter().any(|(_, r)| casa_de_execucao(r)), "{lista:?}");
+        std::fs::remove_file(p.join("some.txt")).unwrap();
+        std::fs::remove_file(p.join("some.db")).unwrap();
+
+        let zip = p.join("saida.zip");
+        let m = escrever_lista(&lista, Vec::new(), &zip, &zip).unwrap();
+        assert_eq!(m.arquivos, 2);
+        assert_eq!(m.bancos.len(), 1);
+        let z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        let mut nomes: Vec<_> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
+        nomes.sort_unstable();
+        assert_eq!(nomes, ["fica.db", "fica.txt", MANIFESTO]);
+
+        // A pasta de dados que não existe continua sendo erro, e não uma cópia vazia.
+        assert!(listar(&p.join("nao-existe"), &Lugares::default()).is_err());
     }
 
     #[test]

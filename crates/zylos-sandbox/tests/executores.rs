@@ -226,6 +226,51 @@ async fn casos_comuns_em_todos_os_executores() {
     }
 }
 
+/// A pessoa para a conversa no meio de um laço sem fim: o código para de mexer na pasta logo, e
+/// não só no limite de tempo.
+#[tokio::test(flavor = "multi_thread")]
+async fn desistir_para_o_codigo_em_todos_os_executores() {
+    for e in disponiveis().await {
+        if !suporta(&e, Linguagem::Python) {
+            continue;
+        }
+        let nome = e.nome();
+        let d = tempfile::tempdir().unwrap();
+        let bate = d.path().join("bate.txt");
+        let p = PedidoExecucao {
+            linguagem: Linguagem::Python,
+            codigo: "n = 0\nwhile True:\n    n += 1\n    if n % 20000 == 0:\n        \
+                     open('bate.txt', 'a').write('x')\n"
+                .into(),
+            pasta_trabalho: d.path().to_path_buf(),
+            tempo_limite: Duration::from_secs(120),
+            memoria_bytes: 256 * 1024 * 1024,
+            rede: None,
+        };
+        let tarefa = tokio::spawn(async move { e.executar(&p).await });
+        let comeco = std::time::Instant::now();
+        while !bate.exists() {
+            assert!(!tarefa.is_finished(), "{nome}: o código nem começou");
+            assert!(comeco.elapsed() < Duration::from_secs(110), "{nome}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tarefa.abort();
+        let _ = tarefa.await;
+        // Tirar um contêiner leva alguns segundos.
+        let tamanho = || std::fs::metadata(&bate).unwrap().len();
+        let mut parou = false;
+        for _ in 0..20 {
+            let antes = tamanho();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if tamanho() == antes {
+                parou = true;
+                break;
+            }
+        }
+        assert!(parou, "{nome}: o código continuou depois da desistência");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn wasm_explica_o_que_nao_roda() {
     let e = wasm().await;

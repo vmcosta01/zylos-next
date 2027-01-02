@@ -22,6 +22,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
 use crate::executor::{
     achar_no_path, gravar_codigo, id_curto, Capacidades, Disponibilidade, ErroExecucao, Executor,
@@ -117,6 +118,18 @@ pub(crate) struct Lancamento {
     pub porta_proxy: Option<u16>,
     /// F80.5: serviço que escuta em 127.0.0.1, só na porta dele, e não conecta em lugar nenhum.
     pub servico: Option<Servico>,
+    /// Ligado quando quem pediu a execução desistiu dela (a pessoa parou a conversa).
+    pub desistiu: CancellationToken,
+}
+
+impl Lancamento {
+    /// Por que parar antes do fim, se alguém pediu: a plataforma confere a cada volta.
+    pub(crate) fn parou(&self) -> Option<String> {
+        if self.desistiu.is_cancelled() {
+            return Some("a execução foi cancelada".into());
+        }
+        self.servico.as_ref().and_then(Servico::parou)
+    }
 }
 
 /// O que volta da plataforma.
@@ -702,29 +715,39 @@ async fn rodar_com(
         },
         listar_dev: false,
         sem_console,
+        desistiu: CancellationToken::new(),
     };
     concluir(l, Some(arquivo)).await
 }
 
-/// Roda o que foi preparado, apaga os temporários e traduz o fim.
+/// Roda o que foi preparado, apaga os temporários e traduz o fim. Se quem espera desistir (a
+/// pessoa parou a conversa), o programa morre logo e os temporários saem do mesmo jeito: uma
+/// tarefa bloqueante não para sozinha quando a espera é largada.
 async fn concluir(
     l: Lancamento,
     arquivo: Option<PathBuf>,
 ) -> Result<ResultadoExecucao, ErroExecucao> {
-    let (pasta, temporaria) = (l.pasta.clone(), l.temporaria.clone());
+    let _desistir = l.desistiu.clone().drop_guard();
     let (tempo, memoria_bytes) = (l.tempo_limite.as_secs(), l.memoria_bytes);
-    let r = tokio::task::spawn_blocking(move || plataforma::rodar(&l))
-        .await
-        .map_err(|e| ErroExecucao::Falha(format!("tarefa: {e}")));
-    // O código pode ter trocado `.zylos` por um link durante a execução: só apaga se ela
-    // ainda for uma pasta comum (senão `pasta_zylos_segura` tira o link).
-    if crate::executor::pasta_zylos_segura(&pasta).is_ok() {
-        if let Some(arquivo) = arquivo {
-            let _ = std::fs::remove_file(arquivo);
+    let s = tokio::task::spawn_blocking(move || {
+        // Se desistiram enquanto ela esperava a vez, o programa nem abre.
+        let r = match l.parou() {
+            Some(motivo) => Err(motivo),
+            None => plataforma::rodar(&l),
+        };
+        // O código pode ter trocado `.zylos` por um link durante a execução: só apaga se ela
+        // ainda for uma pasta comum (senão `pasta_zylos_segura` tira o link).
+        if crate::executor::pasta_zylos_segura(&l.pasta).is_ok() {
+            if let Some(arquivo) = arquivo {
+                let _ = std::fs::remove_file(arquivo);
+            }
+            let _ = std::fs::remove_dir_all(&l.temporaria);
         }
-        let _ = std::fs::remove_dir_all(&temporaria);
-    }
-    let s = r?.map_err(ErroExecucao::Falha)?;
+        r
+    })
+    .await
+    .map_err(|e| ErroExecucao::Falha(format!("tarefa: {e}")))?
+    .map_err(ErroExecucao::Falha)?;
     let morto = s.morto_tempo || s.morto_memoria || s.parado.is_some();
     Ok(ResultadoExecucao {
         executor: NOME.into(),
@@ -848,6 +871,7 @@ impl ExecutorNativo {
                 sem_console: false,
                 porta_proxy: None,
                 servico: None,
+                desistiu: CancellationToken::new(),
             },
             None,
         )

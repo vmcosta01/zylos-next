@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
 use crate::ambientes::{Alugado, Ambientes};
 use crate::docker_sandbox::{
@@ -176,18 +177,27 @@ impl Executor for ExecutorDocker {
         std::fs::create_dir_all(&exec).map_err(|e| {
             ErroExecucao::Falha(format!("a pasta da execução da conversa não abriu: {e}"))
         })?;
-        let alugado = ambientes
-            .alugar(conversa, self.config(p, &exec, Some(&casa)))
+        // Também numa tarefa própria: cancelar no meio da criação deixaria um contêiner sem dono.
+        let (ambientes, chave) = (ambientes.clone(), conversa.to_string());
+        let cfg = self.config(p, &exec, Some(&casa));
+        let alugado = tokio::spawn(async move { ambientes.alugar(&chave, cfg).await })
             .await
+            .map_err(|e| ErroExecucao::Falha(format!("tarefa: {e}")))?
             .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?;
         let Some(alugado) = alugado else {
             // Outra chamada desta conversa está no contêiner: roda ao lado, com a mesma casa.
             return self.rodar_descartavel(p, Some(&casa)).await;
         };
-        // Numa tarefa própria: se a chamada for cancelada, o contêiner é devolvido mesmo assim.
+        // Numa tarefa própria: se a chamada for cancelada, o contêiner é devolvido mesmo assim,
+        // e `devolver` mata o que o código deixou rodando.
         let (executor, pedido) = (self.clone(), p.clone());
+        let desistiu = CancellationToken::new();
+        let _desistir = desistiu.clone().drop_guard();
         let tarefa = tokio::spawn(async move {
-            let r = executor.rodar_no_alugado(&alugado, &exec, &pedido).await;
+            let r = tokio::select! {
+                r = executor.rodar_no_alugado(&alugado, &exec, &pedido) => r,
+                () = desistiu.cancelled() => Err(ErroExecucao::Falha(CANCELADA.into())),
+            };
             alugado.devolver().await;
             r
         });
@@ -248,11 +258,19 @@ impl ExecutorDocker {
             })?;
             self.rodar_por(&q, exec.path(), |comando| async move {
                 // Numa tarefa própria: se a chamada for cancelada, o contêiner é destruído
-                // mesmo assim.
+                // mesmo assim, sem esperar o código acabar.
+                let desistiu = CancellationToken::new();
+                let _desistir = desistiu.clone().drop_guard();
                 let tarefa = tokio::spawn(async move {
                     let r = async {
                         sandbox.start().await?;
-                        sandbox.exec(&["sh", "-c", &comando]).await
+                        let comando = ["sh", "-c", &comando];
+                        tokio::select! {
+                            r = sandbox.exec(&comando) => r,
+                            () = desistiu.cancelled() => {
+                                Err(DockerError::ExecutionFailed(CANCELADA.into()))
+                            }
+                        }
                     }
                     .await;
                     let _ = sandbox.destroy().await;
@@ -325,6 +343,8 @@ impl ExecutorDocker {
 }
 
 // ---------------------------------------------------------------- Podman
+
+const CANCELADA: &str = "a execução foi cancelada";
 
 #[derive(Debug, Clone, Default)]
 pub struct ExecutorPodman {
@@ -489,7 +509,9 @@ impl ExecutorPodman {
         let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
         // Folga para baixar a imagem na primeira vez.
         let limite = p.tempo_limite + Duration::from_secs(240);
+        let mut sobra = SobraPodman(Some((podman.clone(), nome.clone())));
         let r = rodar(&podman, &args_ref, limite).await;
+        sobra.0 = None;
         let o = match r {
             Ok(o) => o,
             Err(e) => {
@@ -508,6 +530,22 @@ impl ExecutorPodman {
             morto,
             motivo_morte,
         })
+    }
+}
+
+/// Matar o `podman run` não mata o contêiner: se a chamada for cancelada no meio, quem o tira é
+/// esta guarda.
+struct SobraPodman(Option<(std::path::PathBuf, String)>);
+
+impl Drop for SobraPodman {
+    fn drop(&mut self) {
+        let (Some((podman, nome)), Ok(rt)) = (self.0.take(), tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        rt.spawn(async move {
+            let _ = rodar(&podman, &["rm", "-f", &nome], Duration::from_secs(20)).await;
+        });
     }
 }
 

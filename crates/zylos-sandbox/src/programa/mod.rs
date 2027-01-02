@@ -26,7 +26,7 @@ use wasmtime_wasi::cli::{AsyncStdinStream, AsyncStdoutStream};
 
 use crate::executor::{id_curto, ErroExecucao, Linguagem};
 use crate::executor_wasm::{
-    garantir_runtime, modulo, rodar_modulo_com, Entrada, OpcoesWasm, StdioHost, PYTHON, QUICKJS,
+    garantir_runtime, modulo, rodar_modulo, Entrada, OpcoesWasm, StdioHost, PYTHON, QUICKJS,
 };
 
 /// Marca das linhas do protocolo na saída padrão do programa.
@@ -234,6 +234,8 @@ pub async fn executar_programa(
     let linguagem = pedido.linguagem;
     let (tempo, memoria) = (lim.tempo, lim.memoria_bytes);
     let inicio = Instant::now();
+    let desistiu = tokio_util::sync::CancellationToken::new();
+    let _desistir = desistiu.clone().drop_guard();
     let wasm = tokio::task::spawn_blocking(move || {
         let bytes = std::fs::read(&caminho).map_err(|e| ErroExecucao::Runtime(e.to_string()))?;
         let md = modulo(&bytes, sha, Some(&cache))?;
@@ -246,7 +248,7 @@ pub async fn executar_programa(
             ],
             _ => &[("HOME", "/work")],
         };
-        rodar_modulo_com(
+        rodar_modulo(
             &md,
             &Entrada::Programa { argv },
             Some(&pasta),
@@ -254,6 +256,7 @@ pub async fn executar_programa(
             tempo,
             memoria,
             Some(stdio),
+            desistiu,
         )
     });
 

@@ -768,14 +768,12 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
             morto_memoria = true;
             break;
         }
-        parado = match &l.servico {
-            Some(s) => s
-                .parou()
-                .or_else(|| servico::porta_indevida(pid, s.porta, true)),
+        parado = l.parou().or_else(|| match &l.servico {
+            Some(s) => servico::porta_indevida(pid, s.porta, true),
             None => l
                 .porta_proxy
                 .and_then(|p| servico::porta_indevida(pid, p, false)),
-        };
+        });
         if parado.is_some() {
             break;
         }

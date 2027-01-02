@@ -262,7 +262,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         if r == 0 && unsafe { info.si_pid() } == pid {
             break;
         }
-        parado = l.servico.as_ref().and_then(|s| s.parou());
+        parado = l.parou();
         if parado.is_some() {
             break;
         }
