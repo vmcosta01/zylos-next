@@ -124,6 +124,7 @@ pub(super) async fn rodar(
         ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {linguagem}"))
     })?;
     codigo::recusar_catastrofico(linguagem, codigo, &sessao.cwd)?;
+    zylos_ferramentas::pacotes_comando::recusar_pacote_falso(linguagem, codigo, &sessao.cwd).await?;
 
     let id_ferramenta = format!("terminal-{id_pedido}");
     sessao.ferramenta(&id_ferramenta, &titulo(codigo), "execute", argumentos, &[]);

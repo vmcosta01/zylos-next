@@ -17,6 +17,7 @@ use zylos_assimilator::entrada::{Decisao, Dependencia};
 
 pub const PYPI: &str = "PyPI";
 pub const NPM: &str = "npm";
+pub const CRATES: &str = "crates.io";
 
 const LIMITE_CORPO: usize = 8 * 1024 * 1024;
 const LIMITE_PAGINAS: usize = 10;
@@ -44,6 +45,7 @@ pub struct Osv {
     base_osv: String,
     base_npm: String,
     base_pypi: String,
+    base_crates: String,
     exigir: bool,
 }
 
@@ -58,7 +60,11 @@ impl Osv {
         let exigir = ambiente("ZYLOS_OSV_EXIGIR")
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "sim" | "true"))
             .unwrap_or(false);
-        Self::com_bases(&base_osv, &base_npm, &base_pypi, exigir)
+        let osv = Self::com_bases(&base_osv, &base_npm, &base_pypi, exigir)?;
+        Ok(match ambiente("ZYLOS_OSV_CRATES_URL") {
+            Some(base) => osv.com_crates(&base),
+            None => osv,
+        })
     }
 
     pub fn com_bases(osv: &str, npm: &str, pypi: &str, exigir: bool) -> Result<Self, String> {
@@ -75,8 +81,15 @@ impl Osv {
             base_osv: sem_barra_final(osv),
             base_npm: sem_barra_final(npm),
             base_pypi: sem_barra_final(pypi),
+            base_crates: "https://index.crates.io".to_string(),
             exigir,
         })
+    }
+
+    /// Troca o endereço do índice do crates.io.
+    pub fn com_crates(mut self, base: &str) -> Self {
+        self.base_crates = sem_barra_final(base);
+        self
     }
 
     pub fn exigir(&self) -> bool {
@@ -181,6 +194,7 @@ impl Osv {
                 etiqueta.unwrap_or("latest")
             ),
             PYPI => format!("{}/pypi/{nome}/json", self.base_pypi),
+            CRATES => format!("{}/{}", self.base_crates, caminho_no_indice(nome)),
             outro => return Err(format!("ecossistema desconhecido: {outro}")),
         };
         registrar_saida(&url, b"")?;
@@ -198,10 +212,16 @@ impl Osv {
             return Err(format!("registro {ecossistema} {nome}: status {status}"));
         }
         let texto = ler_corpo(resposta).await?;
-        let valor: Value = serde_json::from_str(&texto)
+        // O índice do crates.io tem uma linha por versão, a mais nova no fim.
+        let texto = match ecossistema {
+            CRATES => texto.trim_end().lines().last().unwrap_or_default(),
+            _ => &texto,
+        };
+        let valor: Value = serde_json::from_str(texto)
             .map_err(|e| format!("registro {ecossistema} {nome}: json inválido: {e}"))?;
         let versao = match ecossistema {
             NPM => valor.get("version").and_then(Value::as_str),
+            CRATES => valor.get("vers").and_then(Value::as_str),
             _ => valor
                 .get("info")
                 .and_then(Value::as_object)
@@ -252,6 +272,42 @@ impl Osv {
         decisao
     }
 
+    /// Cada pacote existe no registro e não está marcado como malicioso?
+    pub async fn instalaveis(&self, deps: &[Dependencia]) -> Instalaveis {
+        let conferidos: Vec<Result<Option<String>, String>> = stream::iter(deps)
+            .map(|dep| self.recusa(dep))
+            .buffered(CONCORRENCIA)
+            .collect()
+            .await;
+        let mut r = Instalaveis::default();
+        for c in conferidos {
+            match c {
+                Ok(recusa) => r.recusados.extend(recusa),
+                Err(motivo) => r.nao_conferidos.push(motivo),
+            }
+        }
+        r
+    }
+
+    async fn recusa(&self, dep: &Dependencia) -> Result<Option<String>, String> {
+        let atual = match self.versao_atual(&dep.ecossistema, &dep.nome, None).await {
+            Err(e) if e.starts_with(NAO_EXISTE) => return Ok(Some(e)),
+            r => r?,
+        };
+        let versao = dep.versao.as_ref().unwrap_or(&atual);
+        let ids = self
+            .avisos(&dep.ecossistema, &dep.nome, Some(versao))
+            .await?;
+        let maus = maliciosos(&ids);
+        Ok((!maus.is_empty()).then(|| {
+            let (nome, onde) = (&dep.nome, &dep.ecossistema);
+            format!(
+                "{nome} {versao} ({onde}) é pacote malicioso: {}",
+                maus.join(", ")
+            )
+        }))
+    }
+
     async fn avisos_dep(&self, dep: &Dependencia) -> Result<Vec<String>, String> {
         if let Some(versao) = &dep.versao {
             return self.avisos(&dep.ecossistema, &dep.nome, Some(versao)).await;
@@ -268,6 +324,24 @@ impl Osv {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+/// O resultado de [`Osv::instalaveis`]: um motivo por pacote.
+#[derive(Debug, Default)]
+pub struct Instalaveis {
+    pub recusados: Vec<String>,
+    pub nao_conferidos: Vec<String>,
+}
+
+/// A pasta de um crate no índice: `a` → `1/a`, `log` → `3/l/log`, `serde` → `se/rd/serde`.
+fn caminho_no_indice(nome: &str) -> String {
+    let nome = nome.to_ascii_lowercase();
+    let parte = |de: usize, ate: usize| nome.get(de..ate).unwrap_or_default();
+    match nome.len() {
+        n @ (1 | 2) => format!("{n}/{nome}"),
+        3 => format!("3/{}/{nome}", parte(0, 1)),
+        _ => format!("{}/{}/{nome}", parte(0, 2), parte(2, 4)),
     }
 }
 
@@ -332,6 +406,9 @@ pub(crate) fn validar_nome(ecossistema: &str, nome: &str) -> Result<(), String> 
         PYPI => nome
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')),
+        CRATES => nome
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
         outro => return Err(format!("ecossistema desconhecido: {outro}")),
     };
     if ok {
