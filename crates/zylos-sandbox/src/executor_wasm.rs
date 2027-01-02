@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
 use wasmtime::{
     Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
     Val,
@@ -397,18 +398,6 @@ pub struct SaidaWasm {
     pub duracao: Duration,
 }
 
-/// Roda um módulo conferido com `/work` montado. Bloqueante: chame de `spawn_blocking`.
-pub fn rodar_modulo(
-    md: &Module,
-    entrada: &Entrada,
-    pasta_trabalho: Option<&Path>,
-    env: &[(&str, &str)],
-    tempo: Duration,
-    memoria_bytes: u64,
-) -> Result<SaidaWasm, ErroExecucao> {
-    rodar_modulo_com(md, entrada, pasta_trabalho, env, tempo, memoria_bytes, None)
-}
-
 /// Entrada e saída padrão ligadas ao host (code mode, F30). A saída padrão do WASM vai para
 /// `saida` e a entrada padrão lê de `entrada`; `tempo_host` acumula o tempo que o host gastou
 /// atendendo o programa, que não conta no tempo-limite do WASM. `prazo_total` corta tudo.
@@ -419,7 +408,13 @@ pub(crate) struct StdioHost {
     pub prazo_total: Duration,
 }
 
-pub(crate) fn rodar_modulo_com(
+/// Roda um módulo conferido com `/work` montado. Bloqueante: chame de `spawn_blocking`, com
+/// `desistiu` ligado quando a espera for largada (a tarefa bloqueante não para sozinha).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "cada um é um limite diferente da execução"
+)]
+pub(crate) fn rodar_modulo(
     md: &Module,
     entrada: &Entrada,
     pasta_trabalho: Option<&Path>,
@@ -427,6 +422,7 @@ pub(crate) fn rodar_modulo_com(
     tempo: Duration,
     memoria_bytes: u64,
     host: Option<StdioHost>,
+    desistiu: CancellationToken,
 ) -> Result<SaidaWasm, ErroExecucao> {
     let m = motor();
     let out = MemoryOutputPipe::new(CAPACIDADE_PIPE);
@@ -465,25 +461,22 @@ pub(crate) fn rodar_modulo_com(
         },
     );
     store.limiter(|s| &mut s.limites);
-    let tiques = (tempo.as_millis() / TIQUE.as_millis()).max(1) as u64 + 1;
-    store.set_epoch_deadline(tiques);
-    if let Some((tempo_host, prazo_total)) = relogio_host {
-        // O relógio do programa para enquanto o host executa as ferramentas: no fim de cada
-        // prazo, desconta o tempo do host e dá mais tiques se ainda sobrar.
-        let comeco = Instant::now();
-        store.epoch_deadline_callback(move |_| {
-            let total = comeco.elapsed();
-            let no_host = Duration::from_nanos(tempo_host.load(Ordering::Relaxed));
-            let dentro = total.saturating_sub(no_host);
-            if dentro >= tempo || total >= prazo_total {
-                return Err(Trap::Interrupt.into());
-            }
-            let resta = (tempo - dentro).min(prazo_total - total);
-            Ok(UpdateDeadline::Continue(
-                (resta.as_millis() / TIQUE.as_millis()).max(1) as u64,
-            ))
-        });
-    }
+    // Uma volta curta: no fim de cada uma, confere se desistiram e se o tempo acabou.
+    store.set_epoch_deadline(1);
+    let comeco = Instant::now();
+    store.epoch_deadline_callback(move |_| {
+        let total = comeco.elapsed();
+        // O relógio do programa para enquanto o host executa as ferramentas.
+        let (no_host, prazo_total) = match &relogio_host {
+            Some((t, prazo)) => (Duration::from_nanos(t.load(Ordering::Relaxed)), *prazo),
+            None => (Duration::ZERO, tempo),
+        };
+        let acabou = total.saturating_sub(no_host) >= tempo || total >= prazo_total;
+        if acabou || desistiu.is_cancelled() {
+            return Err(Trap::Interrupt.into());
+        }
+        Ok(UpdateDeadline::Continue(1))
+    });
 
     let mut linker: Linker<Estado> = Linker::new(&m.engine);
     wasmtime_wasi::preview1::add_to_linker_sync(&mut linker, |s: &mut Estado| &mut s.wasi)
@@ -600,6 +593,8 @@ pub async fn executar_bytes(
     tempo: Duration,
     memoria_bytes: u64,
 ) -> Result<SaidaWasm, ErroExecucao> {
+    let desistiu = CancellationToken::new();
+    let _desistir = desistiu.clone().drop_guard();
     tokio::task::spawn_blocking(move || {
         let sha = sha256_hex(&bytes);
         let md = modulo(&bytes, &sha, None)?;
@@ -610,6 +605,8 @@ pub async fn executar_bytes(
             &[],
             tempo,
             memoria_bytes,
+            None,
+            desistiu,
         )
     })
     .await
@@ -622,6 +619,15 @@ pub async fn executar_bytes(
 const BOOT_PYTHON: &str = "import os,sys;os.chdir('/work');sys.path.insert(0,'/work');\
 p=sys.argv[1];sys.argv=sys.argv[1:];g={'__name__':'__main__','__file__':p};\
 exec(compile(open(p).read(),p,'exec'),g)";
+
+/// Apaga o arquivo do código quando a execução termina, também se ela foi abandonada.
+struct ApagarNoFim(PathBuf);
+
+impl Drop for ApagarNoFim {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ExecutorWasm {
@@ -824,7 +830,11 @@ impl Executor for ExecutorWasm {
         let sha = rt.sha256;
         let (tempo, memoria) = (tempo_codigo, p.memoria_bytes);
         let linguagem = p.linguagem;
+        let desistiu = CancellationToken::new();
+        let _desistir = desistiu.clone().drop_guard();
+        let codigo = ApagarNoFim(p.pasta_trabalho.join(&arquivo));
         let r = tokio::task::spawn_blocking(move || {
+            let _codigo = codigo;
             let bytes =
                 std::fs::read(&caminho).map_err(|e| ErroExecucao::Runtime(e.to_string()))?;
             let md = modulo(&bytes, sha, Some(&cache))?;
@@ -843,11 +853,12 @@ impl Executor for ExecutorWasm {
                 env,
                 tempo,
                 memoria,
+                None,
+                desistiu,
             )
         })
         .await
         .map_err(|e| ErroExecucao::Falha(e.to_string()))?;
-        let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
         let mut s = r?;
         // Módulo que não existe no WASM: explica para o modelo o que fazer.
         if let Some(i) = s.erros.find("ModuleNotFoundError: No module named '") {

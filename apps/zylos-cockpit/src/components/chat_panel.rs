@@ -910,6 +910,23 @@ pub fn ChatPanel() -> impl IntoView {
         }
     });
 
+    // O campo de escrever acompanha o texto até o limite do CSS, também quando quem muda o texto é
+    // o programa: enviar esvazia o campo, e ele volta a uma linha.
+    let campo_ref = NodeRef::<leptos::html::Textarea>::new();
+    Effect::new(move |_| {
+        input_text.track();
+        let Some(campo) = campo_ref.get() else { return };
+        // No próximo quadro, com o texto novo já no campo.
+        request_animation_frame(move || {
+            let estilo = web_sys::HtmlElement::style(&campo);
+            let _ = estilo.set_property("height", "auto");
+            let altura = campo.scroll_height();
+            if altura > 0 && !campo.value().is_empty() {
+                let _ = estilo.set_property("height", &format!("{altura}px"));
+            }
+        });
+    });
+
     // F62.6: a lista segue o fim só quando a pessoa está no fim; quem subiu para ler fica
     // parado mesmo com mensagem crescendo acima; conversa longa desenha só o que aparece.
     let scroll_ref = NodeRef::<leptos::html::Div>::new();
@@ -1947,6 +1964,7 @@ pub fn ChatPanel() -> impl IntoView {
                         }}
                         <super::anexos::ListaAnexos estado=anexos />
                         <textarea
+                            node_ref=campo_ref
                             class="chat-textarea chat2-texto"
                             aria-label={crate::t!("Mensagem para o agente", "Message to the agent")}
                             placeholder={move || if selected_bot.get().is_some() {
@@ -1965,10 +1983,6 @@ pub fn ChatPanel() -> impl IntoView {
                             on:input=move |ev| {
                                 input_text.set(event_target_value(&ev));
                                 sugestao.set(0);
-                                // Cresce com o texto até o limite do CSS.
-                                let el = event_target::<web_sys::HtmlElement>(&ev);
-                                let _ = el.style().set_property("height", "auto");
-                                let _ = el.style().set_property("height", &format!("{}px", el.scroll_height()));
                             }
                             on:keydown=handle_keydown
                             // Sem agente escolhido o campo continua ativo: dá para digitar, usar

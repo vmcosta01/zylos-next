@@ -789,7 +789,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let mut morto_pelo_zylos = false;
     let mut parado: Option<String>;
     loop {
-        parado = l.servico.as_ref().and_then(|s| s.parou());
+        parado = l.parou();
         if parado.is_some() {
             break;
         }

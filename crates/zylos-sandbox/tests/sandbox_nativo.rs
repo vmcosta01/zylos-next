@@ -245,6 +245,40 @@ async fn segredos_do_processo_nao_passam() {
     assert!(!r.saida.contains("chave-que-nao-pode-vazar"));
 }
 
+/// A pessoa para a conversa: a espera é largada no meio, e o programa não pode continuar usando
+/// o computador até o limite de tempo.
+#[tokio::test(flavor = "multi_thread")]
+async fn desistir_mata_o_programa_e_limpa_os_temporarios() {
+    let Some((e, _vez)) = nativo("desistir_mata_o_programa_e_limpa_os_temporarios").await else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let pasta = d.path().to_path_buf();
+    let bate = pasta.join("bate.txt");
+    let codigo = "n = 0\nwhile True:\n    n += 1\n    if n % 20000 == 0:\n        \
+                  open('bate.txt', 'a').write('x')\n";
+    let tarefa = tokio::spawn(async move { py(&e, &pasta, codigo, 120).await });
+    let comeco = std::time::Instant::now();
+    while !bate.exists() {
+        assert!(!tarefa.is_finished(), "o programa nem começou");
+        assert!(comeco.elapsed() < Duration::from_secs(90), "não começou");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tarefa.abort();
+    let _ = tarefa.await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let antes = std::fs::metadata(&bate).unwrap().len();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let depois = std::fs::metadata(&bate).unwrap().len();
+    assert_eq!(antes, depois, "o programa continuou depois da desistência");
+    let sobras: Vec<_> = std::fs::read_dir(d.path().join(".zylos"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(sobras.is_empty(), "ficou em .zylos: {sobras:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn nenhum_processo_sobrevive_ao_fim() {
     let Some((e, _vez)) = nativo("nenhum_processo_sobrevive_ao_fim").await else {
