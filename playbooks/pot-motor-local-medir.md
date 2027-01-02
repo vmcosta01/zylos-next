@@ -75,3 +75,7 @@ O item 62.8 usa um alocador contador no gateway.
 - 34.17b: (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A)
 - 62.8: Medir desempenho sem ruído: contadores de instruções, trocas de contexto e alocações
 - 68.1: Bancada de medição e planejador "cabe ou não cabe" para modelos locais: llmfit
+
+## Ver também
+
+- [Runbook: modelo local e motor próprio, medições na placa (zylos)](../runbooks/rb-zylos-motor-local.md)

@@ -190,6 +190,10 @@ pub trait Executor: Send + Sync {
     async fn verificar_linguagem(&self, _linguagem: Linguagem) -> Disponibilidade {
         self.verificar().await
     }
+    /// O interpretador que vai rodar esta linguagem, quando é um programa deste computador.
+    async fn programa_de(&self, _linguagem: Linguagem) -> Option<PathBuf> {
+        None
+    }
     async fn executar(&self, pedido: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao>;
     /// Quem sabe guardar o ambiente entre chamadas usa a chave da conversa; os outros
     /// rodam do zero.

@@ -118,3 +118,8 @@ Regra de escalonamento (para o agente zylos): se um passo falhar duas vezes segu
 - Índice de documentos: `docs/INDICE.md` (atualizado com `cargo xtask indice`; links checados por `cargo xtask links`).
 - Manifesto de documentos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`.
 - Playbook pai e workflow SOAR correspondentes: não existem ainda para esta fase.
+
+## Ver também
+
+- [POP — Sandboxes Docker para execução de código (Procedimento Operacional Padrão)](../playbooks/pop-docker-sandbox.md)
+- [Fase 4: Sandbox Isolation — Runbook Zylos-Next](fase4-sandbox-isolation.md)

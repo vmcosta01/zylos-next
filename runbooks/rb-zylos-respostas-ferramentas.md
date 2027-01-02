@@ -115,3 +115,8 @@ A medição da 80.8 refez os 11 cenários do oppi em Rust com o modelo falso: 11
 | 80.7 | 🟡 Instrução para trabalho sem ninguém olhando. Em execução agendada, avisar o bot de que ninguém acompanha. Aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda). | `apps/zylos-gateway/tests/planos_gatilhos.rs` |
 | 80.8 | ✅ Medir antes e depois. Os 11 cenários de teste do oppi refeitos em Rust com o modelo falso. Aceite: repetição da 6ª rodada com modelo real: 48 x 48, nenhuma regra acusa piora. | `examples/25_respostas_ferramentas.rs` |
 | 80.10 | 🟡 Imagem com nome. `arquivos.ler` entrega imagens com o nome do arquivo; modelo sem visão recebe aviso. Aceite: medir o item sozinho com modelo real (a 80.8 cobre a lista toda). | `crates/zylos-ferramentas/src/arquivos.rs` e `crates/zylos-pensar/src/conversa.rs` |
+
+## Ver também
+
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)
+- [Runbook: a porta do GitHub (rb-zylos-porta-github)](rb-zylos-porta-github.md)

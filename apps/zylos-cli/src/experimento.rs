@@ -2,7 +2,7 @@
 //!
 //! Roda tudo local, sem passar pelo gateway: monta o git local, os bots (propositor e, se
 //! houver, revisor), chama o laço `rodar` e imprime a tabela. Com `--pr`, faz push do ramo e
-//! abre PR rascunho no github, mas só quando ao menos uma tentativa foi mantida.
+//! abre PR rascunho no github, mas só quando o ganho se repetiu na medida do fim.
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use zylos_evolucao::experimento::bots::{
 };
 use zylos_evolucao::experimento::git::GitLocal;
 use zylos_evolucao::experimento::laco::{
-    ganho_percentual, rodar, tabela_markdown, Bots, Desfecho, Estrategista, Relatorio, Revisor,
+    ganho_percentual, rodar, tabela_markdown, Bots, Estrategista, Relatorio, Revisor,
 };
 use zylos_evolucao::pesquisador::{EstadoItem, Pauta};
 use zylos_prs::forja::{Forja, Github};
@@ -35,7 +35,7 @@ pub struct Opcoes {
     /// Bot que revisa, de modelo diferente do propositor
     #[arg(long)]
     pub revisor: Option<String>,
-    /// Faz push do ramo e abre PR rascunho quando algo foi mantido
+    /// Faz push do ramo e abre PR rascunho quando o ganho se confirma
     #[arg(long)]
     pub pr: bool,
 }
@@ -74,14 +74,10 @@ fn git(raiz: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&s.stdout).trim().to_string())
 }
 
-/// Com `--pr`: push do ramo e PR rascunho, só quando houve ao menos uma Mantida.
+/// Com `--pr`: push do ramo e PR rascunho, só quando o ganho se repetiu na medida do fim (F98.4).
 async fn abrir_pr(o: &Opcoes, raiz: &Path, alvo: &Alvo, r: &Relatorio) -> Result<()> {
-    if !r
-        .linhas
-        .iter()
-        .any(|l| matches!(l.desfecho, Desfecho::Mantida | Desfecho::Simplificada))
-    {
-        println!("nada foi mantido: sem push e sem PR");
+    if !r.pronto_para_pr() {
+        println!("nenhum ganho confirmado na medida do fim: sem push e sem PR");
         return Ok(());
     }
     let url = git(raiz, &["remote", "get-url", "origin"])?;

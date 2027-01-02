@@ -84,6 +84,8 @@ pub struct DecisaoDaCaixa {
     pub motivo: Option<String>,
     /// O prazo venceu com `[aprovacao] ao_expirar = "parar"`: a execução é cancelada.
     pub parar: bool,
+    /// O prazo decidiu, e não uma pessoa: não vira desfecho do decisor (77.3).
+    pub automatica: bool,
 }
 
 /// Decisão (aprovar, motivo) que chegou enquanto o pedido era aberto.
@@ -753,6 +755,7 @@ impl Ponte {
             aprovar: decisao != ApprovalDecision::Refuse,
             motivo,
             parar: false,
+            automatica: false,
         });
     }
 
@@ -779,6 +782,7 @@ impl Ponte {
             aprovar: false,
             motivo: Some("negado por tempo".into()),
             parar: politica == zylos_pensar::bots::AoExpirar::Parar,
+            automatica: true,
         });
         Some(execucao_id)
     }

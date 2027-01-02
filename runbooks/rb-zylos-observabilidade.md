@@ -261,3 +261,11 @@ Entrada: nada. Comando: `curl http://127.0.0.1:3000/sentinel/stats` e `curl http
 | 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes | `crates/zylos-agente/src/rastro.rs` |
 | 63.18 | Aviso quando uma verificação para de rodar | `crates/zylos-sentinel/src/marcador.rs` |
 | 79.6 | Vigia de disco e memória do PC | `crates/zylos-sandbox/src/recursos.rs` e `pesados.rs` |
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md)
+- [POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)](../playbooks/pop-analytics-retention-policy.md)
+- [Runbook — Fase 6: LIVE_COMMUNICATION](fase6-live-communication.md)
+- [Runbook: memória e medição (F39, grupo D)](memoria-e-medicao.md)
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](rb-zylos-avaliacao-juizes.md)

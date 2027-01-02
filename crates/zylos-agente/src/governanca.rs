@@ -113,7 +113,12 @@ fn codigo_por_nome_e_args(nome: &str, a: &serde_json::Value) -> Option<(String, 
                 .get("linguagem")
                 .and_then(|v| v.as_str())
                 .unwrap_or("python");
-            return Some((l.to_string(), c.to_string()));
+            // `codigo.executar_comparado` roda também o `original`: o risco é o dos dois.
+            let c = match a.get("original").and_then(|v| v.as_str()) {
+                Some(original) => format!("{original}\n{c}"),
+                None => c.to_string(),
+            };
+            return Some((l.to_string(), c));
         }
     }
     for campo in ["comando", "command", "cmd", "shell"] {
@@ -184,6 +189,9 @@ pub struct Feito<'a> {
 pub struct Evidencia {
     pub id: String,
     pub hash: String,
+    /// Digest do fato (F39.58) que o recibo cita; `None` quando o livro não devolveu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fato: Option<String>,
 }
 
 /// O que vai para o livro sobre cada chamada (F14.5). Sem argumentos nem resultado em
@@ -678,6 +686,24 @@ mod tests {
             id: "1".into(),
             nome: "codigo.executar".into(),
             argumentos: json!({"linguagem": linguagem, "codigo": c}),
+        }
+    }
+
+    /// F98.7: o `original` também roda, então o risco dele também pede o seu sim.
+    #[test]
+    fn comparar_codigos_olha_o_risco_dos_dois() {
+        let risco = "rm -rf \"$ALVO\"";
+        for (original, novo) in [(risco, "echo 1"), ("echo 1", risco)] {
+            let c = ChamadaFerramenta {
+                nome: "codigo.executar_comparado".into(),
+                argumentos: json!({"linguagem": "bash", "original": original, "codigo": novo}),
+                ..codigo("bash", "")
+            };
+            let d = decidir_risco(&c).unwrap();
+            assert!(
+                matches!(d.veredito, Veredito::ExigirAprovacao { .. }),
+                "{d:?}"
+            );
         }
     }
 

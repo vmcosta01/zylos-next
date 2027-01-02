@@ -61,3 +61,7 @@ Se o master estiver vermelho, não rode a rodada: a fila congela e avisa uma vez
 
 ## 6. Itens cobertos
 - 33.12: cartão de aprovação e promoção ao núcleo por PR.
+
+## Ver também
+
+- [Runbook — o zylos cuidando dos próprios PRs (fila de merge)](../runbooks/rb-zylos-prs.md)

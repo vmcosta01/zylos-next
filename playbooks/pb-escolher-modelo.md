@@ -96,3 +96,7 @@ A carta de despedida vira skills em rascunho.
 - 63.3: provedor só está vivo depois de responder de verdade.
 
 Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 34.22, 37.25.
+
+## Ver também
+
+- [Runbook: provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento (zylos)](../runbooks/rb-zylos-modelos-e-gasto.md)

@@ -872,6 +872,14 @@ impl ExecutorNativo {
 
 #[async_trait]
 impl Executor for ExecutorNativo {
+    async fn programa_de(&self, linguagem: Linguagem) -> Option<std::path::PathBuf> {
+        self.preparo()
+            .await
+            .ok()?
+            .interpretadores
+            .de(linguagem)
+            .map(|i| i.programa.clone())
+    }
     fn nome(&self) -> &'static str {
         NOME
     }

@@ -3,11 +3,12 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use zylos_medicao::prova::Resumo;
 
 use super::alvo::{Alvo, Direcao};
+use super::banca::{Banca, Confirmacao};
 use super::blocos::{aplicar, tocados, Bloco};
 use super::git::Repositorio;
-use super::medir::{medir, Medida};
 
 /// Teto de bytes somados dos arquivos enviados no contexto.
 const TETO_ARQUIVOS: u64 = 60 * 1024;
@@ -31,6 +32,16 @@ pub enum Desfecho {
     },
     /// Não melhorou e a mudança foi desfeita.
     Desfeita,
+    /// As rodadas não provaram ganho: desfeita (F98.1).
+    NaoProvada {
+        /// Os números das rodadas.
+        motivo: String,
+    },
+    /// O programa passou a dar outro resultado: desfeita (F98.2).
+    ResultadoMudou {
+        /// A primeira diferença.
+        motivo: String,
+    },
     /// A medição quebrou e a mudança foi desfeita.
     Quebrou,
     /// A medição passou do tempo e a mudança foi desfeita.
@@ -57,6 +68,9 @@ pub struct Linha {
     pub desfecho: Desfecho,
     /// O que a tentativa diz que fez.
     pub descricao: String,
+    /// Os números das rodadas, na nota com ruído (F98.1).
+    #[serde(default)]
+    pub prova: Option<Resumo>,
 }
 
 /// Uma proposta de mudança do propositor.
@@ -148,6 +162,22 @@ pub struct Relatorio {
     /// Trocas de estratégia pedidas no caminho (F43.17).
     #[serde(default)]
     pub trocas: Vec<Troca>,
+    /// Quanto a nota varia sozinha, em % (F98.5).
+    #[serde(default)]
+    pub ruido_pct: f64,
+    /// O menor ganho que dava para provar nesta noite, em % (F98.5).
+    #[serde(default)]
+    pub menor_ganho_pct: f64,
+    /// A medida do fim, do zero, se alguma mudança ficou (F98.4).
+    #[serde(default)]
+    pub confirmacao: Option<Confirmacao>,
+}
+
+impl Relatorio {
+    /// Alguma mudança ficou e o ganho se repetiu na medida do fim: pode virar PR.
+    pub fn pronto_para_pr(&self) -> bool {
+        self.confirmacao.as_ref().is_some_and(|c| c.confirmada)
+    }
 }
 
 /// Troca tabs e quebras de linha por espaço, para caber numa linha só.
@@ -265,18 +295,11 @@ pub(crate) fn texto_do_desfecho(d: &Desfecho) -> String {
         Desfecho::Simplificada => "simplificada".into(),
         Desfecho::NaoCompensa { motivo } => format!("não compensa: {}", limpar(motivo)),
         Desfecho::Desfeita => "desfeita".into(),
+        Desfecho::NaoProvada { motivo } => format!("não provada: {}", limpar(motivo)),
+        Desfecho::ResultadoMudou { motivo } => format!("resultado mudou: {}", limpar(motivo)),
         Desfecho::Quebrou => "quebrou".into(),
         Desfecho::Estourou => "passou do tempo".into(),
         Desfecho::Recusada { motivo } => format!("recusada: {}", limpar(motivo)),
-    }
-}
-
-/// Resumo de uma medida que não deu nota, para mensagens de erro.
-fn resumo_medida(m: &Medida) -> String {
-    match m {
-        Medida::Nota { valor, .. } => format!("nota {}", valor),
-        Medida::Quebrou { cauda, .. } => format!("a medição quebrou ({})", limpar(cauda)),
-        Medida::Estourou { limite_s } => format!("a medição passou do tempo ({} s)", limite_s),
     }
 }
 
@@ -392,6 +415,7 @@ fn registrar_recusa(
         melhor_ate_aqui: r.melhor,
         desfecho: Desfecho::Recusada { motivo },
         descricao: descricao.to_string(),
+        prova: None,
     });
     gravar_saidas(pasta, r)
 }
@@ -463,11 +487,37 @@ pub fn tabela_markdown(r: &Relatorio) -> String {
             limpar(&tr.direcao)
         ));
     }
+    if r.menor_ganho_pct > 0.0 {
+        t.push_str(&format!(
+            "\nA nota varia {:.1}% sozinha; o menor ganho que dava para provar era de {:.1}%.\n",
+            r.ruido_pct, r.menor_ganho_pct
+        ));
+    }
+    if let Some(c) = &r.confirmacao {
+        t.push_str(&format!("\n{}\n", texto_da_confirmacao(c)));
+    }
     t
 }
 
-/// Ganho percentual da melhor nota sobre a base, positivo quando melhorou.
+fn texto_da_confirmacao(c: &Confirmacao) -> String {
+    format!(
+        "{}: {} ({:.1}%).",
+        if c.confirmada {
+            "Confirmado"
+        } else {
+            "NÃO confirmado"
+        },
+        limpar(&c.motivo),
+        c.ganho_pct
+    )
+}
+
+/// Ganho percentual sobre a base, positivo quando melhorou: o da medida do fim, se houve, ou o
+/// da melhor nota.
 pub fn ganho_percentual(r: &Relatorio) -> f64 {
+    if let Some(c) = &r.confirmacao {
+        return c.ganho_pct;
+    }
     if r.base == 0.0 {
         return 0.0;
     }
@@ -540,6 +590,7 @@ pub async fn rodar(
     let selo_inicial = alvo.selo(raiz, arquivo_do_alvo)?;
 
     let agora = chrono::Utc::now();
+    let sha_base = repo.sha()?;
     let ramo = format!("experimento/{}-{}", alvo.nome, agora.format("%Y%m%d-%H%M"));
     repo.criar_ramo(&ramo)?;
 
@@ -550,23 +601,60 @@ pub async fn rodar(
         direcao: alvo.direcao,
         linhas: Vec::new(),
         trocas: Vec::new(),
+        ruido_pct: 0.0,
+        menor_ganho_pct: 0.0,
+        confirmacao: None,
     };
 
+    let mut banca = Banca::nova(
+        alvo,
+        repo,
+        raiz,
+        pasta_saida.join("original"),
+        agora.timestamp_micros() as u64,
+    );
+    let fim = noite(
+        &mut r,
+        &mut banca,
+        &alvo_trabalho,
+        &selo_inicial,
+        &sha_base,
+        (alvo, arquivo_do_alvo, repo, raiz, bots, pasta_saida),
+    )
+    .await;
+    banca.fechar();
+    fim.map(|()| r)
+}
+
+/// O que [`rodar`] recebeu e a noite usa.
+type Entrada<'a> = (
+    &'a Alvo,
+    &'a Path,
+    &'a dyn Repositorio,
+    &'a Path,
+    Bots<'a>,
+    &'a Path,
+);
+
+/// A noite inteira, da base à confirmação; quem chama apaga a cópia do original no fim.
+async fn noite(
+    r: &mut Relatorio,
+    banca: &mut Banca<'_>,
+    alvo_trabalho: &Alvo,
+    selo_inicial: &str,
+    sha_base: &str,
+    (alvo, arquivo_do_alvo, repo, raiz, bots, pasta_saida): Entrada<'_>,
+) -> Result<(), String> {
     // F65.9: a memória é lida antes da primeira ação (de noites e modelos anteriores).
     let mut memoria = super::memoria::ler(pasta_saida);
-    super::memoria::tirar_notas_de_outra_medicao(&mut memoria, &selo_inicial);
+    super::memoria::tirar_notas_de_outra_medicao(&mut memoria, selo_inicial);
     let quem = bots.propositor.nome();
 
     // Linha 0: a base.
-    let base = match medir(alvo, raiz) {
-        Medida::Nota { valor, .. } => valor,
-        outro => {
-            return Err(format!(
-                "a medição já falha antes de mudar qualquer coisa: {}",
-                resumo_medida(&outro)
-            ));
-        }
-    };
+    let base = banca.abrir().await?;
+    r.ruido_pct = base.ruido_pct;
+    r.menor_ganho_pct = base.menor_ganho_pct;
+    let base = base.nota;
     r.base = base;
     r.melhor = base;
     r.linhas.push(Linha {
@@ -576,8 +664,9 @@ pub async fn rodar(
         melhor_ate_aqui: base,
         desfecho: Desfecho::Base,
         descricao: "medição inicial sem mudanças".into(),
+        prova: None,
     });
-    gravar_saidas(pasta_saida, &r)?;
+    gravar_saidas(pasta_saida, r)?;
 
     let mut erros_seguidos: u32 = 0;
     let mut tentadas: Vec<Proposta> = Vec::new();
@@ -586,11 +675,11 @@ pub async fn rodar(
     let mut propostas: std::collections::HashMap<u32, Proposta> = Default::default();
     for n in 1..=alvo.max_tentativas {
         anotar_novas(
-            &r,
+            r,
             &mut anotadas,
             &propostas,
             &quem,
-            &selo_inicial,
+            selo_inicial,
             &mut memoria,
             pasta_saida,
         );
@@ -607,7 +696,7 @@ pub async fn rodar(
         ) {
             if (r.trocas.len() as u32) < alvo.max_trocas {
                 let contexto = Contexto {
-                    alvo: &alvo_trabalho,
+                    alvo: alvo_trabalho,
                     tentativa: n,
                     melhor: r.melhor,
                     linhas: &r.linhas,
@@ -630,12 +719,12 @@ pub async fn rodar(
                     motivo,
                     direcao: nova,
                 });
-                gravar_saidas(pasta_saida, &r)?;
+                gravar_saidas(pasta_saida, r)?;
             }
         }
         let arquivos = juntar_arquivos(raiz, alvo);
         let contexto = Contexto {
-            alvo: &alvo_trabalho,
+            alvo: alvo_trabalho,
             tentativa: n,
             melhor: r.melhor,
             linhas: &r.linhas,
@@ -654,7 +743,7 @@ pub async fn rodar(
             Err(motivo) => {
                 erros_seguidos += 1;
                 registrar_recusa(
-                    &mut r,
+                    r,
                     n,
                     format!("o propositor falhou: {}", limpar(&motivo)),
                     "sem proposta",
@@ -670,14 +759,14 @@ pub async fn rodar(
         // Ideia já tentada: recusa sem gastar medição (conta para o "empacou").
         if repetida(&proposta, &tentadas) {
             let motivo = format!("{IDEIA_REPETIDA}: já foi tentada");
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+            registrar_recusa(r, n, motivo, &proposta.descricao, pasta_saida)?;
             continue;
         }
         tentadas.push(proposta.clone());
 
         // Toque proibido: recusa sem rodar nada e sem aplicar.
         if let Err(motivo) = alvo_trabalho.conferir_toque(&tocados(&proposta.blocos)) {
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+            registrar_recusa(r, n, motivo, &proposta.descricao, pasta_saida)?;
             continue;
         }
 
@@ -685,7 +774,7 @@ pub async fn rodar(
         if let Some(revisor) = bots.revisor {
             if let Err(motivo) = revisor.revisar(&contexto, &proposta).await {
                 let motivo = format!("o revisor recusou: {}", limpar(&motivo));
-                registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+                registrar_recusa(r, n, motivo, &proposta.descricao, pasta_saida)?;
                 continue;
             }
         }
@@ -696,7 +785,7 @@ pub async fn rodar(
                 return Err(format!("não consegui limpar a tentativa {}: {}", n, e));
             }
             let motivo = format!("não deu para aplicar a proposta: {}", limpar(&motivo));
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+            registrar_recusa(r, n, motivo, &proposta.descricao, pasta_saida)?;
             continue;
         }
 
@@ -713,7 +802,7 @@ pub async fn rodar(
                     return Err(format!("não consegui limpar a tentativa {}: {}", n, e));
                 }
                 let motivo = format!("não deu para commitar: {}", limpar(&motivo));
-                registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+                registrar_recusa(r, n, motivo, &proposta.descricao, pasta_saida)?;
                 continue;
             }
         };
@@ -723,58 +812,70 @@ pub async fn rodar(
         if selo_agora != selo_inicial {
             repo.desfazer_ultimo()?;
             let motivo = "a medição foi mexida durante a tentativa (o selo mudou)".to_string();
-            registrar_recusa(&mut r, n, motivo, &proposta.descricao, pasta_saida)?;
+            registrar_recusa(r, n, motivo, &proposta.descricao, pasta_saida)?;
             continue;
         }
 
-        // Medir e decidir pela nota pesada pelas linhas (F43.16).
-        let (nota, desfecho) = match medir(alvo, raiz) {
-            Medida::Nota { valor, .. } => {
-                let linhas = linhas_a_mais(&proposta.blocos);
-                let d = decidir(
-                    alvo.direcao,
-                    valor,
-                    r.melhor,
-                    linhas,
-                    alvo.custo_por_linha_pct,
-                );
-                if ganhou(&d) {
-                    r.melhor = valor;
-                }
-                (Some(valor), d)
+        // Medir e decidir. O que o comando deixou na pasta não entra na próxima tentativa.
+        let j = banca
+            .julgar(r.melhor, linhas_a_mais(&proposta.blocos))
+            .await;
+        let j = match repo.descartar().and(j) {
+            Ok(j) => j,
+            Err(e) => {
+                // Sem julgamento, a mudança não fica.
+                repo.desfazer_ultimo()?;
+                return Err(e);
             }
-            Medida::Quebrou { .. } => (None, Desfecho::Quebrou),
-            Medida::Estourou { .. } => (None, Desfecho::Estourou),
         };
-        if !ganhou(&desfecho) {
+        if let (Desfecho::Mantida, Some(nota)) = (&j.desfecho, j.nota) {
+            r.melhor = nota;
+        }
+        if ganhou(&j.desfecho) {
+            banca.adotar().await?;
+        } else {
             repo.desfazer_ultimo()?;
         }
         r.linhas.push(Linha {
             n,
             commit: Some(commit),
-            nota,
+            nota: j.nota,
             melhor_ate_aqui: r.melhor,
-            desfecho,
+            desfecho: j.desfecho,
             descricao: proposta.descricao.clone(),
+            prova: j.prova,
         });
-        gravar_saidas(pasta_saida, &r)?;
+        gravar_saidas(pasta_saida, r)?;
     }
     anotar_novas(
-        &r,
+        r,
         &mut anotadas,
         &propostas,
         &quem,
-        &selo_inicial,
+        selo_inicial,
         &mut memoria,
         pasta_saida,
     );
+    // F98.4: o que ficou é medido de novo, do zero, contra o original da noite.
+    if r.linhas.iter().any(|l| ganhou(&l.desfecho)) {
+        let so_simplificou = !r.linhas.iter().any(|l| l.desfecho == Desfecho::Mantida);
+        let c = banca
+            .confirmar((sha_base, r.base), r.melhor, so_simplificou)
+            .await?;
+        repo.descartar()?;
+        r.confirmacao = Some(c);
+        gravar_saidas(pasta_saida, r)?;
+    }
     // Relatório da manhã: palpites primeiro.
-    let manha = super::memoria::relatorio_manha(&memoria, &r.ramo);
+    let mut manha = super::memoria::relatorio_manha(&memoria, &r.ramo);
+    if let Some(c) = &r.confirmacao {
+        manha.push_str(&format!("\n{}\n", texto_da_confirmacao(c)));
+    }
     if let Err(e) = std::fs::write(pasta_saida.join("manha.md"), manha) {
         tracing::warn!(erro = %e, "relatório da manhã");
     }
 
-    Ok(r)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -789,6 +890,7 @@ mod testes {
             melhor_ate_aqui: melhor,
             desfecho,
             descricao: "trocou o trecho".into(),
+            prova: None,
         }
     }
 
@@ -822,6 +924,9 @@ mod testes {
                 ),
             ],
             trocas: vec![],
+            ruido_pct: 0.0,
+            menor_ganho_pct: 0.0,
+            confirmacao: None,
         };
         let t = tabela_markdown(&r);
         // cabeçalho + separador + 3 linhas
@@ -839,6 +944,9 @@ mod testes {
             direcao: Direcao::Menor,
             linhas: vec![],
             trocas: vec![],
+            ruido_pct: 0.0,
+            menor_ganho_pct: 0.0,
+            confirmacao: None,
         };
         // menor é melhor: de 10 para 8 é ganho de 20%
         assert!((ganho_percentual(&r) - 20.0).abs() < 1e-9);

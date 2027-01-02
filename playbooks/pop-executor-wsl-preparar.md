@@ -95,3 +95,7 @@ cargo test -p zylos-sandbox --test executores -- --nocapture
 - Só precisa de Python/JS sem bibliotecas nativas → WASM já resolve: `zylos-cli sandbox baixar-runtimes`
 - Contêineres Docker presos ou limpeza de sandbox Docker → [`pop-docker-sandbox.md`](./pop-docker-sandbox.md)
 - Execução de código parada no meio esperando aprovação → [`pop-approval-decide.md`](./pop-approval-decide.md)
+
+## Ver também
+
+

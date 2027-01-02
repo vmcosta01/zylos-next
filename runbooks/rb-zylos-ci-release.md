@@ -217,3 +217,7 @@ Não existe plantão nem escalação para ninguém. Se um passo trava duas vezes
 | 19.E7 | Sidecar e cockpit no pacote: o `beforeBuildCommand` compila o cockpit e o `release.yml` copia o `zylos-gateway` com o nome de sidecar de cada alvo | `release.yml` |
 | 19.E8 | Windows ARM64: runner `windows-11-arm`, compilação nativa e instalador NSIS ARM64 sem MSI | `release.yml` |
 | F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | `mesma_chave_de_operacao_nao_cria_duas_execucoes` |
+
+## Ver também
+
+

@@ -31,7 +31,7 @@ Não é alvo nesta versão: equipes, vários usuários por celular, lojas de app
 | `webrtc_relay.rs`, `remote_input.rs`, `computer_view_api.rs` | Ver e controlar a tela do PC por WebSocket, com concessão e travas | Fora do F29 no celular (ver Out of Scope); só a lição das travas (lease, lista de teclas, taxa) |
 | Desktop F19 (G1–G3, #75) | Controle do computador pelo agente: desligado por padrão, aprovação, overlay, parar | Mesmo modelo de governança para o controle do celular |
 | Fase 8 (`zylos-desktop::relay_server`, porta 9877, runbook `zylos-desktop-fase8.md`, POPs `pop-relay-token-revoke`/`pop-relay-emergency-stop`) | Relay celular→desktop só em tipos; apagado no F19 lote 1 com a nota "fica para o F25 sobre o `relay_api.rs`" | Não é ressuscitado; os POPs são reescritos para o desenho novo |
-| `crates/zylos-mobile` | Servidor MCP antigo (fase 3) para "apps mobile": `send_message`, anexos, SSE. **Órfão** (nenhum app depende dele) | Não serve ao app novo (o gateway já é servidor MCP no F27). Vai para a lista de arquivamento do F24 |
+| `arquivo/crates/zylos-mobile` | Servidor MCP antigo (fase 3) para "apps mobile": `send_message`, anexos, SSE. **Órfão** (nenhum app depende dele) | Não serve ao app novo (o gateway já é servidor MCP no F27). Vai para a lista de arquivamento do F24 |
 | `PRD.md:52` (raiz, v1) | "Mobile apps nativos iOS/Android" fora de escopo; só servidor MCP | Revisto pela decisão do Victor de 2026-12-01 (ADR-F29-1); o PRD raiz ganha nota apontando para este |
 | `IMPLEMENTATION_PLAN_FASE8` T8.6.4 e `IMPLEMENTATION_PLAN_FASE10` 10.3 | "RelayServer Mobile" com JWT; Phone Relay por WebSocket (tela + cliques) | Aceites nunca marcados. O F29 entrega o pareamento com token de verdade; a tela do PC no celular fica fora (Out of Scope) |
 | `local_guard::so_desta_maquina` (camada mais externa do roteador, `lib.rs`) | Recusa Host que não seja desta máquina: um celular na rede leva 403 mesmo com `ZYLOS_LISTEN=0.0.0.0` | Por isso a porta do celular é um listener próprio, com pilha própria (sem `local_guard`, com `so_celular`), e a porta principal continua só local |
@@ -77,7 +77,7 @@ O F29 só fecha com **todos** estes itens auditados (build, testes e execução 
 - **Publicar nas lojas** (Play Store/App Store). APK assinado no release do GitHub; iOS sem instalação até a conta Apple.
 - **Vários usuários por aparelho** e pareamento de um celular com vários PCs ao mesmo tempo.
 - **Acesso root**, desbloquear tela com senha, mexer em apps de banco/senhas (lista de apps proibidos padrão).
-- **Ressuscitar o `crates/zylos-mobile`** ou o `relay_server` da fase 8.
+- **Ressuscitar o `arquivo/crates/zylos-mobile`** ou o `relay_server` da fase 8.
 - **Código de sistema novo fora de Rust**, além da exceção aprovada de Kotlin (item 11 do DoD).
 - **Expor a porta do celular na internet** (redirecionamento no roteador): proibido; o gateway recusa origem pública.
 - Assistente de voz/intents do Android, Wear OS, widgets.

@@ -67,16 +67,19 @@ gates:
 - Crate runbooks require real test counts and verified commands, not placeholders
 - Coverage audit: list all crates/apps, cross-reference against existing runbooks, document gaps in README
 
-## Project-Level Documentation (Task 7.2.2 Pattern)
-When completing a major phase, produce these six docs in the repo root or `docs/`:
-1. `README.md` — Quick start (<5 min), architecture overview, crate/test summary table, feature list, config reference
-2. `docs/ARCHITECTURE.md` — C4 diagrams (System Context, Container, Component), data flow, design decisions table with ADR refs
-3. `docs/DEPLOYMENT.md` — Bare metal + Docker + K8s guides, env vars table, production checklist, performance targets, troubleshooting
-4. `docs/CONTRIBUTING.md` — Dev workflow, code standards, commit conventions, testing requirements, error handling patterns
-5. `docs/MIGRATION.md` — Upgrade path from predecessor system, breaking changes, rollback plan
-6. `docs/FAQ.md` — Top 20 questions covering general, architecture, operations, development, troubleshooting, performance
+## Que documento fazer
 
-Pitfall: Create all six docs in parallel batches when finishing a phase — deferring them produces stale docs that diverge from implementation; writing them immediately after tests pass ensures accuracy.
+| Situação | Documento |
+|---|---|
+| Pacote novo em `crates/` ou `apps/` | `README.md` na pasta dele: o que é, módulos, como testar e o runbook que o opera |
+| Função nova que alguém opera | runbook, ou seção num que já existe |
+| Tarefa que a pessoa repete | POP (`pop-author`) |
+| Reação a um tipo de problema, com decisões | playbook (`playbook-author`); se a máquina executa, `soar-orchestration` |
+| Depois de um problema sério | `playbooks/modelo-pos-incidente.md`, preenchido |
+| Dado pessoal novo, ou que passa a sair do computador | linha em `runbooks/rb-zylos-dados-pessoais.md` |
+| Arquivo ou chave que a cópia de segurança não leva | linha em `runbooks/backup-restore.md` e em `playbooks/pop-computador-novo.md` |
+
+`cargo xtask links` reprova pacote sem README, documento de operação sem ligação com outro e link sem o de volta: se o novo aponta para um runbook, acrescente nele, em "Ver também", o link de volta.
 
 ## No zylos
 - **Onde o resultado mora:** `runbooks/*.md` e `docs/soar/runbooks/*.yaml`.

@@ -104,3 +104,7 @@ Cuidados:
 - Formato de runbook YAML: `crates/zylos-documentos/src/runbook.rs` — o arquivo `.runbook.yaml` desta fase ainda não existe e deve seguir exatamente esse formato quando for criado.
 - Playbook pai: não existe ainda um `playbooks/pop-*.md` apontado para este runbook nos fatos — a ligação não existe ainda.
 - Workflow SOAR correspondente: não existe ainda.
+
+## Ver também
+
+- [POP — Verificação Independente do Livro de Evidências (Procedimento Operacional Padrão)](../playbooks/pop-evidencias-verificacao-independente.md)

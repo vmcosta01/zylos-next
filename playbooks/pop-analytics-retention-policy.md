@@ -111,3 +111,7 @@ cp "$ZYLOS_ANALYTICS_DB.bak-retention" "$ZYLOS_ANALYTICS_DB"
 - Backup e restauração gerais do sistema → veja [`playbooks/pop-backup-restore.md`](./pop-backup-restore.md) e [`runbooks/backup-restore.md`](../runbooks/backup-restore.md); faça cópia manual dos bancos antes de qualquer operação destrutiva.
 - Criar relatórios ou exportar CSV/PDF → use as rotas `/analytics/export` e `/analytics/reports`, veja [`playbooks/pop-analytics-export.md`](./pop-analytics-export.md); este POP não trata de exportação.
 - Limpar outros bancos (memória, execuções, evidências) → este POP cobre apenas `ZYLOS_ANALYTICS_DB`.
+
+## Ver também
+
+- [POP — Construir Filtros de Analytics (Procedimento Operacional Padrão)](pop-analytics-filter-builder.md)

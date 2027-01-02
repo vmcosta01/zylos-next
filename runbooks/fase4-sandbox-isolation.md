@@ -192,3 +192,9 @@ arquivo e `cargo xtask links` (ou `cargo test -p xtask`) para conferir os links.
 sessão em que editar este documento.
 - Skill pai: `runbook-builder` (`skills/`), que define a estrutura de três níveis
 usada aqui (Senior / Pleno / Júnior).
+
+## Ver também
+
+- [Runbook: Fases 4–7B — Sandbox, Skills, Search e Verificação (padrões CORTEX)](fase4-7b-sandbox-skills-cortex.md)
+- [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](rb-zylos-executores-codigo.md)
+- [Runbook — zylos-browser (navegador real via CDP + WebMCP)](zylos-browser.md)

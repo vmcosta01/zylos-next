@@ -62,3 +62,7 @@ Não meça sem modelo real.
 - 32.3: Juiz de objetivo por evidência
 - 36.2: Falha do juiz não conta como falha do candidato
 - 33.4: Portão de avaliação = laço da 34.18 com `heldout` e juiz diferente
+
+## Ver também
+
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](../runbooks/rb-zylos-avaliacao-juizes.md)

@@ -256,3 +256,10 @@ Verificar que este runbook (`runbooks/fase6-live-communication.md`) contém:
 - Header customizado `Permissions-Policy` requer `HeaderName::from_static()`, não `.parse()`
 - Cache key precisa incluir `?` antes do query string (`uri.query()` retorna sem o `?`)
 - `write_file` recusa overwrite se arquivo foi lido com pagination; usar `patch` como fallback
+
+## Ver também
+
+- [Runbook: Fase 3 — LIVE_COMM_SYSTEM (AG-UI Streaming + Event Bus + Mobile MCP)](fase3-live-comm.md)
+- [Fase 5: Skills Registry — Runbook Zylos-Next](fase5-skills-registry.md)
+- [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](rb-zylos-observabilidade.md)
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](zylos-cockpit.md)

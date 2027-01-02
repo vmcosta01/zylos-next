@@ -239,3 +239,7 @@ writeln!(file, "{}", entry.to_string())?;
 - **Master Plan**: Fase 7C sentinel/AIOps section
 - **Inspirações**: OpenDuet `sentinel.ts`, `health-check.ts`, `incident-rate-limiter.ts`
 - **Integration**: EventBus de `zylos-live-comm` para broadcasting
+
+## Ver também
+
+- [Runbook: Sentinel do zylos — AIOps e detecção de anomalias](sentinel-aiops.md)

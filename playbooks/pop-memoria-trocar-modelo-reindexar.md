@@ -91,3 +91,7 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/documentos/colecoes/<colecao>/busca
 - Rodar a avaliação de 200 perguntas → `cargo test --release -p zylos-rag --test avaliacao` ([runbook §3.1](../runbooks/rb-zylos-memoria-semantica.md))
 - Backup/restauração geral dos bancos do gateway → [`pop-backup-restore.md`](./pop-backup-restore.md)
 - Memória do `zylos-memory-system` antigo (fases 1–2) → [`runbooks/fase2-memory-system.md`](../runbooks/fase2-memory-system.md)
+
+## Ver também
+
+

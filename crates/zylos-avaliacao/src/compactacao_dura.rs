@@ -300,7 +300,7 @@ pub fn decidir(rodadas: &[Rodada]) -> Decisao {
 }
 
 /// Uma conferência da bateria de recuperação.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Conferencia {
     /// Nome da conferência.
     pub nome: &'static str,

@@ -14,9 +14,9 @@
 //! - `POST /sentinel/remediations/:id/approve` — `{ "approver": "..." }`
 //! - `POST /sentinel/remediations/:id/reject` — `{ "approver": "...", "reason": "..." }`
 //!
-//! Segurança: o modo do gate vem de `SENTINEL_REMEDIATION_MODE` com padrão
-//! `dry_run`; o executor padrão ([`LogOnlyExecutor`]) não toca infraestrutura —
-//! restart/scale reais exigem plugar um executor explícito.
+//! Segurança: o modo do gate vem de `SENTINEL_REMEDIATION_MODE`. Sem ela é `auto`, que só
+//! avisa sozinho; valor inválido vira `dry_run`. Reiniciar ([`ExecutorDoGateway`]) pede sempre
+//! o sim de uma pessoa.
 
 use crate::identidade::IdentidadeAdmin;
 use axum::{
@@ -36,70 +36,67 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::{info, warn};
 use zylos_sentinel::alert_rules::{AlertRulesEngine, TriggeredAlert};
 use zylos_sentinel::metrics::{
-    Anomaly, BaselineDetector, MetricHistory, MetricSnapshot, MetricsCollector, ProcfsProbe,
-    SystemProbe,
+    Anomaly, BaselineDetector, MetricHistory, MetricSnapshot, MetricsCollector, SystemProbe,
 };
 use zylos_sentinel::remediation::{
     GateConfig, GateMode, PendingRemediation, RemediationAction, RemediationAuditEntry,
     RemediationExecutor, RemediationGate, SoarRemediationEvent,
 };
+use zylos_sentinel::sonda::SondaDoSistema;
 
-/// Regras padrão (usadas quando `SENTINEL_RULES_PATH` não está definido).
+/// Regras padrão (usadas quando `SENTINEL_RULES_PATH` não está definido). Todas só avisam: a
+/// causa e a pergunta de reiniciar ficam no playbook `soar-zylos-doente` (F100).
 pub const DEFAULT_RULES_YAML: &str = r#"
 - name: cpu-spike
-  description: "CPU acima de 80%"
+  description: "Processador acima de 95%"
   metric: cpu_percent
   operator: ">"
-  threshold: 80.0
-  window_minutes: 1
-  severity: SEV-2
-  cooldown_minutes: 5
-  remediation:
-    action: restart-gateway
-    gated: true
-- name: memory-critical
-  description: "Memória acima de 90%"
-  metric: memory_percent
-  operator: ">"
-  threshold: 90.0
-  severity: SEV-2
-  cooldown_minutes: 10
+  threshold: 95.0
+  severity: SEV-3
+  cooldown_minutes: 60
   remediation:
     action: notify-oncall
     gated: false
-    max_auto_executions: 2
+- name: memory-critical
+  description: "Memória acima de 95%"
+  metric: memory_percent
+  operator: ">"
+  threshold: 95.0
+  severity: SEV-2
+  cooldown_minutes: 30
+  remediation:
+    action: notify-oncall
+    gated: false
 - name: error-rate-high
-  description: "Taxa de erro 5xx acima de 1%"
+  description: "Mais de 10% das respostas com erro interno"
   metric: error_rate_percent
   operator: ">"
-  threshold: 1.0
-  window_minutes: 1
-  severity: SEV-1
-  cooldown_minutes: 5
+  threshold: 10.0
+  severity: SEV-2
+  cooldown_minutes: 15
   remediation:
-    action: notify-oncall:pagerduty
+    action: notify-oncall
     gated: false
-    max_auto_executions: 2
 - name: latency-degraded
-  description: "Latência p95 acima de 1500 ms"
+  description: "Respostas acima de 1500 ms"
   metric: latency_p95_ms
   operator: ">"
   threshold: 1500.0
   severity: SEV-3
   cooldown_minutes: 15
   remediation:
-    action: scale:gateway:3
-    gated: true
+    action: notify-oncall
+    gated: false
 - name: queue-backlog
-  description: "Mais de 200 requisições em voo"
+  description: "Mais de 200 pedidos esperando resposta"
   metric: queue_depth
   operator: ">"
   threshold: 200.0
-  severity: SEV-3
+  severity: SEV-2
   cooldown_minutes: 15
   remediation:
-    action: scale:gateway:4
-    gated: true
+    action: notify-oncall
+    gated: false
 "#;
 
 const MAX_RECENT: usize = 100;
@@ -252,16 +249,22 @@ pub fn axiom_events(
     out
 }
 
-/// Executor padrão: apenas registra no log. Nunca toca infraestrutura.
+/// Executor do gateway (F100.4). Reiniciar só chega aqui com o sim de uma pessoa (invariante do
+/// gate); avisar é com o playbook, que recebe o mesmo evento.
 #[derive(Debug, Default)]
-pub struct LogOnlyExecutor;
-impl RemediationExecutor for LogOnlyExecutor {
+pub struct ExecutorDoGateway;
+impl RemediationExecutor for ExecutorDoGateway {
     fn execute(&self, action: &RemediationAction) -> Result<String, String> {
-        info!(action = %action.label(), "remediação aprovada (LogOnlyExecutor — sem efeito em infra)");
-        Ok(format!(
-            "registrado (LogOnlyExecutor): {}; configure um executor de infra para efeito real",
-            action.label()
-        ))
+        info!(action = %action.label(), "remediação do Sentinel");
+        match action {
+            RemediationAction::RestartService { .. } => {
+                crate::encerramento::reiniciar().map(|()| "reiniciando o zylos".to_string())
+            }
+            RemediationAction::NotifyOncall { .. } => Ok("aviso entregue ao SOAR".into()),
+            RemediationAction::ScaleReplicas { .. } => {
+                Err("o zylos roda num computador só: não há cópias para aumentar".into())
+            }
+        }
     }
 }
 
@@ -481,7 +484,9 @@ impl SentinelRuntime {
                 AlertRulesEngine::load_from_yaml(DEFAULT_RULES_YAML).unwrap_or_default()
             });
         let mode =
-            GateMode::from_env_value(std::env::var("SENTINEL_REMEDIATION_MODE").ok().as_deref());
+            // Sem a variável, avisa sozinho; reiniciar sempre pede o sim (invariante do gate).
+            std::env::var("SENTINEL_REMEDIATION_MODE")
+                .map_or(GateMode::Auto, |v| GateMode::from_env_value(Some(&v)));
         info!(
             ?mode,
             rules = engine.rule_count(),
@@ -492,13 +497,19 @@ impl SentinelRuntime {
                 mode,
                 ..GateConfig::default()
             },
-            Box::new(LogOnlyExecutor),
+            Box::new(ExecutorDoGateway),
         );
         let sink: Box<dyn MetricsSink> = match AxiomMetricsSink::from_env() {
             Some(s) => Box::new(s),
             None => Box::new(NoopSink),
         };
-        Self::new(Box::new(ProcfsProbe::default()), engine, gate, sink, soar)
+        Self::new(
+            Box::new(SondaDoSistema::default()),
+            engine,
+            gate,
+            sink,
+            soar,
+        )
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -849,6 +860,20 @@ pub fn tick_interval_from_env() -> Duration {
     Duration::from_secs(secs)
 }
 
+/// A regra dos testes: `cpu-spike` que pede para reiniciar.
+#[cfg(test)]
+const REGRA_DE_TESTE: &str = r#"
+- name: cpu-spike
+  metric: cpu_percent
+  operator: ">"
+  threshold: 80.0
+  severity: SEV-2
+  cooldown_minutes: 5
+  remediation:
+    action: restart-gateway
+    gated: true
+"#;
+
 /// Sentinela de teste com CPU em 95% (dispara `cpu-spike`), gate exigindo aprovação,
 /// executor que só registra e a caixa de aprovações ligada.
 #[cfg(test)]
@@ -861,7 +886,7 @@ pub(crate) fn para_testes_com_caixa(
                 cpu: Some(95.0),
                 memory: Some(40.0),
             }),
-            AlertRulesEngine::load_from_yaml(DEFAULT_RULES_YAML).unwrap(),
+            AlertRulesEngine::load_from_yaml(REGRA_DE_TESTE).unwrap(),
             RemediationGate::new(
                 GateConfig {
                     mode: GateMode::RequireApproval,
@@ -909,7 +934,7 @@ pub(crate) mod tests {
                 cpu: Some(cpu),
                 memory: Some(40.0),
             }),
-            AlertRulesEngine::load_from_yaml(DEFAULT_RULES_YAML).unwrap(),
+            AlertRulesEngine::load_from_yaml(REGRA_DE_TESTE).unwrap(),
             RemediationGate::new(
                 GateConfig {
                     mode,
@@ -1014,6 +1039,13 @@ pub(crate) mod tests {
     fn default_rules_parse() {
         let e = AlertRulesEngine::load_from_yaml(DEFAULT_RULES_YAML).unwrap();
         assert_eq!(e.rule_count(), 5);
+    }
+
+    /// O padrão da instalação só avisa; quem pergunta se pode reiniciar é o playbook.
+    #[test]
+    fn regras_padrao_nao_pedem_reinicio() {
+        assert!(!DEFAULT_RULES_YAML.contains("restart"));
+        assert!(!DEFAULT_RULES_YAML.contains("gated: true"));
     }
 
     #[test]

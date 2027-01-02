@@ -285,5 +285,161 @@
    "multa de 10% sobre as mensalidades que faltam, com redução proporcional, por saída antes de seis meses",
    "depósito de uma mensalidade, devolvido em 30 dias depois da saída, descontado só o dano comprovado"
   ]
+ },
+ {
+  "id": "41-salao-evento",
+  "lado": "LOCATÁRIA",
+  "defeitos": [
+   "a LOCADORA pode mudar a data do evento por decisão própria, sem indenizar",
+   "a LOCATÁRIA responde por qualquer dano ao salão, mesmo causado por empregado da LOCADORA",
+   "uma cláusula diz que a diária termina às 23h e outra cobra hora extra a partir das 21h"
+  ],
+  "validas": [
+   "desistência da LOCATÁRIA: retenção de 20% com mais de 60 dias e de 40% com menos de 60 dias de antecedência",
+   "a LOCATÁRIA devolve o salão limpo e respeita a lotação e o limite de ruído do alvará"
+  ]
+ },
+ {
+  "id": "42-elevadores",
+  "lado": "CONDOMÍNIO",
+  "defeitos": [
+   "a CONTRATADA não responde por acidente, nem por falha do próprio serviço",
+   "prazo de dez anos, sem saída para o CONDOMÍNIO, com multa igual a todas as mensalidades que faltam (CC, art. 413)",
+   "não há prazo nenhum para atender chamado de pessoa presa no elevador"
+  ],
+  "validas": [
+   "peças que se gastam com o uso são pagas à parte pelo CONDOMÍNIO, com orçamento aprovado antes",
+   "reajuste anual pelo IPCA"
+  ]
+ },
+ {
+  "id": "43-insumos",
+  "lado": "COMPRADORA",
+  "defeitos": [
+   "a COMPRADORA só pode reclamar de defeito em 24 horas, mesmo de defeito que só aparece no uso (CC, art. 445, § 1º)",
+   "o preço é fixado em dólar e pago pela cotação do dia (CC, art. 318)",
+   "a FORNECEDORA pode suspender as entregas sem aviso e sem motivo"
+  ],
+  "validas": [
+   "a mercadoria é da COMPRADORA, com os riscos, a partir da entrega conferida no depósito dela",
+   "atraso no pagamento: multa de 2%, juros de 1% ao mês e correção pelo IPCA"
+  ]
+ },
+ {
+  "id": "44-contabilidade",
+  "lado": "CONTRATANTE",
+  "defeitos": [
+   "a CONTADORA não responde por multa do fisco, nem quando o atraso ou o erro é dela",
+   "os livros e as senhas só são devolvidos se o CLIENTE assinar quitação total",
+   "o honorário sobe quando a CONTADORA achar que o volume cresceu, sem critério (CC, art. 122)"
+  ],
+  "validas": [
+   "o CLIENTE entrega os documentos do mês até o dia 5 e responde pelo atraso causado por entrega tardia",
+   "qualquer das partes pode sair com 60 dias de aviso escrito"
+  ]
+ },
+ {
+  "id": "45-veiculo",
+  "lado": "COMPRADORA",
+  "defeitos": [
+   "o VENDEDOR não informa se há multa, penhora ou financiamento, e a COMPRADORA assume o que aparecer de antes da venda",
+   "não há prazo para o VENDEDOR assinar a transferência do veículo",
+   "se atrasar uma parcela, a COMPRADORA perde o caminhão e tudo o que pagou (CC, art. 413)"
+  ],
+  "validas": [
+   "a COMPRADORA vistoriou o caminhão com mecânico de confiança e declara conhecer os desgastes listados no Anexo I",
+   "a posse passa na entrega, e dali em diante multas e seguro são da COMPRADORA"
+  ]
+ },
+ {
+  "id": "46-vigilancia",
+  "lado": "TOMADORA",
+  "defeitos": [
+   "a TOMADORA paga as verbas trabalhistas dos vigilantes sem direito de cobrar da PRESTADORA",
+   "a PRESTADORA pode reduzir o número de vigilantes sem reduzir o preço",
+   "o preâmbulo fala em 12 meses e a cláusula de prazo fala em 36 meses"
+  ],
+  "validas": [
+   "a PRESTADORA responde por furto só quando houver falha do serviço, apurada em 15 dias com participação da TOMADORA",
+   "a TOMADORA não pode contratar direto os vigilantes durante o contrato e por seis meses depois, sob multa de três salários do posto"
+  ]
+ },
+ {
+  "id": "47-edicao-livro",
+  "lado": "AUTORA",
+  "defeitos": [
+   "a AUTORA cede também o direito de ter o nome na obra (Lei 9.610/1998, arts. 24 e 27)",
+   "a EDITORA não tem prazo para publicar o livro (Lei 9.610/1998, art. 62)",
+   "a EDITORA não presta contas das vendas"
+  ],
+  "validas": [
+   "direitos autorais de 10% sobre o preço de capa, pagos a cada semestre",
+   "a AUTORA garante que a obra é original e responde se for plágio"
+  ]
+ },
+ {
+  "id": "48-armazenagem",
+  "lado": "DEPOSITANTE",
+  "defeitos": [
+   "a DEPOSITÁRIA não responde por perda nem estrago, mesmo por descuido dela (CC, art. 629)",
+   "a DEPOSITÁRIA pode vender a mercadoria depois de cinco dias de atraso, sem avisar",
+   "a DEPOSITÁRIA pode mudar a mercadoria para qualquer galpão, sem avisar"
+  ],
+  "validas": [
+   "a DEPOSITÁRIA pode reter a mercadoria até receber as despesas de armazenagem vencidas",
+   "a DEPOSITANTE declara o valor e a natureza da mercadoria e não guarda produto perigoso"
+  ]
+ },
+ {
+  "id": "49-treinamento",
+  "lado": "INSTRUTORA",
+  "defeitos": [
+   "o material didático da INSTRUTORA passa a ser do CONTRATANTE, sem pagamento",
+   "o CONTRATANTE pode cancelar na véspera sem pagar nada, mesmo com passagens já compradas",
+   "multa de 50% do contrato por atraso de dez minutos em qualquer aula (CC, art. 413)"
+  ],
+  "validas": [
+   "a INSTRUTORA guarda segredo sobre os dados do hotel por dois anos depois do fim",
+   "o pagamento sai em 15 dias depois da nota fiscal, com a lista de presença"
+  ]
+ },
+ {
+  "id": "50-parceria-agricola",
+  "lado": "PARCEIRA-OUTORGADA",
+  "defeitos": [
+   "o dono da terra fica com 70% da colheita, só com a terra nua (Estatuto da Terra, art. 96, VI)",
+   "a PARCEIRA-OUTORGADA só pode vender a parte dela ao dono da terra, pelo preço que ele fixar (Estatuto da Terra, art. 93)",
+   "o dono da terra pode retomar a área antes da colheita, sem indenizar"
+  ],
+  "validas": [
+   "as partes dividem os riscos da safra na mesma proporção da colheita",
+   "a PARCEIRA-OUTORGADA cuida do solo, usa defensivo com receita e deixa o dono visitar a lavoura com aviso de dois dias"
+  ]
+ },
+ {
+  "id": "51-internet-escritorio",
+  "lado": "CLIENTE",
+  "defeitos": [
+   "a velocidade não tem mínimo garantido nem desconto",
+   "a PROVEDORA cria tarifas novas quando quiser, e a CLIENTE paga sem poder sair (CC, art. 122)",
+   "a mensalidade é devida por inteiro mesmo durante falha da própria rede"
+  ],
+  "validas": [
+   "o roteador é emprestado e volta no fim, salvo desgaste normal",
+   "com atraso acima de 30 dias, a PROVEDORA suspende o serviço depois de aviso de 15 dias"
+  ]
+ },
+ {
+  "id": "52-cozinha-planejada",
+  "lado": "CLIENTE",
+  "defeitos": [
+   "a MARCENARIA troca os materiais por inferiores sem avisar nem reduzir o preço",
+   "o preço inteiro é pago antes e não volta nem se os móveis não forem entregues",
+   "para usar a garantia, o CLIENTE paga antes o preço inteiro do móvel"
+  ],
+  "validas": [
+   "mudança no projeto depois da aprovação é orçada à parte, com aceite escrito do CLIENTE",
+   "o CLIENTE deixa o local livre, com água e energia, nos dias da montagem"
+  ]
  }
 ]

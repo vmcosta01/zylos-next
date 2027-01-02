@@ -10,6 +10,7 @@
 //! (`ZYLOS_TOKEN_PROCESSO`), só o próprio app chega nela.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use zylos_sentinel::honesto::{sem_dados, Limpeza};
 
@@ -21,6 +22,38 @@ static SINAL: OnceLock<CancellationToken> = OnceLock::new();
 /// O sinal de encerramento do processo.
 pub fn sinal() -> CancellationToken {
     SINAL.get_or_init(CancellationToken::new).clone()
+}
+
+static REINICIAR: AtomicBool = AtomicBool::new(false);
+
+/// Há quem suba outro gateway se este sair (serviço ou aplicativo)? Sem isso, reiniciar
+/// tiraria o zylos do ar.
+pub fn pode_reiniciar() -> Result<(), String> {
+    if crate::bots_api::ambiente(zylos_contrato::gateway::env::SUPERVISIONADO).as_deref()
+        != Some("1")
+    {
+        return Err(
+            "este zylos foi aberto à mão, e nada o abriria de novo: feche e abra você mesmo".into(),
+        );
+    }
+    Ok(())
+}
+
+/// F100.4: encerra com calma e pede a quem supervisiona outro gateway.
+pub fn reiniciar() -> Result<(), String> {
+    pode_reiniciar()?;
+    REINICIAR.store(true, Ordering::SeqCst);
+    sinal().cancel();
+    Ok(())
+}
+
+/// O código de saída do processo: o de reinício, se foi pedido; senão, o dado.
+pub fn codigo_de_saida(senao: i32) -> i32 {
+    if REINICIAR.load(Ordering::SeqCst) {
+        zylos_contrato::gateway::saida::REINICIO
+    } else {
+        senao
+    }
 }
 
 /// Caminhos de saúde seguem respondendo durante o encerramento nas conexões que já estavam
@@ -119,7 +152,8 @@ async fn backup(_quem: crate::identidade::Identidade) -> impl IntoResponse {
     let pasta = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
     let feito = tokio::task::spawn_blocking(move || {
         let destino = crate::backup::destino_padrao(&pasta);
-        crate::backup::fazer_e_marcar(&pasta, &destino).map(|m| (destino, m))
+        let lugares = crate::backup_lugares::Lugares::do_ambiente(&pasta);
+        crate::backup::fazer_e_marcar(&pasta, &lugares, &destino).map(|m| (destino, m))
     })
     .await;
     match feito {

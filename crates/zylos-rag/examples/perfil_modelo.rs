@@ -5,6 +5,9 @@
 //! AVX-512 tão lenta.
 //!
 //! `cargo run --release -p zylos-rag --example perfil_modelo`
+//!
+//! Com `--curto` (o alvo rag-e5 do `zylos evolucao experimento`), um texto de ~50 tokens,
+//! vetorizado uma vez depois do aquecimento, e o vetor na linha `resultado:`.
 
 use std::time::Instant;
 
@@ -26,15 +29,18 @@ async fn main() {
     }
     let frase = "O gateway guarda as execuções de cada tenant numa pasta própria e confere a \
                  cota antes de começar uma nova; ";
-    let texto = vec![frase.repeat(16)];
+    let curto = std::env::args().any(|a| a == "--curto");
+    let (repete, vezes) = if curto { (2, 1) } else { (16, 3) };
+    let texto = vec![frase.repeat(repete)];
     let ini = Instant::now();
     l.vetores(&texto).await.expect("aquecimento");
     let carga = ini.elapsed();
     let ini = Instant::now();
-    for _ in 0..3 {
-        l.vetores(&texto).await.expect("vetor");
+    let mut vetores = Vec::new();
+    for _ in 0..vezes {
+        vetores = l.vetores(&texto).await.expect("vetor");
     }
-    let cada = ini.elapsed() / 3;
+    let cada = ini.elapsed() / vezes;
     let var = |k: &str| std::env::var(k).unwrap_or_else(|_| "-".into());
     println!(
         "[perfil] pesos_u8={} kind={} isa={}: carga e 1º trecho {:.1} s, depois {:.2} s por trecho",
@@ -45,5 +51,11 @@ async fn main() {
         cada.as_secs_f64()
     );
     // Nota lida pelo `zylos evolucao experimento` (alvo rag-e5): tempo por trecho, em ms.
-    println!("nota: {}", cada.as_millis());
+    println!("nota: {:.3}", cada.as_secs_f64() * 1000.0);
+    if curto {
+        for v in vetores {
+            let numeros: Vec<String> = v.iter().map(|x| format!("{x:.6}")).collect();
+            println!("resultado: {}", numeros.join(" "));
+        }
+    }
 }

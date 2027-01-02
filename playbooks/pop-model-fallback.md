@@ -134,3 +134,7 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/bots/NOME/perguntar -H "Content-Typ
 - Não há rota HTTP para trocar o modelo de UM bot específico: a troca por bot é feita no `bot.toml` (Opção B). A única troca por API é a do modelo padrão global (`PUT /api/v1/provedores/padrao`).
 - Rotas antigas de "config de modelo por bot" citadas em documentos velhos (por exemplo, `PUT /api/v1/models/config/:bot_id`) não existem no gateway — descartadas deste POP.
 - Limite de tempo do pensamento por pergunta: `ZYLOS_PENSAR_TEMPO_LIMITE_S`; se os "timeouts" forem frequentes, aumentar esta variável pode resolver sem trocar de modelo.
+
+## Ver também
+
+- [Runbook: provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento (zylos)](../runbooks/rb-zylos-modelos-e-gasto.md)

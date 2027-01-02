@@ -233,3 +233,17 @@ O supervisor espera `GET /api/v1/health` responder e grava `<pasta de dados>/gat
 | 75.5 | Detector de agente travado | `crates/zylos-empresa/src/estagnacao.rs` |
 | 75.6 | "Ocupado" e "ocioso" sem piscar | `crates/zylos-terminais/src/firme.rs` |
 | 75.8 | Fechamento limpo de tarefa | `crates/zylos-agente/src/lib.rs` |
+
+## Ver também
+
+- [POP — conversa parou, cortou ou repete (Procedimento Operacional Padrão)](../playbooks/pop-conversa-parada.md)
+- [Runbook: Orquestração de Workflows Multi-Agente (Cerebelo)](cerebelo-orchestration.md)
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [RB: caderno de lições da construção (`zylos-licoes`, 90.3)](rb-zylos-licoes.md)
+- [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](rb-zylos-memoria-do-bot.md)
+- [Runbook: provedores, escolha de modelo, raciocínio, modo rápido, roteador, limites de gasto, cache de prompt, orçamento (zylos)](rb-zylos-modelos-e-gasto.md)
+- [Runbook: o zylos não perde trabalho (`crates/zylos-posse`, F39.15, F39.20, F39.31, F39.38, F39.42, F39.43, F39.51, F39.105 e 34.17)](rb-zylos-nao-perder-trabalho.md)
+- [Runbook: pontes para programas sem API (`crates/zylos-ponte` e `crates/zylos-bancos-locais`, F73)](rb-zylos-ponte.md)
+- [Runbook: a porta do GitHub (rb-zylos-porta-github)](rb-zylos-porta-github.md)
+- [Runbook: especificar antes de programar (zylos)](rb-zylos-spec.md)
+- [Runbook: terminais vivos (`crates/zylos-terminais`, F32.13)](rb-zylos-terminais.md)

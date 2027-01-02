@@ -102,3 +102,7 @@
   25.1a — crawl4AI: login/sessões, XPath, rolagem/cliques, esquema JSON, filtro BM25+embedding, deep crawl; benchmark 50 páginas reais. 🟡 Código pronto, ainda sem prova em uso real.
   34.6 — Operações de leitura aprendidas para sites sem API, no `zylos-rastreador`, com classificador de injeção por pedaços sobrepostos. 🟡 Código pronto, ainda sem prova em uso real.
   34.24 — Página como árvore de acessibilidade com refs (@e1), motor leve opcional e fase de exploração que gera o manual do app. 🟡 Código pronto, ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: raspagem, rastreio, pesquisa na web, pesquisa profunda (zylos)](../runbooks/rb-zylos-rastreador.md)

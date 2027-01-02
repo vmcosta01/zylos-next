@@ -120,3 +120,8 @@ Ele não repete o passo a passo do documento atual.
 | 73.11 | Ponte gerada: do mapa provado sai API REST, MCP e comando de terminal pelo catálogo; grava só o caminho observado, simulado e aprovado, sem repetição; SQL só em SQLite. | `crates/zylos-ponte/src/contrato.rs`, `crates/zylos-ponte/src/ferramentas.rs`, `crates/zylos-ponte/src/uso.rs` e `crates/zylos-ponte/src/gravacao.rs` |
 | 73.12 | Escada de caminhos por área: API oficial → arquivos de troca que o programa já usa → banco direto; com o motivo no `BRIDGE.md`. | `crates/zylos-ponte/src/escada.rs` |
 | 73.13 | Ferramentas da ponte que não travam o agente: erro com tipo (`selecao`, `nao_repetir`, `indeciso`), nova tentativa e remédio; resposta grande vira resumo e continuação. | `crates/zylos-ponte/src/entrega.rs` |
+
+## Ver também
+
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)

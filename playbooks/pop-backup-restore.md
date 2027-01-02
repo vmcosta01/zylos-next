@@ -146,3 +146,11 @@ cp -r ~/.zylos-backups/backup-2026-12-15 ~/.zylos
 - Playbook pai: `arquivo/operacao/playbooks/disaster-recovery.md`.
 - Rotas usadas: `GET /api/v1/health`, `GET /api/v1/health/detalhada`, `POST /api/v1/sistema/encerrar`, `GET /api/v1/evidence/exportar`.
 - Variáveis de ambiente citadas: `ZYLOS_DADOS`, `ZYLOS_EXECUCOES_DB`, `ZYLOS_MEMORY_DB`, `ZYLOS_ANALYTICS_DB`, `ZYLOS_CHANNELS_DB`, `ZYLOS_AUDITORIA_DB`, `ZYLOS_EVIDENCIAS_DB`, `ZYLOS_COFRE_DB`, `ZYLOS_GOALS_DB`, `ZYLOS_SWARM_DB`, `ZYLOS_SHIELD_DB`, `ZYLOS_CRDT_DB`, `ZYLOS_TOKENS_DB`, `ZYLOS_FAILURES_DB`.
+
+## Ver também
+
+- [POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)](pop-analytics-retention-policy.md)
+- [POP — Atualizar o App Desktop e Voltar à Versão Anterior (Procedimento Operacional Padrão)](pop-desktop-atualizacao.md)
+- [POP — Trocar o Modelo de Embeddings e Reindexar Coleções (Procedimento Operacional Padrão)](pop-memoria-trocar-modelo-reindexar.md)
+- [POP — Recuperação de Página Deletada em Spaces (Procedimento Operacional Padrão)](pop-space-page-recovery.md)
+- [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md)

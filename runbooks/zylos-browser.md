@@ -189,3 +189,8 @@ $env:ZYLOS_CHROME = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 - **Documentação geral:** `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` e índice em `docs/INDICE.md` (`cargo xtask indice`)
 
 Não existe ainda: runbook dedicado de fase para este crate em `runbooks/` além deste arquivo, e não há suíte de benchmarks neste crate (as benches de eventos ficam em `crates/zylos-live-comm/benches/event_bus.rs`).
+
+## Ver também
+
+- [Fase 4: Sandbox Isolation — Runbook Zylos-Next](fase4-sandbox-isolation.md)
+- [Runbook: Conformidade WebMCP (`zylos-browser`)](webmcp-spec-compliance.md)

@@ -33,6 +33,8 @@ pub const MARCA: &str = "recibo zylos: ";
 const VERSAO: &str = "zylos-recibo-v1";
 /// Versão canônica: campos em JSON ordenado, sem ambiguidade de separador.
 const VERSAO_CANONICA: u8 = 2;
+/// Versão canônica com o digest do fato no livro (F39.58).
+const VERSAO_FATO: u8 = 3;
 
 /// A chave da instalação (32 bytes). Nunca sai do processo nem vai para o banco.
 #[derive(Clone)]
@@ -86,6 +88,9 @@ pub struct Recibo {
     /// 1 = formato antigo com `|`; 2 = canônico. Recibos antigos não têm o campo.
     #[serde(default = "versao_antiga")]
     pub versao: u8,
+    /// Digest do fato no livro (F39.58); `None` quando a chamada não foi ao livro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fato: Option<String>,
 }
 
 fn versao_antiga() -> u8 {
@@ -105,7 +110,7 @@ fn sha256_hex(b: &[u8]) -> String {
 
 fn hash_argumentos(versao: u8, args: &Value) -> String {
     match versao {
-        2 => crate::governanca::hash_canonico(args),
+        2 | 3 => crate::governanca::hash_canonico(args),
         _ => sha256_hex(args.to_string().as_bytes()),
     }
 }
@@ -126,8 +131,8 @@ fn mensagem(execucao_id: &str, r: &Recibo) -> Option<String> {
             r.erro,
             r.em.to_rfc3339()
         )),
-        2 => {
-            let campos = serde_json::json!({
+        2 | 3 => {
+            let mut campos = serde_json::json!({
             "versao": r.versao,
             "execucao": execucao_id,
             "id_chamada": r.id_chamada,
@@ -137,6 +142,13 @@ fn mensagem(execucao_id: &str, r: &Recibo) -> Option<String> {
             "erro": r.erro,
             "em": r.em.to_rfc3339(),
             });
+            if r.versao == VERSAO_FATO {
+                campos["fato"] = r
+                    .fato
+                    .clone()
+                    .map(serde_json::Value::String)
+                    .unwrap_or(serde_json::Value::Null);
+            }
             Some(crate::governanca::hash_canonico(&campos))
         }
         _ => None,
@@ -171,12 +183,13 @@ pub fn assinar(
             em: Utc::now(),
             mac: String::new(),
             versao: VERSAO_CANONICA,
+            fato: None,
         },
     )
 }
 
 fn com_mac(chave: &ChaveRecibos, execucao_id: &str, mut r: Recibo) -> Recibo {
-    if r.versao == VERSAO_CANONICA && !campos_limpos(execucao_id, &r) {
+    if r.versao != 1 && !campos_limpos(execucao_id, &r) {
         tracing::warn!("recibo com campo sujo: mac vazio");
         r.mac = String::new();
         return r;
@@ -189,6 +202,23 @@ fn com_mac(chave: &ChaveRecibos, execucao_id: &str, mut r: Recibo) -> Recibo {
     m.update(texto.as_bytes());
     r.mac = hex::encode(m.finalize().into_bytes());
     r
+}
+
+/// Assina de novo um recibo já conferido, acrescentando o digest do fato do livro (F39.58).
+/// Devolve o recibo versão 3; se o recibo não confere, devolve-o como veio.
+pub fn com_fato(chave: &ChaveRecibos, execucao_id: &str, r: Recibo, fato: String) -> Recibo {
+    if !mac_valido(chave, execucao_id, &r) {
+        return r;
+    }
+    com_mac(
+        chave,
+        execucao_id,
+        Recibo {
+            versao: VERSAO_FATO,
+            fato: Some(fato),
+            ..r
+        },
+    )
 }
 
 /// Junta um aviso do zylos a um resultado já assinado, antes do recibo, e assina de novo. Só
@@ -223,7 +253,7 @@ pub fn com_aviso(
 
 /// O HMAC do recibo confere (comparação em tempo constante)?
 pub fn mac_valido(chave: &ChaveRecibos, execucao_id: &str, r: &Recibo) -> bool {
-    if r.versao == VERSAO_CANONICA && !campos_limpos(execucao_id, r) {
+    if r.versao != 1 && !campos_limpos(execucao_id, r) {
         return false;
     }
     let Some(texto) = mensagem(execucao_id, r) else {
@@ -619,6 +649,31 @@ fn citacoes_nao_literais(resposta: &str, fontes: &BTreeMap<String, String>) -> V
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn fato_trocado_depois_de_assinado_nao_confere() {
+        let k = ChaveRecibos::aleatoria();
+        let partes = vec![Parte::texto("2")];
+        let r = assinar(
+            &k,
+            "e1",
+            "c1",
+            "matematica.calcular",
+            &json!({"x": 1}),
+            &partes,
+            false,
+        );
+        let com = com_fato(&k, "e1", r, "fato:abc".into());
+        assert_eq!(com.versao, 3);
+        assert_eq!(com.fato.as_deref(), Some("fato:abc"));
+        assert!(mac_valido(&k, "e1", &com));
+        let mut trocado = com.clone();
+        trocado.fato = Some("fato:def".into());
+        assert!(!mac_valido(&k, "e1", &trocado));
+        let mut sem = com.clone();
+        sem.fato = None;
+        assert!(!mac_valido(&k, "e1", &sem));
+    }
 
     #[test]
     fn recibo_de_outra_execucao_nao_vale() {

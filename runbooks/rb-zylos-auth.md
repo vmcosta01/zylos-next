@@ -239,3 +239,11 @@ vê todos com `?todos=1`.
 | 16.10 | Achados das auditorias pós-merge, com sessão por tenant | `apps/zylos-gateway/src/execucoes_api.rs` |
 | 16.11 | Tetos e ciclo de vida: mapa de execuções, espaço e rastreios por tenant | `apps/zylos-gateway/src/execucoes_api.rs` |
 | 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | `apps/zylos-gateway/src/api_auth.rs` |
+
+## Ver também
+
+- [Playbook: Auth Setup (pb-auth-setup)](../playbooks/pb-auth-setup.md)
+- [POP: CRDT Conflict Resolution (pop-crdt-conflict-resolve)](pop-crdt-conflict-resolve.md)
+- [POP — Revogação de tokens de acesso (Procedimento Operacional Padrão)](pop-token-revoke.md)
+- [POT: CRDT Sync Tuning (pot-crdt-sync-tuning)](pot-crdt-sync-tuning.md)
+- [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](rb-zylos-sala-reuniao.md)

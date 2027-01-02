@@ -291,7 +291,8 @@ etapa mudou. Se algo mudou, a etapa roda de novo.
 - Nós sem dependência entre si rodam em paralelo.
 - Os itens 71.35, 71.36, 71.37, 71.38 e 71.40 têm código pronto, mas ainda sem prova em uso
  real. A prova pedida é rodar com modelo real no PC, com a chave do item ligada.
-- O código não oferece um comando para forçar o reuso de uma etapa.
+- O reuso liga com `reuse: true` na raiz do YAML mandado por `zylos-cli task submit`. Não há
+ comando para forçar o reuso de uma etapa.
 
 ### Itens cobertos
 
@@ -303,3 +304,9 @@ etapa mudou. Se algo mudou, a etapa roda de novo.
 | 71.38 | Invalidação por descendência e ramos em paralelo | `apps/zylos-gateway/src/orchestrate_api.rs` |
 | 71.40 | Dependência por entrada real, não por nome | `apps/zylos-gateway/src/linhagem_nos.rs` |
 | 71.41 | Regra de uso do material do paper, registrada em `DECISIONS.md` | `DECISIONS.md` |
+
+## Ver também
+
+- [POP — Fluxo ou rotina falhou (Procedimento Operacional Padrão)](../playbooks/pop-fluxo-falhou.md)
+- [Runbook: projetos com coordenador (zylos)](rb-zylos-projetos.md)
+- [Runbook — zylos-gateway](zylos-gateway.md)

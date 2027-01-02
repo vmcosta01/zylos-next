@@ -2,6 +2,7 @@
 //! que o zylos já leu do PJe, do painel do dia e dos casos. Não guarda nada nem consulta o
 //! tribunal, e o que mostra é igual à base de onde saiu.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -185,13 +186,15 @@ pub struct Fichas {
 }
 
 impl Fichas {
-    /// `espacos` é a pasta de trabalho dos bots do tenant, onde ficam os casos.
+    /// Os casos ficam nas pastas de trabalho dos bots do tenant: as de `espacos` e as `fixas`, que
+    /// são as dos bots com pasta própria.
     pub fn novo(
         casa: &Path,
         tenant: &str,
         agora: DateTime<FixedOffset>,
         config: Option<&Config>,
         espacos: &Path,
+        fixas: &[PathBuf],
     ) -> Result<Self> {
         let dia = Dia::novo(casa, tenant);
         Ok(Self {
@@ -199,7 +202,7 @@ impl Fichas {
             tenant: tenant.to_string(),
             painel: dia.painel(agora, config)?,
             vistos: dia.processos()?,
-            casos: bancos_de_caso(espacos),
+            casos: bancos_de_caso(espacos, fixas),
         })
     }
 
@@ -421,7 +424,7 @@ fn fase(movimentos: &[Movimento], pecas: &[Peca]) -> Option<Fase> {
 }
 
 /// Os `.db` das pastas de trabalho, direto nelas ou uma pasta abaixo.
-fn bancos_de_caso(espacos: &Path) -> Vec<PathBuf> {
+fn bancos_de_caso(espacos: &Path, fixas: &[PathBuf]) -> Vec<PathBuf> {
     let filhos = |pasta: &Path| -> Vec<PathBuf> {
         let Ok(entradas) = std::fs::read_dir(pasta) else {
             return Vec::new();
@@ -437,12 +440,19 @@ fn bancos_de_caso(espacos: &Path) -> Vec<PathBuf> {
     pastas.sort_by_cached_key(|p| {
         std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok())
     });
+    pastas.truncate(PASTAS_DE_CASO);
+    pastas.extend_from_slice(fixas);
+    // Uma pasta fixa pode estar dentro de `espacos`: o mesmo banco não conta duas vezes.
+    let mut vistos = HashSet::new();
     pastas
         .iter()
-        .take(PASTAS_DE_CASO)
         .flat_map(|p| {
             let dentro = filhos(p);
-            let abaixo = dentro.iter().filter(|d| d.is_dir()).flat_map(|d| filhos(d));
+            let abaixo = dentro
+                .iter()
+                .filter(|d| d.is_dir())
+                .take(PASTAS_DE_CASO)
+                .flat_map(|d| filhos(d));
             dentro
                 .iter()
                 .cloned()
@@ -450,5 +460,6 @@ fn bancos_de_caso(espacos: &Path) -> Vec<PathBuf> {
                 .filter(e_banco)
                 .collect::<Vec<_>>()
         })
+        .filter(|b| vistos.insert(b.canonicalize().unwrap_or_else(|_| b.clone())))
         .collect()
 }

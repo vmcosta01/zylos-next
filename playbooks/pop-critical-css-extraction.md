@@ -50,3 +50,7 @@ Remover `data-inline` dos dois `<link data-trunk rel="css">` — o Trunk volta a
 
 - Mudanças de CSS invalidam o cache do HTML inteiro (HTML não tem hash). Aceitável: o HTML já é servido `no-cache` pelo Cloudflare Pages.
 - `:has()` requer Chrome 105+/Safari 15.4+/Firefox 121+. Em navegadores antigos o splash permanece acima do app (degradação visual, sem perda de função).
+
+## Ver também
+
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md)

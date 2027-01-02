@@ -133,7 +133,7 @@ Cada execução roda num modo, que diz o que pode acontecer sem perguntar. O pad
 | `plano` | Lê e pesquisa à vontade, mas nada que escreve roda (nem dentro de um programa do code mode). O agente escreve os passos com `plano.escrever` e chama `plano.apresentar` com um resumo: a execução para e a pessoa aprova ou recusa. Aprovado, o modo vira `aceitar_edicoes` e o agente executa; recusado, o motivo volta para o agente, que continua no modo plano. Chamadas de escrita que vieram junto do `plano.apresentar` não rodam com a aprovação do plano. |
 | `automatico` | Igual a `aceitar_edicoes`, pensado para ser usado com o revisor automático ligado (`[aprovacao] revisor`). Sem revisor, se comporta como `aceitar_edicoes`. |
 | `sem_perguntar` | Para testes automáticos e CI: nunca para esperando alguém. O que pediria aprovação volta negado para o agente (que segue sem aquilo), e `humano.perguntar` também. |
-| `sem_supervisao` | Trabalha até o fim sem perguntar. Só param os passos graves que a pessoa não liberou em Preferências > Supervisão humana: enviar, apagar, pagar, mudar o próprio zylos e o que o zylos não consegue conferir (senhas, sistema, comando desconhecido, código que o próprio agente gravou). `humano.perguntar` volta para o agente decidir. Regras `sempre` e `negar` escritas pela pessoa continuam valendo. |
+| `sem_supervisao` | Trabalha até o fim sem perguntar. Só param os passos graves que a pessoa não liberou em Preferências > Supervisão humana: enviar, apagar, pagar, mudar o próprio zylos e o que o zylos não consegue conferir (senhas, sistema, comando desconhecido, código que o próprio agente gravou). `humano.perguntar` volta para o agente decidir. Apagar para mesmo quando vai dentro de outra ferramenta (`Delete File` num patch, `rm` num código). Com "apagar" liberado, roda o comando ou código que só apaga arquivo de nome escrito, dentro da pasta; pasta inteira, alvo em variável ou fora da pasta e código que faz mais que apagar ainda contam como não conferidos. Código Python ou JavaScript com módulo fora da lista de conhecidos (`importa.rs`) também conta. Regras `sempre` e `negar` escritas pela pessoa continuam valendo. |
 
 **Com ou sem supervisão.** A escolha geral e a de cada bot ficam em `supervisao.json`
 (`GET`/`PUT /api/v1/supervisao`, só quem administra a instalação). Ela manda no `bot.toml`:
@@ -453,7 +453,7 @@ limites_ambiente = true      # padrão: false (F40.12)
 
 ### Recuperar o fio numa execução nova (F71)
 
-`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
+`[contexto] recuperacao = true` no bot.toml, desligado por padrão, traz no início de uma execução da mesma conversa um resumo da última que terminou. As memórias do bot ligadas ao assunto vêm junto. O resumo sai da execução mais nova já terminada da mesma conversa, do mesmo tenant, do mesmo dono e do mesmo bot. O pedido é a tarefa dela. O próximo passo é o primeiro item do plano ainda não feito, com item em andamento ganhando do pendente. As pendências são os outros itens abertos do plano. Os erros são o erro final dela e os candidatos de erro das mensagens, até 5, os mais novos. O resumo entra na primeira volta da execução nova e não derruba quem chama.
 
 | Chave | Efeito |
 | --- | --- |
@@ -1042,6 +1042,8 @@ zylos rastros exportar <execucao> > rastro.json
 zylos eval importar casos.jsonl --nome contas      # JSONL (entrada, esperado?, criterios?) ou CSV (entrada,esperado)
 zylos eval comparar <experimento-a> <experimento-b>
 ```
+
+Cada experimento guarda a régua com que foi medido (63.14): os casos, as instruções do juiz, as amostras, o modelo do juiz e quantos casos havia. Se a régua de um não bate com a do outro, ou só um deles tem régua, `eval comparar` responde "incomparável" e diz o que mudou, sem falar em melhor ou pior. Dois experimentos antigos, sem régua, são comparados como antes.
 
 ### Otimizador de prompt
 

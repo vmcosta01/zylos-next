@@ -1,7 +1,7 @@
 # POP — Investigação de Alertas do Sentinel (Procedimento Operacional Padrão)
 
-**Versão:** 2.2
-**Data:** 2026-12-15
+**Versão:** 2.3
+**Data:** 2027-01-01
 **Playbook Relacionado:** [`aiops-anomaly-response.md`](./aiops-anomaly-response.md)
 **Runbook Relacionado:** [`runbooks/sentinel-aiops.md`](../runbooks/sentinel-aiops.md)
 **Público:** a pessoa dona da instalação (que não programa) e o próprio agente zylos executando o procedimento
@@ -26,7 +26,7 @@ Padronizar o que fazer quando o Sentinel (`crates/zylos-sentinel`) detecta algo 
 ```bash
 curl -sf -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/v1/sentinel/metrics
 ```
-**Output esperado:** JSON com as métricas canônicas (`cpu_percent`, `memory_percent`, `latency_p95_ms`, `error_rate_percent`, `queue_depth`). Alguma pode vir ausente — no Windows, CPU e memória podem não ter fonte (o código não inventa valor).
+**Output esperado:** JSON com as métricas canônicas (`cpu_percent`, `memory_percent`, `latency_p95_ms`, `error_rate_percent`, `queue_depth`). Alguma pode vir ausente: a de CPU só aparece no segundo ciclo (o código não inventa valor).
 **Se falhar:** 401/403 → confira se `<token>` é o token válido de `--token` ou `ZYLOS_TOKEN`. Conexão recusada → o gateway caiu; suba-o pelo `zylos-daemon` e recomece.
 
 ### Passo 2: Ver as estatísticas do Sentinel (1 min)
@@ -41,7 +41,7 @@ curl -sf -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/v1/sentine
 curl -sf -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/v1/sentinel/remediations
 ```
 **Output esperado:** lista das propostas de remediação (ids no formato `rem-<n>`), cada uma com o estado (`pending`, `dry_run`, `executed`, `failed`, `rejected` ou `expired`), a regra que disparou e a ação proposta.
-**O que observar:** o modo padrão do gate é `dry-run` — nada é executado sozinho; uma proposta `dry_run` registra o que *seria* feito, e pronto. Propostas destrutivas (reiniciar serviço, escalar réplicas) **sempre** exigem aprovação humana, mesmo que a regra YAML peça o contrário. Este é o comportamento esperado, não um defeito.
+**O que observar:** no modo padrão (`auto`) o aviso sai sozinho; em `dry_run` a proposta só registra o que *seria* feito. Propostas destrutivas (reiniciar serviço, escalar réplicas) **sempre** exigem aprovação humana, mesmo que a regra YAML peça o contrário. Este é o comportamento esperado, não um defeito.
 
 ### Passo 4: Investigar no registro JSONL (2-5 min)
 O Sentinel grava cada ciclo e cada incidente em `sentinel.jsonl`, append-only, uma linha JSON por evento (típicos: `scan_complete` e `incident`). Cada entrada tem timestamp RFC 3339, detector (`detector_id`), alvo mascarado (o código aplica `sanitize_for_output` e `privacy_hash` — 16 caracteres hex, nunca o dado cru), severidade, `reason` legível e a assinatura do incidente para agrupar repetições.
@@ -120,3 +120,6 @@ curl -sf -H "Authorization: Bearer <token>" http://127.0.0.1:3000/api/v1/sentine
 - Runbooks relacionados: [`runbooks/sentinel-aiops.md`](../runbooks/sentinel-aiops.md), [`runbooks/zylos-daemon.md`](../runbooks/zylos-daemon.md), [`runbooks/evidence-ledger.md`](../runbooks/evidence-ledger.md)
 - Playbook pai: [`playbooks/aiops-anomaly-response.md`](./aiops-anomaly-response.md)
 - Diagnóstico geral da máquina (executores, bancos, ganchos): `zylos-cli doutor`
+
+## Ver também
+- [POP: o zylos avisou que está com problema](pop-zylos-doente.md)

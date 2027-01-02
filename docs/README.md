@@ -108,7 +108,7 @@ Zylos-Next é organizado em camadas dentro de um workspace Cargo com 23 crates:
 | **Sandbox** | `zylos-sandbox`, `zylos-docker`, `zylos-browser` | WASM (wasmtime), Docker (bollard), browser anti-detect |
 | **Integração** | `zylos-soar`, `zylos-approval`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem 2-stage, AIOps, registry |
 | **Apps** | `zylos-gateway`, `zylos-cockpit`, `zylos-cli`, `zylos-daemon` | Servidor HTTP/SSE, dashboard Leptos, CLI, daemon |
-| **Extras** | `zylos-bot-system`, `zylos-mobile`, `zylos-vlm-ocr`, `zylos-search-mcp` | Bots, mobile, OCR/VLM, busca paralela |
+| **Extras** | `zylos-bot-system`, `zylos-vlm-ocr`, `zylos-search-mcp` | Bots, OCR/VLM, busca paralela |
 
 Para diagramas C4 completos, veja [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -152,7 +152,6 @@ Para diagramas C4 completos, veja [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Extras
 - **zylos-bot-system**: Gerenciamento de bots.
-- **zylos-mobile**: Suporte mobile.
 - **zylos-vlm-ocr**: OCR e visão via VLM.
 - **zylos-search-mcp**: Busca paralela via MCP.
 
@@ -197,7 +196,7 @@ Variáveis de ambiente têm precedência sobre o arquivo TOML. Prefixo: `ZYLOS_`
 - [Architecture](ARCHITECTURE.md) — Diagramas C4, decisões de design, data flow
 - [Deployment](DEPLOYMENT.md) — Docker, Kubernetes, bare metal, production checklist
 - [Migration](MIGRATION.md) — Guia Hermes v1 → Zylos-Next passo-a-passo
-- [FAQ](FAQ.md) — Top 20 perguntas frequentes
+- [FAQ](FAQ.md) — perguntas frequentes
 - [Contributing](CONTRIBUTING.md) — Guidelines de desenvolvimento e review
 - [API Reference](api/gateway-openapi.yaml) — OpenAPI 3.0 completa
 

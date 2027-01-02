@@ -43,3 +43,7 @@ curl -sI https://<host>/<arquivo>_bg.wasm | grep -iE 'content-type|cache-control
 ## Rollback
 
 Remover a linha `copy-file` do `_headers`; os hints do Trunk não são configuráveis individualmente (são parte do loader).
+
+## Ver também
+
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md)

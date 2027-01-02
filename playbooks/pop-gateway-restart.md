@@ -90,3 +90,15 @@ zylos-cli status
 - Encerramento limpo: rota `POST /api/v1/sistema/encerrar`, usada pelo `zylos-daemon` (`apps/zylos-daemon`).
 - Serviço do sistema: `zylos-cli servico instalar|iniciar|parar|estado|remover`.
 - Livro de evidências: `zylos-cli evidencias` (crate `zylos-evidence-ledger`).
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](pb-incidente-seguranca.md)
+- [POP — Verificação Independente do Livro de Evidências (Procedimento Operacional Padrão)](pop-evidencias-verificacao-independente.md)
+- [POP — Preparar (e Remover) o Executor WSL `zylos-sandbox` (Procedimento Operacional Padrão)](pop-executor-wsl-preparar.md)
+- [POP — Trocar o Modelo de Embeddings e Reindexar Coleções (Procedimento Operacional Padrão)](pop-memoria-trocar-modelo-reindexar.md)
+- [POP — Integração Sentinel → Axiom (Ingestão de Métricas em Tempo Real)](pop-sentinel-axiom-integration.md)
+- [POP — Recuperação de Página Deletada em Spaces (Procedimento Operacional Padrão)](pop-space-page-recovery.md)
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md)
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md)
+- [Runbook: zylos-daemon — Supervisor do Gateway](../runbooks/zylos-daemon.md)

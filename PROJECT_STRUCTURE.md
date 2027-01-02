@@ -2,7 +2,7 @@
 
 Atualizado em 2027-01-01 · base master aed44e66
 
-> Mapa do repositório, conferido com `ls` e `cargo metadata`. O workspace tem **115 pacotes**: 97 em
+> Mapa do repositório, conferido com `ls` e `cargo metadata`. O workspace tem **114 pacotes**: 96 em
 > `crates/` e 18 fora dela (apps, testes, `examples` e `xtask`). `cargo xtask cobertura` avisa quando um
 > pacote de `crates/` ou `apps/` não aparece aqui. Ver [ARCHITECTURE.md](./ARCHITECTURE.md) e [AGENTS.md](./AGENTS.md).
 
@@ -42,7 +42,7 @@ zylos-next/
 │   ├── zylos-extensao/     # extensão para Chrome e Edge; navegador/ faz os testes de ataque
 │   ├── zylos-cli/          # linha de comando
 │   └── zylos-daemon/       # serviço do sistema que mantém o gateway de pé
-├── crates/                 # 97 pacotes, na §3
+├── crates/                 # 96 pacotes, na §3
 ├── arquivo/                # pacotes tirados do workspace (o README explica cada um)
 ├── examples/               # exemplos que compilam e rodam, e as regras do repositório em tests/
 ├── tests/                  # zylos-e2e, zylos-rede-ruim (sala em rede fraca), zylos-terminal-bench
@@ -179,7 +179,6 @@ zylos-next/
 | `zylos-tela` | tela do PC no celular |
 | `zylos-celular-canal` | protocolo entre o celular e o PC |
 | `zylos-celular-tunel` | túnel cifrado pela internet |
-| `zylos-mobile` | controle de celular antigo |
 | `zylos-sala-cripto` | criptografia da sala de reunião |
 | `zylos-fala` | fala para texto no próprio computador |
 | `tinyasr` | modelo de fala para texto, copiado do projeto de origem |
@@ -203,11 +202,11 @@ zylos-next/
 | `zylos-relogio` | relógio falso e sementes para testes |
 | `zylos-modelo-falso` | modelo de mentira para testes |
 
-**Sem app que use (12):** `zylos-artefatos`, `zylos-extensao-leitor`, `zylos-gabarito`, `zylos-independent-verifier`, `zylos-medicao`, `zylos-memgym`, `zylos-mobile`, `zylos-modelo-falso`, `zylos-motor`, `zylos-pje-simulado`, `zylos-redteam`, `zylos-regua-cerebro`. São programas à parte, peças de
+**Sem app que use (11):** `zylos-artefatos`, `zylos-extensao-leitor`, `zylos-gabarito`, `zylos-independent-verifier`, `zylos-medicao`, `zylos-memgym`, `zylos-modelo-falso`, `zylos-motor`, `zylos-pje-simulado`, `zylos-redteam`, `zylos-regua-cerebro`. São programas à parte, peças de
 teste e de medição, ou o motor, que ainda não está ligado ao gateway (conferido com `cargo metadata`, dependências
 normais, diretas e indiretas, a partir dos sete apps).
 
-**Arquivados (17)** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`, `zylos-bot-system`, `zylos-brief`, `zylos-cerebelo`, `zylos-core`, `zylos-docker`, `zylos-learn`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`, `zylos-router`, `zylos-soar`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`, `zylos-triage`. O destino de
+**Arquivados (18)** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`, `zylos-bot-system`, `zylos-brief`, `zylos-cerebelo`, `zylos-core`, `zylos-docker`, `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`, `zylos-router`, `zylos-soar`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`, `zylos-triage`. O destino de
 cada um está em [arquivo/README.md](arquivo/README.md). O teste `examples/tests/arquitetura.rs` impede que volte a
 existir crate sem dono no workspace.
 

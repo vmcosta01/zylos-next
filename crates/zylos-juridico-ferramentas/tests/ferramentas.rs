@@ -110,6 +110,55 @@ async fn caso_acha_contradicao_e_nao_sai_do_espaco() {
     assert!(chamar(&r, &ctx, caso, fora).await.is_err());
 }
 
+/// Defeito 318: sem os campos no esquema, o bot errava o lote e não sabia o que faltava.
+#[tokio::test]
+async fn caso_diz_o_formato_do_lote() {
+    let (_d, r, ctx) = montar();
+    let caso = "juridico.caso";
+    let chave = json!({"acao": "chave", "chave": "valor_do_contrato", "descricao": "o valor"});
+    chamar(&r, &ctx, caso, chave).await.unwrap();
+    let ingerir = |lote: Value| json!({"acao": "ingerir", "lote": lote});
+
+    // Os dois erros vistos com modelo de verdade: a data fora da fonte e o lote sem ela.
+    let solta = json!({"fonte": {"id": "1"}, "data": "2026-03-10"});
+    let e = chamar(&r, &ctx, caso, ingerir(solta)).await.unwrap_err();
+    assert!(e.contains("/lote: campo desconhecido: `data`"), "{e}");
+    let e = chamar(&r, &ctx, caso, ingerir(json!({"declaracoes": []}))).await;
+    let e = e.unwrap_err();
+    assert!(e.contains("/lote: falta o campo `fonte`"), "{e}");
+
+    // Documento sem data entra, e a resposta diz isso.
+    let sem_data = json!({"fonte": {"id": "0"}});
+    let s = chamar(&r, &ctx, caso, ingerir(sem_data)).await.unwrap();
+    assert!(s.starts_with("A fonte 0 entrou sem data."), "{s}");
+
+    // O exemplo que o modelo lê tem de gravar.
+    let esquema = &r.perfil(caso).unwrap().esquema;
+    let dica = esquema["properties"]["lote"]["description"]
+        .as_str()
+        .unwrap();
+    let exemplo = serde_json::from_str(&dica[dica.find('{').unwrap()..]).unwrap();
+    let s = chamar(&r, &ctx, caso, ingerir(exemplo)).await.unwrap();
+    assert!(!s.contains("ATENÇÃO") && s.contains("12345-1"), "{s}");
+
+    // Todos os campos que o caso guarda passam pelo esquema.
+    let cheio = json!({
+        "fonte": {"id": "2", "descricao": null, "data": "2026-03-11"},
+        "pessoas": [{"id": "ana", "nome": "Ana Exemplo", "papel": null}],
+        "eventos": [{"id": "reuniao", "descricao": "Reunião", "data": "2026-01-05"}],
+        "participacoes": [{"pessoa_id": "ana", "evento_id": "reuniao"}],
+        "declaracoes": [{"id": "2-1", "pessoa_id": "ana", "chave": "valor_do_contrato", "valor": "R$ 2.000,00",
+            "refere_se_a": "reuniao", "trecho": "disse que eram R$ 2.000,00", "pagina": null}],
+        "sabia_de": [{"pessoa_id": "ana", "declaracao_id": "2-1", "desde": "2026-01-05",
+            "trecho": "Ana Exemplo ouviu o valor na reunião"}],
+    });
+    let s = chamar(&r, &ctx, caso, ingerir(cheio)).await.unwrap();
+    assert!(!s.contains("ATENÇÃO") && s.contains("sabia:ana:2-1"), "{s}");
+    let tudo = json!({"acao": "consultar", "chave": "valor_do_contrato"});
+    let s = chamar(&r, &ctx, caso, tudo).await.unwrap();
+    assert!(s.contains(r#""refere_se_a": "reuniao""#), "{s}");
+}
+
 #[tokio::test]
 async fn ficha_le_lista_e_confere_a_peca() {
     let (_d, r, ctx) = montar();

@@ -94,3 +94,11 @@ Este POP só lê — não altera o livro. O "rollback" aqui é **contenção** q
 - Para falso positivo do egress → [`pop-egress-false-positive.md`](./pop-egress-false-positive.md)
 - Para o "Evidence Ledger" com tiers hot/warm/cold e `zylos-cli ledger` → descrito em [`pop-evidence-ledger-query.md`](pop-evidencias-verificacao-independente.md); esses comandos não existem na CLI atual [VERIFICAR com o dono do documento antigo]
 - Para provas de execução do `zylos-proof` → [`runbooks/fase7a-proof-verification.md`](../runbooks/fase7a-proof-verification.md)
+
+## Ver também
+
+- [Playbook: Resposta a Anomalias AIOps — Sentinel](aiops-anomaly-response.md)
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](pb-incidente-seguranca.md)
+- [POP — Exportar o Audit Log (Procedimento Operacional Padrão)](pop-audit-log-export.md)
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](pop-desktop-controle-computador-emergencia.md)
+- [Runbook: Evidence Ledger — livro de evidências à prova de violação](../runbooks/evidence-ledger.md)

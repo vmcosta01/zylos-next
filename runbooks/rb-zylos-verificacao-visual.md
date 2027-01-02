@@ -139,3 +139,8 @@ O diagrama SVG é conferido ao gravar: texto cortado, caixas sobrepostas, seta q
 | 65.21 | Comparar telas por números. Médias por zona e percentis de luz e cor entre a foto e a referência | `crates/zylos-visual-qa/src/zonas.rs`: `comparar_png` por grade de zonas com tolerância |
 | 78.6 | Clique com resultado esperado: o agente declara antes o que deve acontecer | `apps/zylos-desktop/src-tauri/src/computador/esperado.rs`: clique com resultado esperado (confirmado, contrariado, incerto); contrariado para a sequência |
 | 78.14 | Conferir diagrama antes de entregar: checagens de SVG (texto cortado, caixas sobrepostas) | `crates/zylos-ferramentas/src/diagrama`: SVG conferido ao gravar; acha cada defeito plantado e devolve a nota ao bot |
+
+## Ver também
+
+- [Runbook: juízes, portão de regressão, bateria, experimentos, medição de harness (zylos)](rb-zylos-avaliacao-juizes.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)

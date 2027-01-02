@@ -82,7 +82,7 @@ só o que o produto é, para não haver duas listas. Fluxos do usuário: [APP_FL
 | Imagem Docker | `Dockerfile`, `apps/zylos-gateway/src/cockpit_servido.rs` |
 | Provedores locais | `crates/zylos-pensar/src/descoberta.rs` |
 | Agentes de código, ACP e A2A | `crates/zylos-ferramentas/src/agentes_externos/mod.rs`, `crates/zylos-acp`, `crates/zylos-a2a` |
-| Celular | `apps/zylos-gateway/src/celular/mod.rs`, `crates/zylos-mobile` |
+| Celular | `apps/zylos-gateway/src/celular/mod.rs` |
 | Motor local próprio | `crates/zylos-motor` |
 | Testes de app iOS | não existe ainda |
 

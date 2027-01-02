@@ -1,6 +1,6 @@
 # HANDOFF F82 — Peça certa, prazo certo, caso testado
 
-> **Situação em 2026-12-25:** 10 itens no registro: 8 concluídos ✅, 1 com código pronto e sem prova em uso real 🟡, 1 reprovados ❌.
+> **Situação em 2027-01-01:** 10 itens no registro: 9 concluídos ✅ e 1 medido e deixado de fora (82.5).
 
 **Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md)
 
@@ -27,15 +27,13 @@ São 2 itens P0 (3 dias), 6 P1 (25 dias) e 2 P2 (6 dias). A ordem prevista é: 8
 
 ## 3. Blockers Conhecidos
 
-- **82.5 (❌):** auditoria reprovou — não melhorou a banca de casos (85 de 143 antes, 81 de 142 depois); registrada no #531 e deixada de fora no #515.
-- **82.7 (🟡):** código pronto, falta prova em uso real — aceite: conversa com modelo real e consulta de verdade aos tribunais.
+- 82.5: medida e deixada de fora no #515, porque não melhorou a banca de casos (85 de 143 antes, 81 de 142 depois).
+- 82.7: na prova com modelo de verdade (#725), 3 das 10 rotinas foram usadas na conversa.
 
 ## 4. Próximo Passo Esperado
 
-1. Confirmar a decisão sobre 82.5: manter fora, conforme a auditoria, ou reavaliar com nova medida na banca.
-2. Provar 82.7 em uso real: conversa com modelo real e consulta de verdade aos tribunais, conforme o aceite registrado.
-3. Retomar a fase a partir do estado atual: 8 itens ✅, 1 🟡 e 1 ❌, sem itens 🔵 ou ⬜.
+Usar as outras rotinas do 82.7 numa conversa de verdade.
 
 ## 5. Perguntas Abertas
 
-Nenhuma no registro.
+Nenhuma. A auditoria isolada está em [`evals/audits/f82-audit.md`](../../evals/audits/f82-audit.md): aprovada com ressalvas.

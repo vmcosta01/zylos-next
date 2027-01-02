@@ -5542,6 +5542,7 @@ pub(crate) async fn escolha_para_a_conversa(
             motivo: None,
             quem: Some(quem.dono.clone()),
             resposta: Some(o.rotulo.clone()),
+            automatica: false,
         };
         if crate::execucoes_api::decidir(st, &exec, d).await.is_err() {
             tracing::warn!(execucao = %exec, "a escolha do cartão não respondeu a pergunta");

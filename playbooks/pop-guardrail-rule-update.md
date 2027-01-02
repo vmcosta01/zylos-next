@@ -156,3 +156,7 @@ rollback:
 |--------|------|---------|
 | 1.0 | 2026-12-15 | Reescrita sobre o código real: sem rotas HTTP de guardrail (não existem), procedimento por edição de código + recompilação; reinício pelos scripts `zylos-stop.sh`/`zylos-start.sh` |
 | 1.1 | 2026-12-15 | O playbook relacionado passa a ser `playbooks/soar-guardrail-enforcement.md` (o `playbooks/sop-governanca.md` não existe no repositório) |
+
+## Ver também
+
+- [Runbook — zylos-personalities (Personalidades de Agentes)](../runbooks/zylos-personalities.md)

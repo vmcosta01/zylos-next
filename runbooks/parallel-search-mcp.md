@@ -120,3 +120,7 @@ Queries vazias ou whitespace-only retornam `SearchError::EmptyQuery` imediatamen
 - [ ] Query vazia rejeitada sem dispatch
 - [ ] Anonimização de query preservada (sem leak de PII nos logs)
 - [ ] Latência <500ms para buscas paralelas com 3+ providers
+
+## Ver também
+
+- [Runbook: usar servidores MCP de terceiros (zylos)](rb-zylos-mcp-cliente.md)

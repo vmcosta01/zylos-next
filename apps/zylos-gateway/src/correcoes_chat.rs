@@ -300,6 +300,24 @@ impl ThreadsStore {
         Ok(())
     }
 
+    /// Quantas aprovações o bot recebeu desde `desde` (RFC3339 UTC), de todas as pessoas do tenant.
+    pub fn aprovacoes_do_bot(
+        &self,
+        quem: &Identidade,
+        bot: &str,
+        desde: &str,
+    ) -> Result<u32, ThreadsError> {
+        let conn = self.lock();
+        let n: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM chat_avaliacoes a
+             JOIN chat_threads t ON t.id = a.thread_id
+             WHERE t.tenant = ?1 AND t.bot_id = ?2 AND a.gostou = 1 AND a.criada_em >= ?3",
+            params![quem.tenant, bot, desde],
+            |r| r.get(0),
+        )?;
+        Ok(n.max(0) as u32)
+    }
+
     pub fn correcoes(&self, quem: &Identidade) -> Result<Vec<Avaliacao>, ThreadsError> {
         let lista = ler(&self.lock(), quem, None)?;
         Ok(lista.into_iter().map(para_a_tela).collect())
@@ -501,6 +519,29 @@ mod testes {
         assert_eq!(s.avaliacoes_da_thread(&ana, &t).unwrap().1, vec![b]);
         assert!(avaliar(None, None).is_none());
         assert!(s.correcoes(&ana).unwrap().is_empty());
+    }
+
+    #[test]
+    fn aprovacoes_do_bot_conta_so_gostou_desde_a_data() {
+        let (s, ana, t) = conversa();
+        let desde = "2000-01-01T00:00:00+00:00";
+        s.avaliar(&ana, &t, &nova(1, "são 10 dias", Some(true), None))
+            .unwrap();
+        s.avaliar(
+            &ana,
+            &t,
+            &nova(3, "são \u{1b}[31m20 dias", Some(false), None),
+        )
+        .unwrap();
+        assert_eq!(s.aprovacoes_do_bot(&ana, "bot", desde).unwrap(), 1);
+        // Outro bot não conta.
+        assert_eq!(s.aprovacoes_do_bot(&ana, "outro", desde).unwrap(), 0);
+        // Antes de `desde` não conta.
+        assert_eq!(
+            s.aprovacoes_do_bot(&ana, "bot", "2999-01-01T00:00:00+00:00")
+                .unwrap(),
+            0
+        );
     }
 
     #[test]

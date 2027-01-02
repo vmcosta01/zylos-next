@@ -135,4 +135,4 @@ gh pr create --fill --base master
 - `docs/DEVELOPMENT.md` — loop profissional e política git
 - `docs/CONTRIBUTING.md` — padrões de código e review
 - `apps/zylos-cockpit/README.md`, `runbooks/zylos-cockpit.md`, `runbooks/zylos-gateway.md`
-- `docs/FAQ.md` — seção "Desenvolvimento"
+- `docs/FAQ.md`

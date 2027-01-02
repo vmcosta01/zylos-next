@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1283 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1352 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 222 | runbook 102, runbook YAML 7, playbook 26, playbook SOAR (fluxo) 4, POP 56, POT 13, SOAR 14 |
-| Memória do projeto | 73 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 64 |
+| Operacionais | 225 | runbook 102, runbook YAML 6, playbook 27, playbook SOAR (fluxo) 5, POP 58, POT 13, SOAR 14 |
+| Memória do projeto | 75 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 66 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 96 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 55 |
+| Plano e prova | 101 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 60 |
 | Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
-| Referência (fora das famílias) | 853 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 913 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,17 +27,17 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (16)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (141)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (148)
 - [Operação: runbooks](#operação-runbooks) (107)
-- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (27)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (64)
+- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (28)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (66)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
 - [Skills documentais](#skills-documentais) (46)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (182)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (239)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (108)
+- [Histórico (arquivado)](#histórico-arquivado) (110)
 - [Outros documentos](#outros-documentos) (42)
 
 ## Manifesto e regras do agente
@@ -58,8 +58,8 @@ Visão, usuários, jornada e guias de uso.
 - [Changelog](../CHANGELOG.md) · `CHANGELOG.md`
 - [Product Requirements Document — Zylos-Next](../PRD.md) · `PRD.md`
 - [Zylos-Next](../README.md) · `README.md`
-- [FAQ — Zylos-Next](FAQ.md) · `docs/FAQ.md`
-- [Migration Guide: Hermes v1 → Zylos-Next v6.0](MIGRATION.md) · `docs/MIGRATION.md`
+- [Perguntas frequentes](FAQ.md) · `docs/FAQ.md`
+- [Vir do Hermes para o zylos](MIGRATION.md) · `docs/MIGRATION.md`
 - [Onboarding de Desenvolvedores — Setup Local + First PR](ONBOARDING_DEVS.md) · `docs/ONBOARDING_DEVS.md`
 - [Onboarding de Operadores — Cockpit Zylos (Jornada de 4 Semanas)](ONBOARDING_OPERATORS.md) · `docs/ONBOARDING_OPERATORS.md`
 - [Zylos-Next](README.md) · `docs/README.md`
@@ -131,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F99)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F100)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -196,9 +196,11 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F66 — Jurídico mais seguro: prazos, processos e peças](handoffs/HANDOFF_F66.md) · `docs/handoffs/HANDOFF_F66.md`
 - [HANDOFF F67 — Controle do computador seguro e rápido](handoffs/HANDOFF_F67.md) · `docs/handoffs/HANDOFF_F67.md`
 - [HANDOFF F70 — Explicar falhas com prova](handoffs/HANDOFF_F70.md) · `docs/handoffs/HANDOFF_F70.md`
+- [HANDOFF F73 — Ponte para programas sem API](handoffs/HANDOFF_F73.md) · `docs/handoffs/HANDOFF_F73.md`
 - [HANDOFF F76 — Agir na tela sem susto](handoffs/HANDOFF_F76.md) · `docs/handoffs/HANDOFF_F76.md`
 - [HANDOFF F82 — Peça certa, prazo certo, caso testado](handoffs/HANDOFF_F82.md) · `docs/handoffs/HANDOFF_F82.md`
 - [HANDOFF F83 — Contratos de ponta a ponta](handoffs/HANDOFF_F83.md) · `docs/handoffs/HANDOFF_F83.md`
+- [HANDOFF F94 — PDF, Word e apresentações sem programa instalado](handoffs/HANDOFF_F94.md) · `docs/handoffs/HANDOFF_F94.md`
 - [Handoff Fase 10 — Evolução do Cockpit v2 (Completa)](handoffs/HANDOFF_FASE10.md) · `docs/handoffs/HANDOFF_FASE10.md`
 - [HANDOFF — Fase 8: Audit Compliance & Advanced Governance](handoffs/HANDOFF_FASE8.md) · `docs/handoffs/HANDOFF_FASE8.md`
 - [Handoff Fase 9 — Cockpit v2 (Fases 1–4 Completas)](handoffs/HANDOFF_FASE9.md) · `docs/handoffs/HANDOFF_FASE9.md`
@@ -230,11 +232,16 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria isolada da F38 "Lições da rodada de repositórios de 2026-12-03"](../evals/audits/f38-audit.md) · `evals/audits/f38-audit.md`
 - [Auditoria isolada da F45 "Ideias do icm-architect: etapas com contrato e checagem"](../evals/audits/f45-audit.md) · `evals/audits/f45-audit.md`
 - [Auditoria isolada da F48 "Ideias do CodeRabbit para a revisão de PRs"](../evals/audits/f48-audit.md) · `evals/audits/f48-audit.md`
+- [Auditoria isolada da F51 "Skills seguras e PRs de agente auditáveis"](../evals/audits/f51-audit.md) · `evals/audits/f51-audit.md`
 - [Auditoria isolada da F56 "Ideias da rodada de 40 repositórios"](../evals/audits/f56-audit.md) · `evals/audits/f56-audit.md`
+- [Auditoria isolada da F58 "Confiança verificável"](../evals/audits/f58-audit.md) · `evals/audits/f58-audit.md`
 - [Auditoria isolada da F60 "Especificar antes de programar"](../evals/audits/f60-audit.md) · `evals/audits/f60-audit.md`
 - [Auditoria isolada da F63 "Lições do CÓRTEX"](../evals/audits/f63-audit.md) · `evals/audits/f63-audit.md`
 - [Auditoria isolada da F70 "Julgar com prova"](../evals/audits/f70-audit.md) · `evals/audits/f70-audit.md`
+- [Auditoria isolada da F73 "Ponte para programas sem API"](../evals/audits/f73-audit.md) · `evals/audits/f73-audit.md`
 - [Auditoria isolada da F76 "Agir na tela sem susto"](../evals/audits/f76-audit.md) · `evals/audits/f76-audit.md`
+- [Auditoria isolada da F82 "Peça certa, prazo certo, caso testado"](../evals/audits/f82-audit.md) · `evals/audits/f82-audit.md`
+- [Auditoria isolada da F94 "PDF, Word e apresentações sem programa instalado"](../evals/audits/f94-audit.md) · `evals/audits/f94-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
 - [Auditoria Adversarial v3 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v3-minimax.md) · `evals/audits/fase0-fase1-audit-v3-minimax.md`
@@ -288,7 +295,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 
 - [📚 Runbooks — Zylos-Next](../runbooks/README.md) · `runbooks/README.md`
-- [Runbook de Backup e Restore — Zylos-Next](../runbooks/backup-restore.md) · `runbooks/backup-restore.md`
+- [Runbook: cópia de segurança e volta dos dados do zylos](../runbooks/backup-restore.md) · `runbooks/backup-restore.md`
 - [Runbook: Orquestração de Workflows Multi-Agente (Cerebelo)](../runbooks/cerebelo-orchestration.md) · `runbooks/cerebelo-orchestration.md`
 - [Runbook: Build e distribuição do instalador desktop](../runbooks/desktop-installer-build.md) · `runbooks/desktop-installer-build.md`
 - [Runbook: Evidence Ledger — livro de evidências à prova de violação](../runbooks/evidence-ledger.md) · `runbooks/evidence-ledger.md`
@@ -335,6 +342,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: janela de contexto, compactação, retenção de saída de ferramentas, busca em saídas antigas, economia de tokens (zylos)](../runbooks/rb-zylos-contexto.md) · `runbooks/rb-zylos-contexto.md`
 - [Runbook: contratos em Word, minutas, comparação (zylos)](../runbooks/rb-zylos-contratos-word.md) · `runbooks/rb-zylos-contratos-word.md`
 - [Runbook: controle do mouse, teclado e tela do PC (zylos)](../runbooks/rb-zylos-controle-computador.md) · `runbooks/rb-zylos-controle-computador.md`
+- [Runbook: dados pessoais e privacidade](../runbooks/rb-zylos-dados-pessoais.md) · `runbooks/rb-zylos-dados-pessoais.md`
 - [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5, 77.7, 77.10 e 77.11)](../runbooks/rb-zylos-decisor.md) · `runbooks/rb-zylos-decisor.md`
 - [Runbook: delegar trabalho a modelos da GhostCLI](../runbooks/rb-zylos-delegar-ghostcli.md) · `runbooks/rb-zylos-delegar-ghostcli.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
@@ -391,7 +399,6 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: zylos-daemon — Supervisor do Gateway](../runbooks/zylos-daemon.md) · `runbooks/zylos-daemon.md`
 - [Runbook — zylos-gateway](../runbooks/zylos-gateway.md) · `runbooks/zylos-gateway.md`
 - [Runbook — zylos-goals (Sistema de Metas e OKRs)](../runbooks/zylos-goals.md) · `runbooks/zylos-goals.md`
-- [Runbook — zylos-mobile (Mobile MCP Server)](../runbooks/zylos-mobile.md) · `runbooks/zylos-mobile.md`
 - [Runbook — zylos-personalities (Personalidades de Agentes)](../runbooks/zylos-personalities.md) · `runbooks/zylos-personalities.md`
 - [Runbook — zylos-swarm-orchestrator (Orquestração Multi-Agente)](../runbooks/zylos-swarm-orchestrator.md) · `runbooks/zylos-swarm-orchestrator.md`
 
@@ -404,6 +411,7 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 - [Playbook: Resposta a Anomalias AIOps — Sentinel](../playbooks/aiops-anomaly-response.md) · `playbooks/aiops-anomaly-response.md`
 - [Playbook: Estratégia de Resolução de Conflitos Multi-Agente](../playbooks/conflict-resolution.md) · `playbooks/conflict-resolution.md`
 - [Playbook: Cadeia de Custódia de Evidências](../playbooks/evidence-chain-of-custody.md) · `playbooks/evidence-chain-of-custody.md`
+- [Modelo: relatório pós-incidente](../playbooks/modelo-pos-incidente.md) · `playbooks/modelo-pos-incidente.md`
 - [PB: Analytics Dashboard e Relatórios Preset](../playbooks/pb-analytics-preset-reports.md) · `playbooks/pb-analytics-preset-reports.md`
 - [PB-001: Configuração dos Approval Gates HITL](../playbooks/pb-approval-gate-setup.md) · `playbooks/pb-approval-gate-setup.md`
 - [Playbook: Auth Setup (pb-auth-setup)](../playbooks/pb-auth-setup.md) · `playbooks/pb-auth-setup.md`
@@ -440,6 +448,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP — Backup e Restore dos Bancos SQLite do zylos (Procedimento Operacional Padrão)](../playbooks/pop-backup-restore.md) · `playbooks/pop-backup-restore.md`
 - [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](../playbooks/pop-celular-parar-controle.md) · `playbooks/pop-celular-parar-controle.md`
 - [POP: Recuperação de Dados de Canais](../playbooks/pop-channel-recovery.md) · `playbooks/pop-channel-recovery.md`
+- [POP: trazer o zylos para um computador novo](../playbooks/pop-computador-novo.md) · `playbooks/pop-computador-novo.md`
 - [POP — Controle Emergencial de Computer View (Procedimento Operacional Padrão)](../playbooks/pop-computer-control-emergency.md) · `playbooks/pop-computer-control-emergency.md`
 - [POP — Revisar contrato em Word (Procedimento Operacional Padrão)](../playbooks/pop-contrato-revisar.md) · `playbooks/pop-contrato-revisar.md`
 - [POP — conversa parou, cortou ou repete (Procedimento Operacional Padrão)](../playbooks/pop-conversa-parada.md) · `playbooks/pop-conversa-parada.md`
@@ -482,6 +491,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP — Ligar uma origem de incidentes ao SOAR (F21)](../playbooks/pop-soar-ligar-origem.md) · `playbooks/pop-soar-ligar-origem.md`
 - [POP — Recuperação de Página Deletada em Spaces (Procedimento Operacional Padrão)](../playbooks/pop-space-page-recovery.md) · `playbooks/pop-space-page-recovery.md`
 - [POP: Resetar Layout da Topologia do Swarm](../playbooks/pop-topology-reset-layout.md) · `playbooks/pop-topology-reset-layout.md`
+- [POP: o zylos avisou que está com problema](../playbooks/pop-zylos-doente.md) · `playbooks/pop-zylos-doente.md`
 - [POT: Benchmark de Performance do Analytics](../playbooks/pot-analytics-performance-benchmark.md) · `playbooks/pot-analytics-performance-benchmark.md`
 - [POT: qualidade da busca](../playbooks/pot-busca-medir.md) · `playbooks/pot-busca-medir.md`
 - [POT: acerto no celular](../playbooks/pot-celular-acerto.md) · `playbooks/pot-celular-acerto.md`
@@ -510,7 +520,7 @@ Orquestração de resposta a incidentes: arquitetura, fluxos e runbooks em YAML.
 - [SOAR: Egress Block Response](soar/soar-egress-block-response.md) · `docs/soar/soar-egress-block-response.md`
 - [SOAR — Incidente → Notificação → Ticket → Documento](soar/soar-incident-notification-workflow.md) · `docs/soar/soar-incident-notification-workflow.md`
 - [SOAR: Relay Latency Alert Response](soar/soar-relay-latency-alert.md) · `docs/soar/soar-relay-latency-alert.md`
-- [SOAR — Auto-Remediação Gated do Sentinel](soar/soar-sentinel-auto-remediation.md) · `docs/soar/soar-sentinel-auto-remediation.md`
+- [SOAR: remediação do Sentinel com aprovação](soar/soar-sentinel-auto-remediation.md) · `docs/soar/soar-sentinel-auto-remediation.md`
 - [SOAR: Test-Run (Dry-Run) de Runbooks](soar/test-run-documentation.md) · `docs/soar/test-run-documentation.md`
 - [Playbooks SOAR de exemplo (F21.7)](../playbooks/soar/README.md) · `playbooks/soar/README.md`
 
@@ -518,7 +528,7 @@ Orquestração de resposta a incidentes: arquitetura, fluxos e runbooks em YAML.
 
 Documentação de referência de cada área do produto.
 
-- [Deployment Guide](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
+- [Instalar o zylos](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
 - [Novidades](NOVIDADES.md) · `docs/NOVIDADES.md`
 - [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
 - [A2A no zylos (Agent2Agent 1.0)](a2a.md) · `docs/a2a.md`
@@ -573,7 +583,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Acceptance Criteria Author Skill](../skills/acceptance-criteria-author/SKILL.md) · `skills/acceptance-criteria-author/SKILL.md`
 - [Access Control Author Skill](../skills/access-control-author/SKILL.md) · `skills/access-control-author/SKILL.md`
 - [Agents Rules Author Skill](../skills/agents-rules-author/SKILL.md) · `skills/agents-rules-author/SKILL.md`
-- [AIOps & Observability Skill](../skills/aiops-observability/SKILL.md) · `skills/aiops-observability/SKILL.md`
+- [Vigiar o próprio zylos](../skills/aiops-observability/SKILL.md) · `skills/aiops-observability/SKILL.md`
 - [Anti-Slop Filter Skill](../skills/anti-slop-filter/SKILL.md) · `skills/anti-slop-filter/SKILL.md`
 - [APP_FLOW Author Skill](../skills/app-flow-author/SKILL.md) · `skills/app-flow-author/SKILL.md`
 - [Architecture Author Skill](../skills/architecture-author/SKILL.md) · `skills/architecture-author/SKILL.md`
@@ -606,7 +616,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Review Prompts Skill](../skills/review-prompts/SKILL.md) · `skills/review-prompts/SKILL.md`
 - [Roteiros para redes sociais](../skills/roteiros-redes-sociais/SKILL.md) · `skills/roteiros-redes-sociais/SKILL.md`
 - [Runbook Builder Skill](../skills/runbook-builder/SKILL.md) · `skills/runbook-builder/SKILL.md`
-- [SOAR Orchestration Skill](../skills/soar-orchestration/SKILL.md) · `skills/soar-orchestration/SKILL.md`
+- [SOAR no zylos](../skills/soar-orchestration/SKILL.md) · `skills/soar-orchestration/SKILL.md`
 - [SOP Author Skill](../skills/sop-author/SKILL.md) · `skills/sop-author/SKILL.md`
 - [Spec Author Skill](../skills/spec-author/SKILL.md) · `skills/spec-author/SKILL.md`
 - [Staged Deploy Author Skill](../skills/staged-deploy-author/SKILL.md) · `skills/staged-deploy-author/SKILL.md`
@@ -624,11 +634,19 @@ README de cada pacote do workspace.
 - [zylos-cockpit](../apps/zylos-cockpit/README.md) · `apps/zylos-cockpit/README.md`
 - [zylos-daemon](../apps/zylos-daemon/README.md) · `apps/zylos-daemon/README.md`
 - [Zylos desktop](../apps/zylos-desktop/README.md) · `apps/zylos-desktop/README.md`
+- [zylos-extensao](../apps/zylos-extensao/README.md) · `apps/zylos-extensao/README.md`
 - [zylos-gateway](../apps/zylos-gateway/README.md) · `apps/zylos-gateway/README.md`
 - [tinyasr (cópia)](../crates/tinyasr/LEIA-ME.md) · `crates/tinyasr/LEIA-ME.md`
+- [tinyasr](../crates/tinyasr/README.md) · `crates/tinyasr/README.md`
+- [zylos-a2a](../crates/zylos-a2a/README.md) · `crates/zylos-a2a/README.md`
+- [zylos-acp](../crates/zylos-acp/README.md) · `crates/zylos-acp/README.md`
 - [zylos-adapters](../crates/zylos-adapters/README.md) · `crates/zylos-adapters/README.md`
 - [zylos-agent-shield](../crates/zylos-agent-shield/README.md) · `crates/zylos-agent-shield/README.md`
+- [zylos-agente](../crates/zylos-agente/README.md) · `crates/zylos-agente/README.md`
+- [zylos-analytics](../crates/zylos-analytics/README.md) · `crates/zylos-analytics/README.md`
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
+- [zylos-artefatos](../crates/zylos-artefatos/README.md) · `crates/zylos-artefatos/README.md`
+- [zylos-assimilator](../crates/zylos-assimilator/README.md) · `crates/zylos-assimilator/README.md`
 - [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_docx_read/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_docx_read/ORIGEM.md`
 - [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_pptx_read/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_pptx_read/ORIGEM.md`
 - [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_xlsx_read/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_xlsx_read/ORIGEM.md`
@@ -644,17 +662,27 @@ README de cada pacote do workspace.
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti_leitor/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti_leitor/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_video2note/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_video2note/original/NOTICE.md`
+- [zylos-assinatura](../crates/zylos-assinatura/README.md) · `crates/zylos-assinatura/README.md`
 - [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
 - [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
+- [zylos-avaliacao](../crates/zylos-avaliacao/README.md) · `crates/zylos-avaliacao/README.md`
+- [zylos-bancada](../crates/zylos-bancada/README.md) · `crates/zylos-bancada/README.md`
 - [zylos-bancos-locais](../crates/zylos-bancos-locais/README.md) · `crates/zylos-bancos-locais/README.md`
 - [Bancos Access de teste](../crates/zylos-bancos-locais/tests/dados/access/LEIAME.md) · `crates/zylos-bancos-locais/tests/dados/access/LEIAME.md`
 - [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
 - [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
 - [zylos-browser](../crates/zylos-browser/README.md) · `crates/zylos-browser/README.md`
+- [zylos-celular-canal](../crates/zylos-celular-canal/README.md) · `crates/zylos-celular-canal/README.md`
+- [zylos-celular-tunel](../crates/zylos-celular-tunel/README.md) · `crates/zylos-celular-tunel/README.md`
+- [zylos-cerebro](../crates/zylos-cerebro/README.md) · `crates/zylos-cerebro/README.md`
 - [zylos-channels](../crates/zylos-channels/README.md) · `crates/zylos-channels/README.md`
+- [zylos-cli-skill-gen](../crates/zylos-cli-skill-gen/README.md) · `crates/zylos-cli-skill-gen/README.md`
 - [zylos-computer-view](../crates/zylos-computer-view/README.md) · `crates/zylos-computer-view/README.md`
+- [zylos-contrato](../crates/zylos-contrato/README.md) · `crates/zylos-contrato/README.md`
+- [zylos-decisor](../crates/zylos-decisor/README.md) · `crates/zylos-decisor/README.md`
 - [zylos-documentos](../crates/zylos-documentos/README.md) · `crates/zylos-documentos/README.md`
 - [zylos-egress](../crates/zylos-egress/README.md) · `crates/zylos-egress/README.md`
+- [zylos-empresa](../crates/zylos-empresa/README.md) · `crates/zylos-empresa/README.md`
 - [Bots prontos](../crates/zylos-empresa/bots-prontos/LEIA-ME.md) · `crates/zylos-empresa/bots-prontos/LEIA-ME.md`
 - [Arquiteto de Workflows](../crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md) · `crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md`
 - [Auditor de Acessibilidade](../crates/zylos-empresa/bots-prontos/auditor-acessibilidade/ALMA.md) · `crates/zylos-empresa/bots-prontos/auditor-acessibilidade/ALMA.md`
@@ -694,15 +722,28 @@ README de cada pacote do workspace.
 - [Fluxo TDD](../crates/zylos-empresa/bots-prontos/tdd-workflow/ALMA.md) · `crates/zylos-empresa/bots-prontos/tdd-workflow/ALMA.md`
 - [Tradutor Técnico para Leigos](../crates/zylos-empresa/bots-prontos/tradutor-tecnico/ALMA.md) · `crates/zylos-empresa/bots-prontos/tradutor-tecnico/ALMA.md`
 - [Tutor Personalizado](../crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md) · `crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md`
+- [zylos-estudos](../crates/zylos-estudos/README.md) · `crates/zylos-estudos/README.md`
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
+- [zylos-extensao-leitor](../crates/zylos-extensao-leitor/README.md) · `crates/zylos-extensao-leitor/README.md`
+- [zylos-extensao-nucleo](../crates/zylos-extensao-nucleo/README.md) · `crates/zylos-extensao-nucleo/README.md`
+- [zylos-extensao-ponte](../crates/zylos-extensao-ponte/README.md) · `crates/zylos-extensao-ponte/README.md`
+- [zylos-fala](../crates/zylos-fala/README.md) · `crates/zylos-fala/README.md`
+- [zylos-fatos](../crates/zylos-fatos/README.md) · `crates/zylos-fatos/README.md`
+- [zylos-ferramentas](../crates/zylos-ferramentas/README.md) · `crates/zylos-ferramentas/README.md`
 - [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
 - [LEIAME.md](../crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/antigos/LEIAME.md`
 - [LEIAME.md](../crates/zylos-ferramentas/tests/dados/design/LEIAME.md) · `crates/zylos-ferramentas/tests/dados/design/LEIAME.md`
+- [zylos-fluxos](../crates/zylos-fluxos/README.md) · `crates/zylos-fluxos/README.md`
+- [zylos-gabarito](../crates/zylos-gabarito/README.md) · `crates/zylos-gabarito/README.md`
+- [zylos-ganchos](../crates/zylos-ganchos/README.md) · `crates/zylos-ganchos/README.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
+- [zylos-grafo-codigo](../crates/zylos-grafo-codigo/README.md) · `crates/zylos-grafo-codigo/README.md`
+- [zylos-grafo](../crates/zylos-grafo/README.md) · `crates/zylos-grafo/README.md`
 - [zylos-gravacao](../crates/zylos-gravacao/README.md) · `crates/zylos-gravacao/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
+- [zylos-juridico-ferramentas](../crates/zylos-juridico-ferramentas/README.md) · `crates/zylos-juridico-ferramentas/README.md`
 - [zylos-juridico](../crates/zylos-juridico/README.md) · `crates/zylos-juridico/README.md`
 - [Ação monitória](../crates/zylos-juridico/src/fichas/acao-monitoria.md) · `crates/zylos-juridico/src/fichas/acao-monitoria.md`
 - [Ação rescisória](../crates/zylos-juridico/src/fichas/acao-rescisoria.md) · `crates/zylos-juridico/src/fichas/acao-rescisoria.md`
@@ -749,17 +790,30 @@ README de cada pacote do workspace.
 - [Réplica ou impugnação à contestação](../crates/zylos-juridico/src/fichas/replica.md) · `crates/zylos-juridico/src/fichas/replica.md`
 - [Restauração de autos](../crates/zylos-juridico/src/fichas/restauracao-autos.md) · `crates/zylos-juridico/src/fichas/restauracao-autos.md`
 - [Tutela provisória de urgência ou da evidência](../crates/zylos-juridico/src/fichas/tutela-urgencia-evidencia.md) · `crates/zylos-juridico/src/fichas/tutela-urgencia-evidencia.md`
+- [zylos-licoes](../crates/zylos-licoes/README.md) · `crates/zylos-licoes/README.md`
 - [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
+- [zylos-mcp-servidor](../crates/zylos-mcp-servidor/README.md) · `crates/zylos-mcp-servidor/README.md`
+- [zylos-medicao](../crates/zylos-medicao/README.md) · `crates/zylos-medicao/README.md`
+- [zylos-memgym](../crates/zylos-memgym/README.md) · `crates/zylos-memgym/README.md`
 - [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
 - [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`
+- [zylos-migracoes](../crates/zylos-migracoes/README.md) · `crates/zylos-migracoes/README.md`
 - [zylos-minutas](../crates/zylos-minutas/README.md) · `crates/zylos-minutas/README.md`
-- [zylos-mobile](../crates/zylos-mobile/README.md) · `crates/zylos-mobile/README.md`
+- [zylos-modelo-falso](../crates/zylos-modelo-falso/README.md) · `crates/zylos-modelo-falso/README.md`
+- [zylos-mods](../crates/zylos-mods/README.md) · `crates/zylos-mods/README.md`
 - [curto.md](../crates/zylos-mods/exemplos/guarda/estilos/curto.md) · `crates/zylos-mods/exemplos/guarda/estilos/curto.md`
+- [zylos-motor](../crates/zylos-motor/README.md) · `crates/zylos-motor/README.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
+- [zylos-pdf](../crates/zylos-pdf/README.md) · `crates/zylos-pdf/README.md`
+- [zylos-pensar](../crates/zylos-pensar/README.md) · `crates/zylos-pensar/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
+- [zylos-pje-simulado](../crates/zylos-pje-simulado/README.md) · `crates/zylos-pje-simulado/README.md`
 - [zylos-planilha](../crates/zylos-planilha/README.md) · `crates/zylos-planilha/README.md`
 - [zylos-ponte](../crates/zylos-ponte/README.md) · `crates/zylos-ponte/README.md`
+- [zylos-posse](../crates/zylos-posse/README.md) · `crates/zylos-posse/README.md`
+- [zylos-processos](../crates/zylos-processos/README.md) · `crates/zylos-processos/README.md`
 - [zylos-provado](../crates/zylos-provado/README.md) · `crates/zylos-provado/README.md`
+- [zylos-prs](../crates/zylos-prs/README.md) · `crates/zylos-prs/README.md`
 - [Lentes de revisão (F50.5)](../crates/zylos-prs/lentes/LEIAME.md) · `crates/zylos-prs/lentes/LEIAME.md`
 - [codigo.md](../crates/zylos-prs/lentes/codigo.md) · `crates/zylos-prs/lentes/codigo.md`
 - [compreensao.md](../crates/zylos-prs/lentes/compreensao.md) · `crates/zylos-prs/lentes/compreensao.md`
@@ -769,7 +823,15 @@ README de cada pacote do workspace.
 - [prontidao.md](../crates/zylos-prs/lentes/prontidao.md) · `crates/zylos-prs/lentes/prontidao.md`
 - [triz.md](../crates/zylos-prs/lentes/triz.md) · `crates/zylos-prs/lentes/triz.md`
 - [zoom_out.md](../crates/zylos-prs/lentes/zoom_out.md) · `crates/zylos-prs/lentes/zoom_out.md`
+- [zylos-rag](../crates/zylos-rag/README.md) · `crates/zylos-rag/README.md`
+- [zylos-rastreador](../crates/zylos-rastreador/README.md) · `crates/zylos-rastreador/README.md`
 - [zylos-redteam](../crates/zylos-redteam/README.md) · `crates/zylos-redteam/README.md`
+- [zylos-regressao](../crates/zylos-regressao/README.md) · `crates/zylos-regressao/README.md`
+- [zylos-regua-cerebro](../crates/zylos-regua-cerebro/README.md) · `crates/zylos-regua-cerebro/README.md`
+- [zylos-relogio](../crates/zylos-relogio/README.md) · `crates/zylos-relogio/README.md`
+- [zylos-repo-armadilha](../crates/zylos-repo-armadilha/README.md) · `crates/zylos-repo-armadilha/README.md`
+- [zylos-risco-comando](../crates/zylos-risco-comando/README.md) · `crates/zylos-risco-comando/README.md`
+- [zylos-sala-cripto](../crates/zylos-sala-cripto/README.md) · `crates/zylos-sala-cripto/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
 - [Peças da storytold](../crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md) · `crates/zylos-sandbox/plugins/creditos-storytold/LEIAME.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
@@ -785,6 +847,8 @@ README de cada pacote do workspace.
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
 - [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
 - [zylos-swarm-orchestrator](../crates/zylos-swarm-orchestrator/README.md) · `crates/zylos-swarm-orchestrator/README.md`
+- [zylos-tela](../crates/zylos-tela/README.md) · `crates/zylos-tela/README.md`
+- [zylos-telas](../crates/zylos-telas/README.md) · `crates/zylos-telas/README.md`
 - [OpenUI 1.0 conformance fixtures](../crates/zylos-telas/tests/especificacao/README.md) · `crates/zylos-telas/tests/especificacao/README.md`
 - [actions](../crates/zylos-telas/tests/especificacao/actions/README.md) · `crates/zylos-telas/tests/especificacao/actions/README.md`
 - [editing](../crates/zylos-telas/tests/especificacao/editing/README.md) · `crates/zylos-telas/tests/especificacao/editing/README.md`
@@ -794,8 +858,11 @@ README de cada pacote do workspace.
 - [grammar](../crates/zylos-telas/tests/especificacao/grammar/README.md) · `crates/zylos-telas/tests/especificacao/grammar/README.md`
 - [state](../crates/zylos-telas/tests/especificacao/state/README.md) · `crates/zylos-telas/tests/especificacao/state/README.md`
 - [streaming](../crates/zylos-telas/tests/especificacao/streaming/README.md) · `crates/zylos-telas/tests/especificacao/streaming/README.md`
+- [zylos-terminais](../crates/zylos-terminais/README.md) · `crates/zylos-terminais/README.md`
+- [zylos-tokens](../crates/zylos-tokens/README.md) · `crates/zylos-tokens/README.md`
 - [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
+- [zylos-visual-qa](../crates/zylos-visual-qa/README.md) · `crates/zylos-visual-qa/README.md`
 - [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
 - [zylos-word](../crates/zylos-word/README.md) · `crates/zylos-word/README.md`
 - [Exemplos](../examples/README.md) · `examples/README.md`
@@ -1266,6 +1333,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-core](../arquivo/crates/zylos-core/README.md) · `arquivo/crates/zylos-core/README.md`
 - [zylos-docker](../arquivo/crates/zylos-docker/README.md) · `arquivo/crates/zylos-docker/README.md`
 - [zylos-learn](../arquivo/crates/zylos-learn/README.md) · `arquivo/crates/zylos-learn/README.md`
+- [zylos-mobile](../arquivo/crates/zylos-mobile/README.md) · `arquivo/crates/zylos-mobile/README.md`
 - [zylos-model-config](../arquivo/crates/zylos-model-config/README.md) · `arquivo/crates/zylos-model-config/README.md`
 - [zylos-proof](../arquivo/crates/zylos-proof/README.md) · `arquivo/crates/zylos-proof/README.md`
 - [zylos-resolver](../arquivo/crates/zylos-resolver/README.md) · `arquivo/crates/zylos-resolver/README.md`
@@ -1328,6 +1396,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [Runbook: zylos-desktop (Fase 8 Update)](../arquivo/operacao/runbooks/zylos-desktop-fase8.md) · `arquivo/operacao/runbooks/zylos-desktop-fase8.md`
 - [Runbook: Zylos Desktop — Tauri App, IPC e Gateway Embed](../arquivo/operacao/runbooks/zylos-desktop.md) · `arquivo/operacao/runbooks/zylos-desktop.md`
 - [Runbook — zylos-docker (Sandbox Docker com Approval Workflow)](../arquivo/operacao/runbooks/zylos-docker.md) · `arquivo/operacao/runbooks/zylos-docker.md`
+- [Runbook — zylos-mobile (Mobile MCP Server)](../arquivo/operacao/runbooks/zylos-mobile.md) · `arquivo/operacao/runbooks/zylos-mobile.md`
 - [Runbook — zylos-vlm-ocr (VLM OCR Sidecar)](../arquivo/operacao/runbooks/zylos-vlm-ocr.md) · `arquivo/operacao/runbooks/zylos-vlm-ocr.md`
 - [ALMA.md](exemplos/bots/investigador/ALMA.md) · `docs/exemplos/bots/investigador/ALMA.md`
 - [ALMA.md](exemplos/bots/pesquisa-profunda/ALMA.md) · `docs/exemplos/bots/pesquisa-profunda/ALMA.md`

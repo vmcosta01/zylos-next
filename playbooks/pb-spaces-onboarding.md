@@ -98,3 +98,7 @@ Espere ver: o space com o novo título.
 - Índice do projeto: `docs/INDICE.md` (atualizado por `cargo xtask indice`; verificação de links por `cargo xtask links`).
 
 **Última revisão:** 2026-12-15. **Próxima revisão obrigatória:** 2027-03-15 ou imediatamente após qualquer incidente grave de perda de dados nos Spaces.
+
+## Ver também
+
+- [POP — Recuperação de Página Deletada em Spaces (Procedimento Operacional Padrão)](pop-space-page-recovery.md)

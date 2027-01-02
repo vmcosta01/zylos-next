@@ -172,3 +172,7 @@ Ele usa o índice das 5 famílias, o auditor de deriva e o ciclo de correção.
 | --- | --- | --- |
 | F39.107 | Publicar por diferença, sem versão repetida | `crates/zylos-documentos/src/publicacao.rs`, `apps/zylos-cli/src/documentos.rs` |
 | F39.108 | Reprovado não derruba o que está no ar, e a tela mostra quem espera | `crates/zylos-documentos/src/publicacao.rs`, `apps/zylos-gateway/src/manifesto_api.rs`, `apps/zylos-cockpit/src/components/documentos_panel.rs` |
+
+## Ver também
+
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](rb-zylos-checagens-ci.md)

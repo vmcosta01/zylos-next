@@ -14,13 +14,16 @@
 //! (`/work` nos que montam; `ZYLOS_WORK` no nativo) e o que o código criar lá volta como
 //! artefato (17.9).
 
+use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
+use zylos_evidence_ledger::fatos::{self, Binario};
 use zylos_sandbox::executor::{
     Disponibilidade, ErroExecucao, Escada, Executor, ItemDiagnostico, Linguagem, PedidoExecucao,
     ResultadoExecucao,
@@ -567,7 +570,8 @@ impl Executar {
             esquema_codigo(),
             Efeito::EscritaLocal,
         )
-        .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 240));
+        .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 240))
+        .com_evidencia();
         Self::com(perfil, op, escada)
     }
 
@@ -689,6 +693,15 @@ impl Ferramenta for Executar {
         // F65.2: código do bot conta no orçamento de processos pesados da máquina.
         let vaga = crate::fundo::vaga_pesada(format!("codigo.executar ({})", executor.nome()), ctx)
             .await?;
+        // F39.59: o programa que vai rodar, para o livro dizer qual binário deu o resultado.
+        let programa = match executor.programa_de(linguagem).await {
+            Some(caminho) => identificar(linguagem.nome(), caminho.clone())
+                .await
+                .inspect_err(|e| tracing::warn!("o interpretador não pôde ser identificado: {e}"))
+                .ok()
+                .map(|b| (caminho, b)),
+            None => None,
+        };
         let inicio = std::time::Instant::now();
         let r = match chave_da_conversa(ctx) {
             Some(chave) => executor.executar_na_conversa(&pedido, &chave).await,
@@ -710,6 +723,10 @@ impl Ferramenta for Executar {
                 None => erro_ferramenta(e),
             },
         })?;
+        if let Some((caminho, antes)) = &programa {
+            let agora = identificar(linguagem.nome(), caminho.clone()).await;
+            mesmo_binario(antes, &agora)?;
+        }
         let depois = retrato(&raiz);
         let arts = artefatos(&antes, &depois, self.op.max_artefato_bytes);
         let resumo_rede = registros.as_deref().map(rede::resumo).unwrap_or_default();
@@ -718,20 +735,97 @@ impl Ferramenta for Executar {
         } else {
             String::new()
         };
-        Ok(
-            saida_de(&r, &arts, &format!("{resumo_rede}{dica}")).com_dados(json!({
-                "rede": registros,
-                "executor": r.executor,
-                "codigo_saida": r.codigo_saida,
-                "linguagem": linguagem.nome(),
-                "artefatos": arts,
-                "mudou_arquivos": conteudo_mudou(&antes, &depois),
-                "morto": r.morto,
-                "falhou": falhou(&r),
-                "sessao": sessao,
-            })),
-        )
+        let mut dados = json!({
+            "rede": registros,
+            "executor": r.executor,
+            "codigo_saida": r.codigo_saida,
+            "linguagem": linguagem.nome(),
+            "artefatos": arts,
+            "mudou_arquivos": conteudo_mudou(&antes, &depois),
+            "morto": r.morto,
+            "falhou": falhou(&r),
+            "sessao": sessao,
+        });
+        if let Some((_, binario)) = programa {
+            dados["evidencia"] = json!({ "binario": binario });
+        }
+        Ok(saida_de(&r, &arts, &format!("{resumo_rede}{dica}")).com_dados(dados))
     }
+}
+
+/// O que muda quando um arquivo é trocado: dispositivo, inode, tamanho, mtime e ctime (em
+/// nanossegundos). O ctime entra porque nenhum programa consegue repor o valor antigo, e o
+/// mtime sim.
+type Carimbo = (u64, u64, u64, i128, i128);
+
+#[cfg(unix)]
+fn carimbo(m: &std::fs::Metadata) -> Option<Carimbo> {
+    use std::os::unix::fs::MetadataExt;
+    let ns = |s: i64, n: i64| i128::from(s) * 1_000_000_000 + i128::from(n);
+    Some((
+        m.dev(),
+        m.ino(),
+        m.size(),
+        ns(m.mtime(), m.mtime_nsec()),
+        ns(m.ctime(), m.ctime_nsec()),
+    ))
+}
+
+/// Sem ctime confiável não há carimbo: o binário é lido de novo a cada vez.
+#[cfg(not(unix))]
+fn carimbo(_: &std::fs::Metadata) -> Option<Carimbo> {
+    None
+}
+
+/// O último binário lido de cada caminho, para não reler o interpretador inteiro por chamada.
+static BINARIOS: LazyLock<Mutex<HashMap<PathBuf, (Carimbo, Binario)>>> =
+    LazyLock::new(Mutex::default);
+
+/// O binário em `caminho`, com o sha256 do conteúdo.
+async fn identificar(programa: &'static str, caminho: PathBuf) -> io::Result<Binario> {
+    tokio::task::spawn_blocking(move || {
+        let real = std::fs::canonicalize(&caminho)?;
+        let antes = carimbo(&std::fs::metadata(&real)?);
+        if let Some(c) = antes {
+            let guardados = BINARIOS.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((_, b)) = guardados.get(&real).filter(|(g, _)| *g == c) {
+                return Ok(b.clone());
+            }
+        }
+        let texto = real
+            .to_str()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "caminho fora do UTF-8"))?;
+        let binario = Binario {
+            programa: programa.into(),
+            ..fatos::identificar(texto, "".as_ref(), Path::new(""))?
+        };
+        // Só guarda se o arquivo ficou parado enquanto era lido.
+        if let Some(c) =
+            antes.filter(|_| std::fs::metadata(&real).is_ok_and(|m| carimbo(&m) == antes))
+        {
+            BINARIOS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(real, (c, binario.clone()));
+        }
+        Ok(binario)
+    })
+    .await
+    .map_err(io::Error::other)?
+}
+
+/// Confere que o programa não foi trocado enquanto o código rodava: se foi, não se sabe qual
+/// dos dois deu o resultado, e ele é descartado.
+fn mesmo_binario(antes: &Binario, agora: &io::Result<Binario>) -> Result<(), ErroFerramenta> {
+    let motivo = match agora {
+        Ok(a) if a.sha256 == antes.sha256 => return Ok(()),
+        Ok(_) => "mudou durante a execução".to_string(),
+        Err(e) => format!("não pôde ser lido de novo ({e})"),
+    };
+    Err(ErroFerramenta::falhou(format!(
+        "o programa que rodou o código ({}) {motivo}; o resultado foi descartado",
+        antes.programa
+    )))
 }
 
 fn dica_de_tempo(tempo: u64, maximo: u64) -> String {
@@ -965,6 +1059,7 @@ pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Executar::novo(op.clone())),
         Arc::new(ExecutarWasm::novo(op.clone())),
         Arc::new(TestesIsolados::novo(op.clone())),
+        Arc::new(crate::codigo_comparado::Comparar::novo(op.clone())),
         Arc::new(crate::servico::Iniciar::novo(op.clone())),
     ];
     if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {
@@ -1405,6 +1500,94 @@ dica_de_tempo(1800, 1800),
                 motivo_morte: None,
             })
         }
+    }
+
+    /// Executor que diz qual programa roda e, se pedirem, o troca no meio da execução.
+    #[cfg(unix)]
+    struct ComPrograma {
+        programa: PathBuf,
+        troca: bool,
+    }
+
+    #[cfg(unix)]
+    #[async_trait]
+    impl Executor for ComPrograma {
+        fn nome(&self) -> &'static str {
+            "fixo"
+        }
+        fn capacidades(&self) -> zylos_sandbox::executor::Capacidades {
+            fixo().capacidades()
+        }
+        async fn verificar(&self) -> Disponibilidade {
+            Disponibilidade::sim("sempre")
+        }
+        async fn programa_de(&self, _: Linguagem) -> Option<PathBuf> {
+            Some(self.programa.clone())
+        }
+        async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+            if self.troca {
+                // Mesmo tamanho e mesma data de modificação: só o ctime denuncia.
+                let data = std::fs::metadata(&self.programa)
+                    .unwrap()
+                    .modified()
+                    .unwrap();
+                std::fs::write(&self.programa, "programa B").unwrap();
+                std::fs::File::options()
+                    .write(true)
+                    .open(&self.programa)
+                    .unwrap()
+                    .set_modified(data)
+                    .unwrap();
+            }
+            fixo().executar(p).await
+        }
+    }
+
+    #[cfg(unix)]
+    fn fixo() -> Fixo {
+        Fixo {
+            saida: "oi".into(),
+            erros: String::new(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn o_programa_que_rodou_vai_para_o_livro_e_trocado_descarta_o_resultado() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let fora = tempfile::tempdir().unwrap();
+        let programa = fora.path().join("python3");
+        std::fs::write(&programa, "programa A").unwrap();
+        std::fs::set_permissions(&programa, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().to_path_buf()),
+            ..Default::default()
+        };
+        let rodar = |troca| {
+            let mut f = Executar::novo(op_wasm(d.path()));
+            f.escada = Escada::nova(vec![Arc::new(ComPrograma {
+                programa: programa.clone(),
+                troca,
+            })]);
+            let ctx = &ctx;
+            async move {
+                f.executar(json!({"linguagem": "python", "codigo": "x"}), ctx)
+                    .await
+            }
+        };
+        let s = rodar(false).await.unwrap();
+        let b = &s.dados.as_ref().unwrap()["evidencia"]["binario"];
+        assert_eq!(b["programa"], "python");
+        assert_eq!(b["bytes"], 10);
+        assert_eq!(b["sha256"].as_str().unwrap().len(), 64);
+
+        let e = rodar(true).await.unwrap_err().to_string();
+        assert!(e.contains("mudou durante a execução"), "{e}");
+
+        // Sem programa deste computador (contêiner, WASM), a chave não aparece.
+        let s = rodar_fixo("codigo.executar", "oi", "").await;
+        assert!(s.dados.unwrap().get("evidencia").is_none());
     }
 
     /// Registro de 65 mil caracteres com `ultima` na última linha.

@@ -5,8 +5,8 @@
 //!
 //! | Métrica            | Chave                | Fonte                                       |
 //! |--------------------|----------------------|---------------------------------------------|
-//! | CPU                | `cpu_percent`        | [`SystemProbe`] (procfs no Linux)           |
-//! | Memória            | `memory_percent`     | [`SystemProbe`] (procfs no Linux)           |
+//! | CPU                | `cpu_percent`        | [`SystemProbe`] ([`crate::sonda`])          |
+//! | Memória            | `memory_percent`     | [`SystemProbe`] ([`crate::sonda`])          |
 //! | Latência (p95)     | `latency_p95_ms`     | [`MetricsCollector::record_request`]        |
 //! | Taxa de erro       | `error_rate_percent` | [`MetricsCollector::record_request`]        |
 //! | Profundidade de fila | `queue_depth`      | [`MetricsCollector::set_queue_depth`]       |
@@ -15,7 +15,7 @@
 //! (Z-score, ADR-015 — métodos estatísticos antes de ML) e um histórico em
 //! ring buffer para os gráficos do cockpit.
 //!
-//! Tudo aqui é síncrono e livre de I/O (exceto [`ProcfsProbe`]), para que o
+//! Tudo aqui é síncrono e livre de I/O (exceto [`crate::sonda::SondaDoSistema`]), para que o
 //! gateway possa embrulhar em `Mutex` e os testes sejam determinísticos.
 
 use serde::{Deserialize, Serialize};
@@ -66,7 +66,7 @@ impl MetricKind {
 }
 
 /// Fotografia das métricas em um instante. Campos `None` = fonte indisponível
-/// (ex.: CPU em host sem procfs) — nunca inventamos valor.
+/// (ex.: primeira leitura de CPU) — nunca inventamos valor.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MetricSnapshot {
     /// Timestamp Unix em milissegundos.
@@ -129,81 +129,6 @@ impl SystemProbe for StaticProbe {
     }
     fn memory_percent(&mut self) -> Option<f64> {
         self.memory
-    }
-}
-
-/// Contadores agregados da linha `cpu` de `/proc/stat`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CpuTimes {
-    /// Ticks ociosos (idle + iowait).
-    pub idle: u64,
-    /// Ticks totais.
-    pub total: u64,
-}
-
-/// Faz parse da primeira linha `cpu ...` de `/proc/stat`.
-pub fn parse_proc_stat(content: &str) -> Option<CpuTimes> {
-    let line = content.lines().find(|l| l.starts_with("cpu "))?;
-    let vals: Vec<u64> = line
-        .split_whitespace()
-        .skip(1)
-        .filter_map(|v| v.parse().ok())
-        .collect();
-    if vals.len() < 4 {
-        return None;
-    }
-    let idle = vals[3] + vals.get(4).copied().unwrap_or(0);
-    let total = vals.iter().sum();
-    Some(CpuTimes { idle, total })
-}
-
-/// Uso de CPU (%) entre duas leituras de `/proc/stat`.
-pub fn cpu_percent_between(prev: CpuTimes, cur: CpuTimes) -> Option<f64> {
-    let total = cur.total.checked_sub(prev.total)?;
-    let idle = cur.idle.checked_sub(prev.idle)?;
-    if total == 0 {
-        return None;
-    }
-    Some(((total - idle.min(total)) as f64 / total as f64) * 100.0)
-}
-
-/// Faz parse de `/proc/meminfo` e devolve uso de memória (%).
-pub fn parse_meminfo_percent(content: &str) -> Option<f64> {
-    let field = |name: &str| -> Option<f64> {
-        content
-            .lines()
-            .find(|l| l.starts_with(name))?
-            .split_whitespace()
-            .nth(1)?
-            .parse()
-            .ok()
-    };
-    let total = field("MemTotal:")?;
-    let available = field("MemAvailable:")?;
-    if total <= 0.0 {
-        return None;
-    }
-    Some(((total - available) / total * 100.0).clamp(0.0, 100.0))
-}
-
-/// Probe baseada em procfs (Linux — produção em container). Em outros SOs
-/// devolve `None` (a métrica fica ausente, não zerada).
-#[derive(Debug, Default)]
-pub struct ProcfsProbe {
-    prev_cpu: Option<CpuTimes>,
-}
-
-impl SystemProbe for ProcfsProbe {
-    fn cpu_percent(&mut self) -> Option<f64> {
-        let content = std::fs::read_to_string("/proc/stat").ok()?;
-        let cur = parse_proc_stat(&content)?;
-        let prev = self.prev_cpu.replace(cur)?;
-        cpu_percent_between(prev, cur)
-    }
-
-    fn memory_percent(&mut self) -> Option<f64> {
-        let content = std::fs::read_to_string("/proc/meminfo").ok()?;
-        parse_meminfo_percent(&content)
     }
 }
 
@@ -503,26 +428,6 @@ mod tests {
         assert_eq!(s.cpu_percent, None);
         // Apenas queue_depth presente.
         assert_eq!(s.to_map().len(), 1);
-    }
-
-    #[test]
-    fn procfs_parsers() {
-        let a = parse_proc_stat("cpu  100 0 100 700 100 0 0 0\ncpu0 1 2 3 4").unwrap();
-        assert_eq!(
-            a,
-            CpuTimes {
-                idle: 800,
-                total: 1000
-            }
-        );
-        let b = parse_proc_stat("cpu  200 0 200 750 150 0 0 0").unwrap();
-        // delta total=300, idle=100 → 66.67%
-        let pct = cpu_percent_between(a, b).unwrap();
-        assert!((pct - 66.666).abs() < 0.01, "{pct}");
-        assert!(parse_proc_stat("garbage").is_none());
-        let mem = parse_meminfo_percent("MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 250 kB\n");
-        assert_eq!(mem, Some(75.0));
-        assert!(parse_meminfo_percent("MemTotal: 1000 kB").is_none());
     }
 
     #[test]

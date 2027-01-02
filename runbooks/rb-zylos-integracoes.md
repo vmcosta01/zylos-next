@@ -335,3 +335,9 @@ A leitura automática dos prints usa o tesseract e pode deixar passar algo: olhe
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 79.14 | Código de verificação com aprovação: procura o código só no e-mail autorizado e… | `crates/zylos-ferramentas/src/navegador/codigo.rs` |
+
+## Ver também
+
+- [POP-PLANILHA-001: Planilhas do zylos (criar, conferir, desfazer)](../playbooks/pop-planilha.md)
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

@@ -589,6 +589,7 @@ impl GatewayControle {
         cmd.current_dir(dados)
             .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
             .env("ZYLOS_EMBEDDED", "1")
+            .env("ZYLOS_SUPERVISIONADO", "1")
             .env("ZYLOS_DADOS", dados)
             // O cockpit vem do próprio Tauri; o gateway não precisa servir arquivos.
             .env("ZYLOS_COCKPIT_DIR", "")

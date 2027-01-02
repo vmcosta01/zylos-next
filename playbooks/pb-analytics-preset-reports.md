@@ -72,3 +72,7 @@ Filtros de agente/skill/dimensão restringem o relatório; o período é definid
 | Painel "Nenhum evento" | período sem dados ou filtro restrito demais | ampliar período |
 | Filtro lento (> 500 ms) | filtro por `success`/latência/`dim.*` varre eventos brutos | estreitar `since` |
 | Banco grande | retenção não rodando | ver `pop-analytics-retention-policy.md` |
+
+## Ver também
+
+

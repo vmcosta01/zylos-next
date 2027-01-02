@@ -175,3 +175,10 @@ Comando: `curl http://127.0.0.1:3000/personalities/<slug>` (troque `<slug>` por 
 - **Índice de documentos:** `docs/INDICE.md` (atualizar com `cargo xtask indice`)
 
 Nenhum playbook pai ou workflow SOAR correspondente a este crate foi confirmado nos fatos: se existirem, ligue-os aqui depois de conferir o caminho real.
+
+## Ver também
+
+- [POP — Atualização de Regras de Guardrail (Procedimento Operacional Padrão)](../playbooks/pop-guardrail-rule-update.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](../playbooks/soar-guardrail-enforcement.md)
+- [Runbook — zylos-goals (Sistema de Metas e OKRs)](zylos-goals.md)
+- [Runbook — zylos-swarm-orchestrator (Orquestração Multi-Agente)](zylos-swarm-orchestrator.md)

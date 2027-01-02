@@ -88,3 +88,7 @@ zylos prs sim <numero-da-reversao>
 - Falha de CI é da máquina (comando sumido, disco cheio): não investigue PR nem rode este POP além do Passo 3.
 - O trem nunca foi configurado: comece por `docs/fila-de-prs.md` e pelo modelo de `config.json`, não por este POP.
 - Você quer revisar o código de um PR em detalhe: use o marcador de revisão (`zylos-revisao conferir`), não este POP.
+
+## Ver também
+
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](../runbooks/rb-zylos-checagens-ci.md)

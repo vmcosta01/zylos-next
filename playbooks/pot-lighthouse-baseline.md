@@ -70,3 +70,7 @@ jq '.categories.performance.score >= 0.9 and .categories.accessibility.score >= 
 
 - **`is-crawlable` / SEO no preview:** Cloudflare Pages adiciona `x-robots-tag: noindex` em todo deploy de *preview* (`*.pages.dev` de branch). Não é configurável no projeto e desaparece no domínio de produção. SEO está fora de escopo (§11.5 Out of Scope); mesmo assim o cockpit publica `robots.txt` com `Disallow: /` por ser ferramenta interna.
 - **LCP = banner de erro:** sem gateway acessível, o maior elemento é o `error-banner`. Medir com gateway configurado (meta `zylos-gateway-url`) quando a produção existir.
+
+## Ver também
+
+- [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md)

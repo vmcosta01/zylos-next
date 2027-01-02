@@ -87,3 +87,8 @@ Comandos detalhados ficam no runbook [rb-zylos-computer-view.md](../runbooks/rb-
 - Monitoramento: nesta instalação pessoal não há Grafana nem dashboards externos; o acompanhamento é a aba de eventos da execução no cockpit e o health do gateway (`GET /api/v1/health`).
 - Manifesto e gatilhos: [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e [AGENTS.md](../AGENTS.md).
 - **Última revisão:** 2026-12-15. **Próxima revisão obrigatória:** 2027-03-15, ou imediatamente após qualquer SEV-1/SEV-2.
+
+## Ver também
+
+- [PB-010: Configuração do WebRTC Relay para Phone Relay](pb-webrtc-setup.md)
+- [POP — Parada Emergencial do Relay de Tela (Computer View)](pop-relay-emergency-stop.md)

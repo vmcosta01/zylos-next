@@ -71,3 +71,7 @@ O resultado é uma estimativa, não um prazo fatal confirmado.
 - 82.1: Ler o prazo que está na intimação. O prazo escrito pelo juiz (dias, horas, por…
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: prazos, DJEN, processos, autos, sigilo, prescrição (zylos)](../runbooks/rb-zylos-prazos-e-processos.md)

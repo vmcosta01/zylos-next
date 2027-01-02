@@ -13,7 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use hayro::hayro_interpret::{
     interpret_page, Context, InterpreterCache, InterpreterSettings, TransformExt,
 };
-use hayro::hayro_syntax::object::Object;
+use hayro::hayro_syntax::object::{Name, Object, Stream};
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError};
 use hayro::kurbo::Rect;
 use hayro::vello_cpu::color::palette::css::WHITE;
@@ -223,22 +223,44 @@ fn com_medida(mut png: Vec<u8>) -> Vec<u8> {
     png
 }
 
+/// Mede o que só dá para ver com o arquivo aberto: os blocos cifrados e os que passaram por
+/// imagem sem ser, como o desenho de uma página.
 fn medir_blocos(pdf: &hayro::hayro_syntax::Pdf) -> Result<(), String> {
-    if bomba::achar(&bomba::nomes_claros(pdf.data().as_ref()), b"/Encrypt").is_none() {
-        return Ok(());
-    }
     let mut medida = bomba::Medida::nova(TETO);
-    for objeto in pdf.objects() {
-        let Object::Stream(s) = objeto else { continue };
-        if s.dict().contains_key(b"Width".as_slice()) {
-            continue;
-        }
+    let mut medir = |s: &Stream<'_>| {
         // O tipo do filtro não é público: só o nome dele sai.
         let filtros = format!("{:?}", s.filters());
-        let incomum = filtros.contains("Ascii85") || filtros.contains("Lzw");
-        medida.medir(&s.raw_data(), incomum)?;
+        let incomum = ["Ascii", "Lzw", "RunLength"]
+            .iter()
+            .any(|f| filtros.contains(f));
+        medida.medir(&s.raw_data(), incomum)
+    };
+    for pagina in pdf.pages().iter() {
+        let desenho = pagina.raw().get::<Object<'_>>(b"Contents".as_slice());
+        let partes: Vec<Stream<'_>> = match desenho {
+            Some(Object::Stream(s)) => vec![s],
+            Some(Object::Array(a)) => a.iter().collect(),
+            _ => Vec::new(),
+        };
+        partes
+            .iter()
+            .filter(|s| e_imagem(s))
+            .try_for_each(&mut medir)?;
+    }
+    let cifrado = bomba::achar(&bomba::nomes_claros(pdf.data().as_ref()), b"/Encrypt").is_some();
+    for objeto in pdf.objects() {
+        let Object::Stream(s) = objeto else { continue };
+        let sem_medida = cifrado || s.dict().contains_key(b"Width".as_slice());
+        if sem_medida && !e_imagem(&s) {
+            medir(&s)?;
+        }
     }
     Ok(())
+}
+
+fn e_imagem(s: &Stream<'_>) -> bool {
+    let tipo = s.dict().get::<Name<'_>>(b"Subtype".as_slice());
+    tipo.is_some_and(|t| t.as_ref() == b"Image")
 }
 
 /// Arquivo estranho pode fazer a biblioteca entrar em pânico: aqui vira erro.
@@ -270,6 +292,25 @@ mod testes {
 
     fn pagina(desenho: &str) -> Pagina {
         pdf(desenho).pagina(0).unwrap()
+    }
+
+    #[test]
+    fn desenho_de_pagina_que_se_diz_imagem_tem_limite() {
+        let abrir = |tipo: &str, tamanho: usize| {
+            let corpo = format!(
+                "%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n\
+                 2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj\n\
+                 3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents [4 0 R]>> endobj\n\
+                 4 0 obj <<{tipo} /Width 1 /Filter /LZWDecode /Length {tamanho}>> stream\n\
+                 {}\nendstream endobj\ntrailer <</Root 1 0 R>>",
+                "x".repeat(tamanho)
+            );
+            Pdf::abrir(corpo.into_bytes()).map(|_| ())
+        };
+        for tipo in ["/Subtype /Image", "/Subtype /Form /X /Image"] {
+            assert_eq!(abrir(tipo, 1000), Ok(()));
+            assert_eq!(abrir(tipo, 3_000_000), Err(bomba::BOMBA.to_string()));
+        }
     }
 
     #[test]

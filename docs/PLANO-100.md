@@ -2837,6 +2837,23 @@ O reconhecedor é o TinyASR (Apache-2.0, em Rust), copiado em `crates/tinyasr`. 
 | 97.3 | **Sala de reunião sem serviço de fora.** Sem `ZYLOS_TRANSCRICAO_URL`, a fala é transcrita no próprio PC. O serviço de fora só entra se a pessoa configurar. Aceite: reunião de teste em português, com a fala na tela em até 2 s. | P1 | 1 |
 | 97.4 | **Ditado no chat, no computador e no celular.** O texto aparece enquanto a pessoa fala, e o som vai só até o PC dela. Sem o modelo, fica o ditado do navegador. A página do zylos passa a poder pedir o microfone fora da sala, por escolha do Victor em 2026-12-30 (muda a 49.1); a câmera não. Aceite: ditar pelo PC e pelo celular, com o primeiro texto em até 1,5 s. | P1 | 3 |
 
+## F98. Só aceitar melhora provada (aprovada pelo Victor em 2026-12-31, 10 itens)
+
+O método vem da leitura do código do fast-anything (EL4CTEO, MIT ou Apache-2.0, versão 4.5), escrito de novo em Rust; o programa deles, coordenado em Node, não entra. O laço noturno (43.14) media uma vez antes e uma depois. Numa simulação com 20 tentativas por noite e nenhuma mudança de verdade, cerca de 95% das noites guardavam uma melhora falsa.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 98.1 | **Ganho provado em rodadas sorteadas.** Cada rodada mede original, mudança e original, em ordem sorteada, com as duas versões compiladas em pastas separadas. São 7 rodadas, com uma extensão até 21. Só fica a mudança com ganho de pelo menos 3% e chance de sorte de até 0,05% por decisão; a claramente pior sai na primeira rodada. O alvo de exemplo fica mais curto. Aceite: uma noite no PC com o alvo `rag-e5`, com uma mudança sem efeito recusada. | P0 | 3 |
+| 98.2 | **Mesmo resultado.** O alvo diz o que é o resultado (linhas da saída, arquivos ou bancos SQLite) e a mudança tem de dar o mesmo. O que varia sozinho no original é aprendido. Aceite: uma mudança rápida e errada é desfeita no PC. | P0 | 3 |
+| 98.3 | **Encerrar tudo.** No estouro de tempo, somem também os processos que o comando abriu, e o pico de memória da árvore é medido. Aceite: nenhum processo sobra no Windows depois de um estouro. | P0 | 1 |
+| 98.4 | **Confirmar o vencedor.** No fim da noite, o que ficou é medido de novo, do zero, contra o original. Sem confirmação não há PR. Aceite: uma noite real com a confirmação no relatório da manhã. | P0 | 1 |
+| 98.5 | **Menor ganho que dá para provar.** Antes da primeira tentativa, o laço mede o ruído com o mesmo código nas duas pastas e diz que ganho consegue enxergar; se nem 75% apareceria, para e explica. Aceite: o número no relatório de uma noite no PC. | P1 | 2 |
+| 98.6 | **A mesma prova para o motor do Qwen4.** A comparação de velocidade entre duas versões do motor usa as rodadas e confere o texto gerado. Aceite: duas versões do motor comparadas no PC. | P1 | 2 |
+| 98.7 | **Ferramenta dos bots.** O bot compara o antes e o depois de um código dentro da área isolada e só diz "mais rápido" com prova. Aceite: um bot real acelera um programa e mostra a prova. | P1 | 4 |
+| 98.8 | **Memória que cresce.** Repete o trabalho em dez lotes e acusa o crescimento que não para. Aceite: um vazamento plantado é achado, e o gateway sem vazamento passa. | P1 | 2 |
+| 98.9 | **Qual mudança deixou lento.** Procura, entre as versões, a que trouxe a lentidão, com a mesma prova em cada passo. Aceite: uma lentidão plantada no histórico é achada. | P2 | 3 |
+| 98.10 | **Como o tempo cresce com os dados.** Mede vários tamanhos de entrada e diz se dobrar os dados dobra ou quadruplica o tempo. Aceite: três programas de crescimento conhecido são classificados certo. | P2 | 2 |
+
 ## F99. Fato que muda, contrato que vence e conflito de interesses (aprovada pelo Victor em 2027-01-01, 7 itens, ~15 dias)
 
 Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de agentes, o ZapFlow (MIT) e o Everything, da Puter (só os programas MIT; os 15 com AGPL ficam de fora). Entram ideias e, na 99.7, arquivos de teste com o crédito. O estudo achou um defeito: `memoria.lembrar` tomava por repetição uma frase longa em que só a cidade ou o dia mudava, e o fato novo se perdia.
@@ -2854,6 +2871,18 @@ Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de ag
 **Ordem.** 99.1, 99.2, 99.3, 99.5, 99.6 e 99.7.
 
 **Fora da fase.** WhatsApp por QR Code, código AGPL do Everything, conta de dinheiro de cliente no modelo americano e grafo de memória pesado.
+
+## F100. O zylos cuida de si mesmo (aprovada pelo Victor em 2027-01-01, 5 itens)
+
+Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa provável e avisa. Reinicia sozinho o que travou; qualquer outro conserto pede o sim da pessoa. Gateway que parou de responder continua com o daemon. A causa sai por regra, sem modelo de IA; o bot `investigador` só entra com um palpite quando a regra não acha.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 100.1 | **Medidas em qualquer sistema.** Processador, memória, erros, demora e fila medidos no Windows, no Linux e no macOS. Aceite: no PC do Victor, as cinco medidas aparecem; medida sem fonte fica ausente, nunca zero. | P1 | 1 |
+| 100.2 | **Registros do próprio zylos.** Avisos e erros guardados num arquivo com teto, sem chave nem senha. Aceite: o arquivo não passa do teto e um erro com chave sai mascarado. | P1 | 1 |
+| 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
+| 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
+| 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
 
 ## F101. Teste de carga e relatório diário único (aprovada pelo Victor em 2027-01-01, 4 itens, ~7 dias)
 

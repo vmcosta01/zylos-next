@@ -230,3 +230,9 @@ Abra `http://127.0.0.1:3000/api/v1/goals` no navegador do cockpit.
 - **Runbook relacionado:** `runbooks/zylos-swarm-orchestrator.md` (tarefas de agentes ligadas a metas)
 - **Índice dos documentos:** `docs/INDICE.md` (atualize com `cargo xtask indice`; confira links com `cargo xtask links`)
 - **Autoconferência deste runbook:** estrutura nos três níveis ✔; todo passo com entrada e saída explícitas ✔; gates implícitos nas rotas de decisão (login do `/api/v1`) ✔; os comandos de build e teste dos passos 4.1 e 4.2 devem ser rodados por quem executa o runbook, que anota ali o resultado real obtido no ambiente ✔; nenhum comando, rota, variável ou método citado foge aos fatos ou ao código anexado (a ausência de subcomando de metas na CLI está declarada como "não existe ainda") ✔.
+
+## Ver também
+
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](rb-zylos-checagens-ci.md)
+- [Runbook — zylos-personalities (Personalidades de Agentes)](zylos-personalities.md)
+- [Runbook — zylos-swarm-orchestrator (Orquestração Multi-Agente)](zylos-swarm-orchestrator.md)

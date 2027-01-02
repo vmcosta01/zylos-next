@@ -254,7 +254,9 @@ impl Ferramenta for Buscar {
                 (Some(c), _) => format!("Nada encontrado na coleção {c}."),
                 (None, _) => format!("Nada encontrado nas coleções {col}."),
             };
-            return Ok(Saida::texto(msg).com_dados(json!({"itens": []})));
+            return Ok(
+                Saida::texto(msg).com_dados(json!({"itens": [], "fontes": [], "marcas": true}))
+            );
         }
         let (cols_dos_achados, achados): (Vec<String>, Vec<zylos_rag::Achado>) =
             com_colecao.into_iter().unzip();
@@ -271,17 +273,20 @@ impl Ferramenta for Buscar {
             self.indice.juiz(),
         )
         .await;
-        // As fontes vão para o chat citar (F22.7); o trecho vai curto, o modelo já leu tudo.
-        let fontes: Vec<Value> = achados
+        // Só as fontes que entraram no texto; o trecho vai inteiro, para a conferência dos números.
+        let fontes: Vec<Value> = enviado
+            .entraram
             .iter()
-            .zip(&cols_dos_achados)
-            .map(|(x, c)| {
+            .map(|&i| {
+                let x = &achados[i];
                 let mut fonte = json!({
-                    "colecao": c,
+                    "colecao": cols_dos_achados[i],
                     "documento": x.documento,
                     "secao": x.secao,
                     "pagina": x.pagina,
-                    "trecho": curto(&x.texto, TRECHO_FONTE),
+                    "onde": contexto::onde(x),
+                    "marca": contexto::marca_do_achado(x),
+                    "trecho": x.texto,
                 });
                 if !x.modalidade.e_texto() {
                     fonte["modalidade"] = json!(x.modalidade);
@@ -289,7 +294,7 @@ impl Ferramenta for Buscar {
                 fonte
             })
             .collect();
-        let mut dados = json!({"colecao": col, "itens": achados, "fontes": fontes});
+        let mut dados = json!({"colecao": col, "itens": achados, "fontes": fontes, "marcas": true});
         if let Some(f) = enviado.fator {
             dados["ficou"] = json!(f);
         }
@@ -297,20 +302,8 @@ impl Ferramenta for Buscar {
     }
 }
 
-/// Quantos caracteres do trecho a citação mostra.
-const TRECHO_FONTE: usize = 600;
-
 fn ambiente(nome: &str) -> Option<String> {
     std::env::var(nome).ok()
-}
-
-fn curto(t: &str, max: usize) -> String {
-    if t.chars().count() <= max {
-        return t.to_string();
-    }
-    let mut s: String = t.chars().take(max).collect();
-    s.push('…');
-    s
 }
 
 pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
@@ -337,7 +330,7 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Buscar {
             perfil: Perfil::novo(
                 "documentos.buscar",
-                "Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas.",
+                "Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. Cada trecho vem com uma marca (`[c-1a2b3c]`): ponha a marca no fim de cada frase que saiu dele, nunca invente marca. Se nenhum trecho responde, diga que não achou.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -414,6 +407,10 @@ mod tests {
         assert_eq!(fonte["documento"], "manual/ferias.md");
         assert_eq!(fonte["secao"], "Férias");
         assert!(fonte["trecho"].as_str().unwrap().contains("30 dias"));
+        // A marca da fonte é a que o modelo leu, para a resposta citar.
+        assert_eq!(s.dados.as_ref().unwrap()["marcas"], true);
+        let marca = format!("[{}] manual/ferias.md", fonte["marca"].as_str().unwrap());
+        assert!(format!("{:?}", s.partes).contains(&marca), "{s:?}");
         assert!(fs[0]
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await

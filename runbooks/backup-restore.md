@@ -1,172 +1,104 @@
-# Runbook de Backup e Restore — Zylos-Next
+# Runbook: cópia de segurança e volta dos dados do zylos
+
+**Versão:** 2.0 · **Data:** 2027-01-01 · **Código:** `apps/zylos-gateway/src/backup.rs` · **Público:** a pessoa dona do sistema e o agente zylos
 
 ## Visão Geral
 
-Este runbook descreve como a pessoa dona do zylos-next (e o próprio agente zylos, quando
-executar o procedimento) protege e recupera os bancos SQLite do sistema. O zylos-next roda
-no PC Windows da dona: o gateway atende em `127.0.0.1:3000`, o `zylos-daemon` mantém o
-gateway vivo, e os dados ficam em bancos SQLite locais (WAL), um por store, com migrações
-versionadas pelo crate `crates/zylos-migracoes` (a versão do banco é a `PRAGMA user_version`).
+O zylos já faz a cópia sozinho. De fábrica sai um `.zip` a cada 24 horas em `<dados>/backups/`, e ficam os 7 mais novos. Este documento diz
+o que vai na cópia, como tirar uma na hora e como voltar atrás.
 
-O memória persistente vive no crate `crates/zylos-memory-system` (`ContextGraph`, SQLite
-WAL + petgraph). Cada store tem seu próprio banco, apontado por variáveis `ZYLOS_*`
-(por exemplo `ZYLOS_MEMORY_DB`, `ZYLOS_EXECUCOES_DB`, `ZYLOS_CHANNELS_DB`,
-`ZYLOS_GOALS_DB`, `ZYLOS_EVIDENCIAS_DB`).
+Para trazer tudo a outra máquina, siga o [POP do computador novo](../playbooks/pop-computador-novo.md).
 
-**O que este runbook cobre:** backup dos bancos, verificação de integridade, restore
-completo e teste de restauração.
-**O que não existe ainda no código:** comando de backup nativo do zylos, criptografia
-dedicada de backups e rotação automática de cópias. O backup é feito com ferramentas
-comuns (`sqlite3`) sobre os arquivos de banco; não há script de backup no repositório
-(`scripts/` não tem nenhum de backup).
+### Qual é a sua pasta de dados
 
-## Nível Senior
-
-**Decisões de arquitetura relevantes:**
-
-- Cada store tem migrações individuais (`crates/zylos-migracoes`), aplicadas na abertura
-dentro de uma transação junto com a nova `user_version`. Consequência: um banco
-restaurado na versão anterior continua íntegro e as migrações que faltam rodam sozinhas
-na próxima abertura — não é preciso recriar esquema na mão.
-- O `ContextGraph` usa SQLite em modo WAL. Um backup consistente precisa do comando
-`.backup` do sqlite3 (não basta copiar o arquivo `.db` com o serviço rodando, porque
-o `-wal` pode ter páginas ainda não aplicadas).
-- Não há serviço de backup no código: qualquer automação é externa (Agendador de Tarefas
-do Windows) e o restore é manual.
-
-**Trade-offs:**
-
-| Opção | Prós | Contras |
+| Como você usa o zylos | `<dados>` | Os bots e o `provedores.toml` |
 |---|---|---|
-| `sqlite3.backup` com gateway rodando | Consistente, sem parar nada | Cópia maior; WAL não é incluído no `.db` copiado |
-| Copiar arquivos com gateway parado | Cópia exata (db + wal) | Exige parar o gateway (`zylos-stop.sh` ou `POST /api/v1/sistema/encerrar`) |
+| App no Windows | `%APPDATA%\Zylos` (ou a pasta escolhida em "Mover dados…") | `%USERPROFILE%\.zylos`; a cópia leva também |
+| Serviço (`zylos-daemon`) ou terminal | `~/.zylos`, ou a de `ZYLOS_DADOS` | dentro de `<dados>` |
 
-Recomendado: `.backup` no dia a dia; cópia completa de arquivos só com o gateway parado.
+**Quem usa o app:** a cópia leva também os bots, o `provedores.toml`, os gatilhos e o `agentes_acp.toml` de `%USERPROFILE%\.zylos`, e a volta
+põe cada um no lugar. Cópia tirada antes de janeiro de 2027 não tem os bots do app: a volta avisa e deixa os atuais como estão.
 
-## Nível Pleno
+No terminal o comando age sobre `~/.zylos`. Para agir sobre os dados do app, abra o PowerShell e, na mesma janela, rode antes:
 
-**Comandos e variáveis usados:**
+```powershell
+$env:ZYLOS_DADOS = "$env:APPDATA\Zylos"
+Set-Alias zylos-gateway "$env:LOCALAPPDATA\Zylos\zylos-gateway.exe"
+```
 
-| Item | Onde |
+## Nível Senior: decisões
+
+| Decisão | Por quê |
 |---|---|
-| Subir / parar o sistema | `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` |
-| Encerrar limpo via API | `POST /api/v1/sistema/encerrar` |
-| Saúde do gateway | `GET /api/v1/health` e `GET /health/detalhada` |
-| Diagnóstico pela CLI | `zylos doutor`, `zylos diagnostico`, `zylos status` |
-| Pasta dos bancos | controlada pelas variáveis `ZYLOS_*_DB` (por store) |
-| Saúde contínua | `zylos-sentinel` (`GET /sentinel/stats`, `GET /sentinel/metrics`) |
+| Cada banco sai por `VACUUM INTO` | A cópia fica inteira mesmo com o gateway rodando; copiar o `.db` aberto pode perder páginas do `-wal` |
+| O `.zip` leva o `cofre.senha`, se a senha não vem de `ZYLOS_COFRE_SENHA` | Sem ela o cofre não abre depois da volta. **Quem tem o `.zip` abre o cofre: guarde-o como se guarda a senha** |
+| O `.zip` leva os segredos dos gatilhos e a chave que alguém tenha escrito na pasta de um bot | São arquivos do zylos como os outros; mais um motivo para guardar bem o `.zip` |
+| Restaurar troca a pasta inteira e guarda a atual ao lado | Dá para desfazer; nada é apagado |
+| Cópia de versão mais nova é recusada | Banco novo em programa velho se corrompe |
+| O espelho não aceita pasta que encolheu ou voltou no tempo | Um disco com defeito não estraga a cópia boa |
 
-**Checklist de backup:**
-1. Anotar os caminhos dos bancos (das variáveis `ZYLOS_*_DB` ou os padrões em `~/.zylos`).
-2. Rodar `sqlite3 "<banco>" ".backup '<destino>.db'"` para cada banco.
-3. Rodar `sqlite3 "<destino>.db" "PRAGMA integrity_check;"` — espera-se `ok`.
-4. Conferir a versão do esquema: `sqlite3 "<destino>.db" "PRAGMA user_version;"`.
+**O que não vai no `.zip`** (se baixa ou se refaz de novo): `modelos/`, `runtimes/`, `espacos/`, `ambientes/`,
+`backups/`, `atualizacao/`, `logs/`, `tmp/`. **Nem** `navegador-bots/`, os sites em que os bots estão
+logados: depois da volta, entre de novo.
 
-**Problemas comuns:**
+**O que fica fora porque não mora na pasta de dados:** no app, a `aprovacao.chave` e as buscas de DJEN, processos e jurisprudência feitas pelo terminal; as chaves guardadas no cofre do sistema
+(Gerenciador de Credenciais do Windows), a senha do cofre quando ela vem de `ZYLOS_COFRE_SENHA`, e os bancos
+que alguma variável `ZYLOS_*_DB` manda para outra pasta.
 
-| Sintoma | Causa provável | Ação |
+## Nível Pleno: comandos e ajustes
+
+| Quero | Como |
+|---|---|
+| Ligar, desligar ou mudar o intervalo | Preferências, **Cópia de segurança e resumo da manhã** |
+| O mesmo por variável (manda sobre a tela) | `ZYLOS_BACKUP_A_CADA_HORAS` (1 a 720; `0` desliga), `ZYLOS_BACKUP_MANTER` (quantos ficam) |
+| Espelhar em outro disco ou pasta | `ZYLOS_COPIA_SEGURA_DESTINO=<pasta>` |
+| Tirar uma cópia agora | `zylos-gateway dados backup [saida.zip]` |
+| Ver o que a volta faria, sem mudar nada | `zylos-gateway dados restaurar <arquivo.zip>` |
+| Voltar a cópia | `zylos-gateway dados restaurar <arquivo.zip> --sim` |
+
+**Guarde uma cópia fora do computador.** Com tudo no mesmo disco, perder o disco perde as cópias também.
+
+| Sintoma | Causa | O que fazer |
 |---|---|---|
-| `integrity_check` não retorna `ok` | Cópia feita sem `.backup` | Refazer o backup com o gateway parado |
-| Gateway não sobe após restore | Pasta de banco com `-wal`/`-shm` antigos | Apagar `-wal` e `-shm` do banco restaurado e subir de novo |
-| Rota `/api/v1/health` não responde | Gateway não está rodando | `scripts/zylos-start.sh`; o `zylos-daemon` também reinicia sozinho |
+| `o gateway está no ar; feche o zylos antes de restaurar` | O zylos está aberto | Feche o app e o serviço (`zylos-daemon parar`) |
+| A volta é recusada por versão | A cópia é de um zylos mais novo | Instale essa versão ou a mais nova antes |
+| O zylos avisa que a cópia parou | Nenhuma cópia há mais de 8 dias | Rode uma na mão e leia o erro; quase sempre é disco cheio |
+| `espelho recusado` | A pasta de cópias encolheu | Confira `<dados>/backups/`; a cópia principal foi feita |
 
-## Nível Júnior — passo a passo
+## Nível Júnior: voltar uma cópia
 
-Todos os comandos rodam no PC da dona, num terminal comum. Nenhuma etapa precisa de
-equipe ou de ambiente externo.
+1. **Ache a cópia.** Entrada: a pasta `<dados>/backups/`. Os nomes têm a data: `zylos-AAAAMMDD-HHMMSS.zip`, na hora de Londres.
+2. **Feche o zylos:** saia do app pela bandeja e rode `zylos-daemon parar`, se ele está instalado como serviço.
+3. **Veja o que vai mudar** (quem usa o app roda antes as duas linhas de "Qual é a sua pasta de dados"): `zylos-gateway dados restaurar <arquivo.zip>`. Saída: as pastas que serão trocadas (confira se são as suas), a data e a versão da cópia e o
+   nome que cada uma vai ganhar. Nada muda ainda.
+4. **Portão:** a data é a que você quer? Se não, volte ao passo 1.
+5. **Volte a cópia:** o mesmo comando com `--sim`. Saída: `restaurado do backup da versão ...`, com cada pasta trocada e o lugar da anterior.
+6. **Abra o zylos** e confira com `zylos-cli doutor`. As migrações que faltam rodam sozinhas.
 
-### Passo 1 — Backup dos bancos
+**Para desfazer:** feche o zylos, tire do caminho o que a volta pôs e devolva a cada `.antes-<data>` o nome original.
 
-Entrada: caminhos dos bancos (variáveis `ZYLOS_MEMORY_DB`, `ZYLOS_EXECUCOES_DB` etc.).
-Para cada banco, rodar:
+## Testar a cópia
 
-```
-sqlite3 "%USERPROFILE%\.zylos\<banco>.db" ".backup '%USERPROFILE%\.zylos\backup\<banco>-<data>.db'"
-```
+Cópia nunca testada é palpite. Uma vez por mês, volte a mais nova numa pasta à parte, sem tocar na sua:
 
-Saída esperada: o comando termina sem mensagem; o arquivo do backup aparece na pasta
-`backup`. Se a pasta não existir, criá-la antes.
-
-### Passo 2 — Verificar integridade do backup
-
-Rodar, para cada cópia:
-
-```
-sqlite3 "<copia>.db" "PRAGMA integrity_check;"
-sqlite3 "<copia>.db" "PRAGMA user_version;"
+```powershell
+$env:ZYLOS_DADOS = "$env:TEMP\prova-da-copia"
+zylos-gateway dados restaurar <arquivo.zip> --sim
 ```
 
-Saída esperada: `ok` e um número de versão. Qualquer coisa diferente de `ok`: descartar a
-cópia e refazer o Passo 1.
+Saída esperada: `restaurado do backup da versão ...` e, embaixo, só a pasta `prova-da-copia`. Os seus bots não são tocados: os da cópia ficam dentro dela. Feche essa janela: a variável só vale nela. Depois apague a pasta: ela tem seus dados e a senha do cofre.
 
-### Passo 3 — Teste de restauração (sem substituir o banco real)
+## Referências
 
-Abrir a cópia e contar registros de uma tabela conhecida para confirmar que a cópia tem
-dados:
+- Testes: `cargo test -p zylos-gateway --lib backup`.
+- Aviso de cópia velha: `apps/zylos-gateway/src/saude.rs` e o [runbook do Sentinel](sentinel-aiops.md).
 
-```
-sqlite3 "<copia>.db" "SELECT count(*) FROM sqlite_master;"
-```
+## Ver também
 
-Saída esperada: um número maior que zero. Não há comando nativo do zylos para teste de
-restore; este passo é manual mesmo.
-
-**Gate:** só siga para o Passo 4 se o Passo 2 devolveu `ok` em todas as cópias.
-
-### Passo 4 — Restore completo
-
-Entrada: uma cópia com integridade `ok`.
-
-1. Parar o zylos: `scripts/zylos-stop.sh` (ou `curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar`).
-Esperado: gateway e daemon param.
-2. Guardar o banco atual de lado (renomear, não apagar): `ren <banco>.db <banco>-antes-do-restore.db`.
-3. Copiar a cópia de backup por cima do caminho original do banco.
-4. Se sobraram arquivos `<banco>.db-wal` ou `<banco>.db-shm` da sessão anterior, apagá-los.
-5. Subir de novo: `scripts/zylos-start.sh`.
-Esperado: as migrações que faltarem aplicam sozinhas na abertura (crate `zylos-migracoes`).
-6. Conferir a saúde: `curl http://127.0.0.1:3000/api/v1/health` — esperado resposta de
-saúde ok. Opcional: `curl http://127.0.0.1:3000/health/detalhada`.
-7. Pela CLI: `zylos doutor` e `zylos status` — esperado diagnóstico sem erro apontado.
-
-**Gate:** se `GET /api/v1/health` não responder ou o `zylos doutor` apontar problema,
-voltar o banco renomeado no passo 2 e repetir do início com outra cópia.
-
-### Passo 5 — Registro
-
-Anotar num arquivo próprio da dona (por exemplo em `%USERPROFILE%\.zylos\`) a data, quais
-bancos foram copiados e o resultado do `integrity_check`. Não existe ainda no código um
-registro automático de backups; não invente comando para isso.
-
-## Regras de segurança
-
-- Só copiar bancos com `.backup` ou com o gateway parado; nunca copiar o `.db` "a quente" direto.
-- As cópias ficam na máquina da dona; não contêm chaves de API (elas estão no arquivo de
-chaves do Hermes e no vault `crates/zylos-vault`), mas mesmo assim não devem sair do PC.
-- Em caso de perda de senha do cofre (`ZYLOS_COFRE_SENHA`), os segredos do
-`crates/zylos-vault` não são recuperáveis do backup: a chave mestra é derivada da senha
-e não é persistida.
-
-## Rollback
-
-| Cenário | Ação |
-|---|---|
-| Restore e o gateway não sobe | Devolver o banco renomeado no Passo 4.2 e subir de novo |
-| Banco restaurado reclama de WAL | Apagar `<banco>.db-wal` e `<banco>.db-shm` |
-| Cópia sem integridade `ok` | Refazer o backup com o gateway parado |
-
-## Verificação final
-
-1. `GET /api/v1/health` responde ok.
-2. `zylos status` mostra o sistema em funcionamento.
-3. Cada cópia de backup passou no `PRAGMA integrity_check;` com `ok`.
-4. A versão das cópias (`PRAGMA user_version;`) está anotada.
-
-## Referências Cruzadas
-
-- Migrações dos bancos: `crates/zylos-migracoes` (padrão `PRAGMA user_version`).
-- Memória persistente: `crates/zylos-memory-system` (`context_graph.rs`, SQLite WAL + petgraph).
-- Supervisão do gateway: `apps/zylos-daemon` (usa `GET /api/v1/health` e `POST /api/v1/sistema/encerrar`).
-- Subir e parar: `scripts/zylos-start.sh`, `scripts/zylos-stop.sh`.
-- Saúde e diagnóstico: `GET /api/v1/health`, `GET /health/detalhada`, `zylos doutor`, `zylos diagnostico`.
-- Documentos e índice: `crates/zylos-documentos` (registro deste runbook; atualizar
-`runbooks/README.md` na mesma sessão e rodar `cargo xtask indice`).
+- [POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)](../playbooks/pop-analytics-retention-policy.md)
+- [POP: trazer o zylos para um computador novo](../playbooks/pop-computador-novo.md)
+- [RB-zylos-audit-log: Runbook Operacional](rb-zylos-audit-log.md)
+- [Runbook: dados pessoais e privacidade](rb-zylos-dados-pessoais.md)
+- [Runbook: Sentinel do zylos — AIOps e detecção de anomalias](sentinel-aiops.md)
+- [Runbook: zylos-daemon — Supervisor do Gateway](zylos-daemon.md)
+- [POP: o zylos avisou que está com problema](../playbooks/pop-zylos-doente.md)

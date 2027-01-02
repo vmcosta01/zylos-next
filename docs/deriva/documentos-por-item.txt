@@ -1228,9 +1228,24 @@ F39.108 runbooks/rb-zylos-documentos.md
 97.2 runbooks/rb-zylos-sala-reuniao.md
 97.3 runbooks/rb-zylos-sala-reuniao.md
 97.4 runbooks/rb-zylos-sala-reuniao.md
+98.1 runbooks/rb-zylos-cacador-noturno.md
+98.2 runbooks/rb-zylos-cacador-noturno.md
+98.3 runbooks/rb-zylos-cacador-noturno.md
+98.4 runbooks/rb-zylos-cacador-noturno.md
+98.5 runbooks/rb-zylos-cacador-noturno.md
+98.6 runbooks/memoria-e-medicao.md
+98.7 runbooks/rb-zylos-executores-codigo.md
+98.8 runbooks/memoria-e-medicao.md
+98.9 runbooks/memoria-e-medicao.md
+98.10 runbooks/memoria-e-medicao.md
 99.1 runbooks/rb-zylos-memoria-do-bot.md
 99.2 runbooks/rb-zylos-memoria-do-bot.md
 99.3 runbooks/rb-zylos-memoria-do-bot.md
 99.5 runbooks/rb-zylos-juridico.md
 99.6 runbooks/rb-zylos-juridico.md
 99.7 runbooks/rb-zylos-arquivos-office.md
+100.1 runbooks/sentinel-aiops.md
+100.2 runbooks/sentinel-aiops.md
+100.3 runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
+100.4 runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
+100.5 runbooks/sentinel-aiops.md

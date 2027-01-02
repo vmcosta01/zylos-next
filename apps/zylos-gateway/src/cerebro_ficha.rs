@@ -33,7 +33,9 @@ use zylos_juridico_ferramentas::pje::{self, estado::conferir_numero};
 
 use crate::busca_conversas::{Achado, BuscaConversas};
 use crate::caderno_api::{falhou, invalido, no_cerebro, preenchido};
-use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::execucoes_api::{
+    lista_de_pastas, pastas_fixas_dos_bots, problema_simples, ExecucoesState,
+};
 use crate::identidade::Identidade;
 use crate::painel_dia_api::{config_em_uso, Ambiente, Base};
 use crate::threads_api::ThreadsStore;
@@ -85,8 +87,11 @@ async fn no_juridico<T: Send + 'static>(
         ambiente: st.ambiente.clone(),
     };
     let espacos = st.execucoes.espacos_do_tenant(&quem.tenant);
+    let pasta_bots = st.execucoes.cfg.pasta_bots.clone();
     let quem = quem.clone();
     tokio::task::spawn_blocking(move || {
+        let aprovadas = lista_de_pastas((base.ambiente)("ZYLOS_PASTAS_APROVADAS"));
+        let fixas = pastas_fixas_dos_bots(&pasta_bots, &quem.tenant, &aprovadas);
         let config = config_em_uso(&Dia::novo(&base.casa, &quem.tenant), &quem, &base)?;
         let agora = chrono::Local::now().fixed_offset();
         let config = config.as_ref().map(|c| &c.0);
@@ -96,6 +101,7 @@ async fn no_juridico<T: Send + 'static>(
             agora,
             config,
             &espacos,
+            &fixas,
         )?)
     })
     .await

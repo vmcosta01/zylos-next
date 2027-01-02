@@ -356,3 +356,12 @@ O código não oferece um comando para aprovar uma leitura nova sem mudar o cód
 | 26.2 | Fuzzing com 6 alvos e job `fuzz` em `.github/workflows/noturno.yml`; acharam um defeito em `crates/zylos-egress/src/mascara.rs`, corrigido com teste. 🟡 Código pronto, mas ainda sem prova em uso real: falta uma noite real com os 6 alvos verdes. | `fuzz/fuzz_targets/` e `.github/workflows/noturno.yml` |
 | 26.3 | Testes de propriedade com proptest em `crates/zylos-egress/tests/mascara_propriedades.rs`, `apps/zylos-desktop/src-tauri/src/logs.rs` e `crates/zylos-migracoes/tests/propriedades.rs`; segredos sobrepostos corrigidos em `crates/zylos-egress/src/varredura.rs`. | `crates/zylos-egress/tests/mascara_propriedades.rs`, `apps/zylos-desktop/src-tauri/src/logs.rs`, `crates/zylos-migracoes/tests/propriedades.rs` e `crates/zylos-egress/src/varredura.rs` |
 | 26.6 | SBOM CycloneDX e prova de origem em `.github/workflows/release.yml`; SBOM testado na nuvem: 906 componentes no gateway. 🟡 Código pronto, mas ainda sem prova em uso real: falta a próxima tag com `gh attestation verify` passando. | `.github/workflows/release.yml` |
+
+## Ver também
+
+- [SOAR: Test-Run (Dry-Run) de Runbooks](../docs/soar/test-run-documentation.md)
+- [POT — WASM Dependency Audit (Otimização de Tamanho)](../playbooks/pot-wasm-dependency-audit.md)
+- [Runbook: caçador de falhas, laço noturno, zylos que melhora o próprio código (zylos)](rb-zylos-cacador-noturno.md)
+- [Runbook: confiança verificável — provas e contratos (F58)](rb-zylos-provado.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)
+- [Runbook — zylos-goals (Sistema de Metas e OKRs)](zylos-goals.md)

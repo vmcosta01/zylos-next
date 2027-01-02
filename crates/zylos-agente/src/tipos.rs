@@ -525,6 +525,9 @@ pub struct Decisao {
     /// Id do `PedidoHumano` que a pessoa viu. Sem ele, vale como antes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedido: Option<String>,
+    /// Veio de uma regra ou do prazo, não de uma pessoa: não vira desfecho do decisor (77.3).
+    #[serde(skip)]
+    pub automatica: bool,
 }
 
 /// Ver [`Execucao::declaracao`].
@@ -929,6 +932,10 @@ pub struct EscolhaModelo {
     /// porque esse texto passaria por palavra da pessoa.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub texto_de_fora: bool,
+    /// A tarefa traz trecho de fora, já cercado (bloco de um fluxo que leu a internet ou chegou
+    /// por webhook). A evolução não aprende com ela; juiz e ferramentas seguem valendo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tarefa_de_fora: bool,
     /// O que foi pedido de verdade, quando a tarefa é um texto montado pelo zylos (regras, conversas
     /// e o fim do chat em volta): só ele conta na conferência da resposta (68.15). Vazio = nada a
     /// conferir; `None` = a tarefa inteira é o pedido.
@@ -965,6 +972,7 @@ impl EscolhaModelo {
             && self.rapido.is_none()
             && !self.temporaria
             && !self.texto_de_fora
+            && !self.tarefa_de_fora
             && self.so_o_pedido.is_none()
             && self.conselheiro.is_none()
             && self.editor.is_none()

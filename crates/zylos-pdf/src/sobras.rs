@@ -5,7 +5,7 @@ use hayro::hayro_syntax::object::dict::Dict;
 use hayro::hayro_syntax::object::{MaybeRef, Object};
 
 use crate::achar::{chave, Corrente};
-use crate::{sem_panico, Pdf};
+use crate::{e_imagem, sem_panico, Pdf};
 
 /// Termo menor que isso aparece por acaso no meio de dados que não são texto.
 const MENOR_EM_DADOS: usize = 5;
@@ -66,7 +66,7 @@ impl Procura {
             Object::Stream(s) => {
                 self.dicionario(onde, s.dict(), nivel);
                 // Os pontos de uma imagem não são texto.
-                if s.dict().contains_key(b"Width".as_slice()) {
+                if e_imagem(s) {
                     return;
                 }
                 match s.decoded() {
@@ -147,6 +147,10 @@ mod testes {
     use super::*;
 
     fn arquivo(extra: &str) -> Pdf {
+        com_objeto(extra, "")
+    }
+
+    fn com_objeto(extra: &str, objeto: &str) -> Pdf {
         let desenho = "BT /F1 12 Tf 72 700 Td (nada aqui) Tj ET";
         let corpo = format!(
             "%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R {extra}>> endobj\n\
@@ -155,6 +159,7 @@ mod testes {
              /Resources <</Font <</F1 5 0 R>>>>>> endobj\n\
              4 0 obj <</Length {}>> stream\n{desenho}\nendstream endobj\n\
              5 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj\n\
+             {objeto}\n\
              trailer <</Root 1 0 R>>",
             desenho.len()
         );
@@ -184,6 +189,20 @@ mod testes {
         assert_eq!(sobras(&format!("/X [<</Y <FEFF{hexa}>>>]")), ["/X/Y"]);
         assert_eq!(sobras("/X (a Ana veio)"), ["/X"]);
         assert_eq!(sobras("/Jos#e9#20Quimera 1"), ["nome interno"]);
+    }
+
+    #[test]
+    fn so_imagem_de_verdade_fica_sem_leitura() {
+        // "Joana" em hexadecimal: só aparece para quem abre o bloco.
+        let bloco = |chaves: &str| {
+            let objeto = format!(
+                "6 0 obj <</Width 5 {chaves} /Filter /AHx /Length 11>> stream\n\
+                 4A6F616E61>\nendstream endobj"
+            );
+            com_objeto("", &objeto).sobras(&["Joana"]).unwrap()
+        };
+        assert_eq!(bloco(""), ["dados internos"]);
+        assert_eq!(bloco("/Subtype /Image"), Vec::<String>::new());
     }
 
     #[test]

@@ -19,7 +19,7 @@ use zylos_egress::cerca;
 use zylos_ferramentas::Efeito;
 use zylos_pensar::conversa::Mensagem;
 
-use crate::Cerebro;
+use crate::{Cerebro, Passo, TipoPasso};
 
 pub const TEMPO_JUIZ: Duration = Duration::from_secs(60);
 /// Acima disto numa volta, as chamadas seguem o fluxo normal sem juiz.
@@ -161,11 +161,7 @@ impl Juiz for JuizLimpo {
         let args_txt = serde_json::to_string_pretty(&p.argumentos).unwrap_or_default();
         for t in [&args_txt, &p.descricao, &p.tarefa, &p.motivo_declarado] {
             if zylos_egress::injecao::avaliar(t).suspeita() {
-                let veredito = Veredito::Pessoa("texto suspeito de injeção no pedido".into());
-                if sombra::ativa() {
-                    sombra::observar(caso_para_sombra(p), veredito.rotulo());
-                }
-                return veredito;
+                return Veredito::Pessoa("texto suspeito de injeção no pedido".into());
             }
         }
         let cercar = |texto: &str, aviso: &str| {
@@ -192,11 +188,54 @@ impl Juiz for JuizLimpo {
                 Veredito::Pessoa("juiz indisponível".into())
             }
         };
-        if sombra::ativa() {
-            sombra::observar(caso_para_sombra(p), veredito.rotulo());
-        }
         veredito
     }
+}
+
+/// Observa o veredito na sombra e devolve o id do caso, para o desfecho
+/// ser anotado depois. Sem sombra ativa, devolve `None`.
+pub(crate) fn observar_na_sombra(p: &PedidoJuiz, v: &Veredito) -> Option<String> {
+    if !sombra::ativa() {
+        return None;
+    }
+    let caso = caso_para_sombra(p);
+    let id = caso.id.clone();
+    sombra::observar(caso, v.rotulo());
+    Some(id)
+}
+
+/// Desfecho do caso do juiz a partir do passo de aprovação da pessoa.
+///
+/// Aprovou: levar à pessoa estava certo. Negou: o juiz podia ter barrado
+/// antes. Devolve o id do caso e a opção certa, ou `None` se não houver
+/// passo de aprovação para a chamada.
+pub(crate) fn desfecho_da_pessoa(
+    passos: &[Passo],
+    id_chamada: &str,
+    aprovou: bool,
+) -> Option<(String, &'static str)> {
+    let passo = passos.iter().rev().find(|p| {
+        p.tipo == TipoPasso::Aprovacao
+            && p.detalhe.get("id_chamada").and_then(Value::as_str) == Some(id_chamada)
+            && p.detalhe.get("decisao").and_then(Value::as_str) == Some("para_pessoa")
+            && p.detalhe
+                .get("caso_decisor")
+                .and_then(Value::as_str)
+                .is_some()
+    })?;
+    let caso = passo
+        .detalhe
+        .get("caso_decisor")
+        .and_then(Value::as_str)?
+        .to_string();
+    Some((
+        caso,
+        if aprovou {
+            "para_pessoa"
+        } else {
+            "negada_juiz"
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -332,5 +371,41 @@ mod tests {
             caiu.julgar(&pedido()).await,
             Veredito::Pessoa("juiz indisponível".into())
         );
+    }
+
+    #[test]
+    fn desfecho_da_pessoa_acha_o_caso_da_chamada() {
+        let passo = |id: &str, decisao: &str, caso: Option<&str>| {
+            let mut detalhe = serde_json::json!({"id_chamada": id, "decisao": decisao});
+            if let Some(c) = caso {
+                detalhe["caso_decisor"] = serde_json::json!(c);
+            }
+            Passo {
+                numero: 1,
+                tipo: TipoPasso::Aprovacao,
+                inicio: chrono::Utc::now(),
+                fim: None,
+                uso: None,
+                custo_usd: None,
+                detalhe,
+            }
+        };
+        let passos = [
+            passo("a", "para_pessoa", Some("juiz-1")),
+            passo("b", "para_pessoa", None),
+            passo("c", "negada_juiz", Some("juiz-3")),
+        ];
+        assert_eq!(
+            desfecho_da_pessoa(&passos, "a", true),
+            Some(("juiz-1".into(), "para_pessoa"))
+        );
+        assert_eq!(
+            desfecho_da_pessoa(&passos, "a", false),
+            Some(("juiz-1".into(), "negada_juiz"))
+        );
+        // Sem caso gravado, já negada pelo juiz ou de outra chamada: nada a anotar.
+        for id in ["b", "c", "z"] {
+            assert_eq!(desfecho_da_pessoa(&passos, id, true), None);
+        }
     }
 }

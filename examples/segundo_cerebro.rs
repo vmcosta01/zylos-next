@@ -167,12 +167,21 @@ fn montar(documentos: &NoIndice, memoria: &Memoria) -> Result<Agente, String> {
             argumentos: json!({"consulta": "dia em que vence o boleto da cota"}),
         }
     });
-    Ok(agente(roteiro, registro))
+    let a = agente(roteiro.clone(), registro);
+    Ok(com_conferencia(a, roteiro))
+}
+
+/// Com modelo real, a resposta passa por ele de novo, num pedido à parte (F89.13), como no
+/// gateway quando o bot não tem `juiz`.
+fn com_conferencia(a: Agente, roteiro: Arc<CerebroRoteiro>) -> Agente {
+    if modelo_real() {
+        a.com_conferente(cerebro(roteiro))
+    } else {
+        a
+    }
 }
 
 /// O agente só com `cerebro.buscar`. O roteiro busca e copia o primeiro trecho com a marca.
-/// Com modelo real, a resposta passa por ele de novo, num pedido à parte (F89.5 e F89.13), como
-/// no gateway quando o bot não tem `juiz`.
 fn montar_unica(unica: &Arc<Unica>, cliente: &str) -> Result<Agente, String> {
     let mut registro = Registro::novo();
     registro
@@ -191,11 +200,7 @@ fn montar_unica(unica: &Arc<Unica>, cliente: &str) -> Result<Agente, String> {
         Volta::Texto(format!("{trecho} {marca}"))
     });
     let a = agente(roteiro.clone(), registro);
-    Ok(if modelo_real() {
-        a.com_conferente(cerebro(roteiro))
-    } else {
-        a
-    })
+    Ok(com_conferencia(a, roteiro))
 }
 
 struct Dada {
@@ -254,7 +259,9 @@ fn entender(texto: &str) -> Resposta {
     let mut origens: Vec<String> = lista
         .lines()
         .filter_map(|l| l.strip_prefix("- [")?.split_once("] ")?.1.split_once(" · "))
-        .map(|(fonte, _)| fonte.to_string())
+        // O documento vem com a seção; a lembrança não diz qual é, e o modelo a cita pelo id.
+        .map(|(fonte, _)| fonte.split(" › ").next().unwrap_or(fonte).to_string())
+        .filter(|fonte| fonte != "lembrança do bot")
         .collect();
     for linha in texto.lines() {
         let limpa = linha.replace(['*', '`'], "");
@@ -274,7 +281,9 @@ fn entender(texto: &str) -> Resposta {
     let texto = corpo.join("\n").trim().to_string();
     // Quem diz "Não achei" costuma completar com o que faltou nas linhas seguintes.
     let primeira = texto.lines().next().unwrap_or_default();
-    let nao_achei = primeira.trim_matches(['*', '`', '.', ' ']).to_lowercase() == "não achei";
+    let primeira = primeira.trim_matches(['*', '`', '.', ' ']).to_lowercase();
+    // A segunda é a da conferência, quando os registros não trazem a resposta.
+    let nao_achei = primeira == "não achei" || primeira.starts_with("não achei a resposta nos");
     Resposta {
         texto,
         origens,

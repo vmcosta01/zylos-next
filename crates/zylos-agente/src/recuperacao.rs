@@ -4,6 +4,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::time::Duration;
 
 /// Cabeçalho do envelope de recuperação.
@@ -14,6 +15,16 @@ pub const PRAZO: Duration = Duration::from_secs(10);
 
 /// Máximo de caracteres de um aviso.
 pub const MAX_ERRO: usize = 160;
+
+/// Quantas memórias o envelope busca.
+pub const MAX_MEMORIAS: usize = 5;
+
+/// Máximo de caracteres de cada memória: cinco compridas não empurram para fora os erros e as
+/// pendências.
+const MAX_MEMORIA: usize = 300;
+
+/// Arquivo do espaço de trabalho com o complemento do envelope (71.6).
+pub const COMPLEMENTO: &str = ".zylos/recuperacao.md";
 
 /// Dados brutos de recuperação vindos da fonte.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -105,6 +116,18 @@ pub struct Envelope {
     /// Aviso, quando houver.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aviso: Option<String>,
+}
+
+impl Envelope {
+    /// As memórias não vieram (71.3, 71.5): o que já foi recuperado fica, com o motivo no fim.
+    pub fn sem_memorias(mut self, falha: Envelope) -> Envelope {
+        if let Some(aviso) = &falha.aviso {
+            self.texto.push_str(&format!("\n[{aviso}]"));
+        }
+        self.situacao = falha.situacao;
+        self.aviso = falha.aviso;
+        self
+    }
 }
 
 /// Fonte de dados de recuperação.
@@ -214,25 +237,84 @@ pub fn montar(d: &Dados, o: Orcamento) -> Envelope {
     }
 }
 
+/// A memória respondeu com erro.
+pub fn indisponivel(erro: &str) -> Envelope {
+    let motivo = erro.lines().map(uma_linha).find(|l| !l.is_empty());
+    sem_itens(
+        Situacao::MemoriaIndisponivel,
+        format!("memória indisponível: {}", motivo.unwrap_or_default()),
+    )
+}
+
+/// A memória não respondeu no prazo.
+pub fn esgotado(prazo: Duration) -> Envelope {
+    sem_itens(
+        Situacao::TempoEsgotado,
+        format!(
+            "a memória não respondeu em {} s; segui sem ela",
+            prazo.as_secs()
+        ),
+    )
+}
+
+/// Espera `busca` até o prazo, numa tarefa à parte: com o arquivo da memória preso por outro
+/// programa, a busca para a linha em que roda, e o prazo contado ali não venceria.
+/// O prazo limita a espera: a busca presa termina por trás, quando o arquivo soltar.
+pub(crate) async fn no_prazo<T: Send + 'static>(
+    busca: impl std::future::Future<Output = T> + Send + 'static,
+    prazo: Duration,
+) -> Result<T, Envelope> {
+    let mut tarefa = tokio::spawn(busca);
+    match tokio::time::timeout(prazo, &mut tarefa).await {
+        Ok(r) => r.map_err(|_| indisponivel("a busca parou no meio")),
+        Err(_) => {
+            tarefa.abort();
+            Err(esgotado(prazo))
+        }
+    }
+}
+
+/// Lê a fonte dentro do prazo. Erro e atraso viram um envelope só com o aviso.
+pub async fn carregar(fonte: &dyn Fonte, prazo: Duration) -> Result<Dados, Envelope> {
+    match tokio::time::timeout(prazo, fonte.carregar()).await {
+        Ok(r) => r.map_err(|erro| indisponivel(&erro)),
+        Err(_) => Err(esgotado(prazo)),
+    }
+}
+
 /// Lê a fonte dentro do prazo e monta o envelope. Erro e atraso viram aviso, nunca falha.
 pub async fn recuperar(fonte: &dyn Fonte, prazo: Duration, o: Orcamento) -> Envelope {
-    match tokio::time::timeout(prazo, fonte.carregar()).await {
-        Ok(Ok(dados)) => montar(&dados, o),
-        Ok(Err(erro)) => {
-            let motivo = erro.lines().map(uma_linha).find(|l| !l.is_empty());
-            sem_itens(
-                Situacao::MemoriaIndisponivel,
-                format!("memória indisponível: {}", motivo.unwrap_or_default()),
-            )
-        }
-        Err(_) => sem_itens(
-            Situacao::TempoEsgotado,
-            format!(
-                "a memória não respondeu em {} s; segui sem recuperar",
-                prazo.as_secs()
-            ),
-        ),
+    match carregar(fonte, prazo).await {
+        Ok(dados) => montar(&dados, o),
+        Err(falha) => falha,
     }
+}
+
+/// Os textos dos itens de `memoria.buscar`, sem as notas de experiência, que têm bloco próprio.
+pub fn memorias(itens: &[serde_json::Value]) -> Vec<String> {
+    itens
+        .iter()
+        .filter_map(|i| i["texto"].as_str())
+        .filter(|t| !t.starts_with(crate::experiencia::PREFIXO))
+        .map(|t| cortar(&uma_linha(t), MAX_MEMORIA))
+        .collect()
+}
+
+/// O complemento que a pessoa deixou em [`COMPLEMENTO`]. Não segue atalho para fora da pasta.
+pub fn complemento(raiz: &Path) -> Option<String> {
+    use std::io::Read;
+    let arquivo = raiz.join(COMPLEMENTO);
+    let pasta = arquivo.parent()?.symlink_metadata().ok()?;
+    if !pasta.is_dir() || !arquivo.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut lido = Vec::new();
+    std::fs::File::open(&arquivo)
+        .ok()?
+        .take(8_000)
+        .read_to_end(&mut lido)
+        .ok()?;
+    Some(String::from_utf8_lossy(&lido).into_owned())
 }
 
 #[cfg(test)]
@@ -259,6 +341,15 @@ mod testes {
             tokio::time::sleep(Duration::from_secs(60)).await;
             Ok(Dados::default())
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prazo_vence_mesmo_com_a_busca_prendendo_a_linha() {
+        let inicio = std::time::Instant::now();
+        let presa = async { std::thread::sleep(Duration::from_secs(2)) };
+        let falha = no_prazo(presa, Duration::from_millis(50)).await;
+        assert_eq!(falha.unwrap_err().situacao, Situacao::TempoEsgotado);
+        assert!(inicio.elapsed() < Duration::from_secs(1));
     }
 
     fn dados_com_pendencias(quantidade: usize) -> Dados {
@@ -419,7 +510,7 @@ mod testes {
         assert_eq!(envelope.situacao, Situacao::TempoEsgotado);
         assert_eq!(
             envelope.aviso.as_deref(),
-            Some("a memória não respondeu em 2 s; segui sem recuperar")
+            Some("a memória não respondeu em 2 s; segui sem ela")
         );
 
         let fonte_erro = FonteFixa(Err("falhou\nsegunda linha".to_string()));

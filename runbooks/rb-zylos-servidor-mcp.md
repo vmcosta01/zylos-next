@@ -235,3 +235,8 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/<id>/decidir \
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 25.1j | CopilotKit/OpenMausBot: teste com cliente CopilotKit oficial, pacote `@zylos/agui`, STATE_DELTA do cliente | `crates/zylos-agente/src/cliente.rs` (ferramentas do cliente que terminam a execução com a chamada, estado compartilhado com `estado.atualizar` → `STATE_DELTA`, contexto da tela no sistema), `agui.rs` (snapshot com o estado do cliente), `apps/zylos-gateway/src/agui_api.rs` (`tools`, `state`, `context`), `apps/zylos-gateway/tests/agui_cliente.rs`, `tests/zylos-e2e/examples/servidor_agui.rs` |
+
+## Ver também
+
+- [POP — Conectar e desconectar a conta Google Workspace (MCP) (Procedimento Operacional Padrão)](../playbooks/pop-google-workspace-conectar.md)
+- [Runbook: usar servidores MCP de terceiros (zylos)](rb-zylos-mcp-cliente.md)
