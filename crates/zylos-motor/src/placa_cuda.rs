@@ -18,8 +18,8 @@ use cudarc::driver::{
 use cudarc::nvrtc::Ptx;
 
 use crate::acelerador::{
-    ContaNaPlaca, EntradaMisturada, ErroPlaca, EspecialistasNaPlaca, GdnNaPlaca, HcNaPlaca,
-    MatrizNaPlaca, Meio, PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
+    ContaDoBloco, ContaNaPlaca, EntradaMisturada, ErroPlaca, EspecialistasNaPlaca, GdnNaPlaca,
+    HcNaPlaca, MatrizNaPlaca, Meio, PartesGdn, PartesHc, Placa, TIPOS_DA_PLACA,
 };
 use crate::blocos::{MatrizBlocos, TipoBloco};
 
@@ -60,6 +60,8 @@ pub struct PlacaCuda {
     kernels_hc: Option<[CudaFunction; 5]>,
     /// moe_ativar e moe_somar (cuda/moe.cu).
     kernels_moe: Option<[CudaFunction; 2]>,
+    /// matvec_lote_<tipo> (cuda/matvec.cu): várias entradas seguidas.
+    kernels_lote: Vec<(TipoBloco, CudaFunction)>,
     rascunho: Arc<Mutex<Rascunho>>,
 }
 
@@ -130,11 +132,21 @@ impl PlacaCuda {
             let f = |nome: &str| m.load_function(nome).ok();
             Some([f("moe_ativar")?, f("moe_somar")?])
         });
+        let mut kernels_lote = Vec::new();
+        for tipo in TIPOS_DA_PLACA {
+            if let Some(nome) = nome_do_kernel(tipo) {
+                let nome_lote = nome.replacen("matvec_", "matvec_lote_", 1);
+                if let Ok(f) = modulo.load_function(&nome_lote) {
+                    kernels_lote.push((tipo, f));
+                }
+            }
+        }
         let stream = ctx.default_stream();
         Ok(Self {
             ctx,
             stream,
             kernels,
+            kernels_lote,
             kernels_moe,
             kernels_gdn,
             kernels_hc,
@@ -225,9 +237,267 @@ impl PlacaCuda {
             .find(|(t, _)| *t == tipo)
             .map(|(_, f)| f)
     }
+
+    fn kernel_lote(&self, tipo: TipoBloco) -> Option<&CudaFunction> {
+        self.kernels_lote
+            .iter()
+            .find(|(t, _)| *t == tipo)
+            .map(|(_, f)| f)
+    }
+}
+
+/// Contas de um grupo de especialistas do bloco que cabem juntas na placa.
+struct GrupoDoBloco<'a, 'b> {
+    contas: &'a [ContaDoBloco<'b>],
+    /// Kernels de lote de porta, cima e baixo, por conta.
+    kernels: &'a [[&'a CudaFunction; 3]],
+    ativar: &'a CudaFunction,
+    dim: usize,
+    interno: usize,
+}
+
+impl PlacaCuda {
+    /// Sobe os pesos e as entradas de um grupo, faz porta e cima de cada conta, a ativação
+    /// do grupo inteiro e baixo de cada conta; desce as saídas e as põe em `saidas`, uma
+    /// lista por conta. Os buffers do grupo são soltos no fim.
+    fn grupo_do_bloco(
+        &self,
+        g: &GrupoDoBloco<'_, '_>,
+        xs: &[&[f32]],
+        saidas: &mut Vec<Vec<Vec<f32>>>,
+    ) -> Result<(), ErroPlaca> {
+        let (st, dim, interno) = (&self.stream, g.dim, g.interno);
+        let linhas: usize = g.contas.iter().map(|c| c.palavras.len()).sum();
+        if linhas == 0 {
+            saidas.extend(g.contas.iter().map(|_| Vec::new()));
+            return Ok(());
+        }
+        let usadas = || g.contas.iter().filter(|c| !c.palavras.is_empty());
+        let bytes: usize = usadas()
+            .flat_map(|c| c.pesos.iter().map(|m| m.bytes()))
+            .sum();
+        let mut pesos = st.alloc_zeros::<u8>(bytes).map_err(driver)?;
+        let mut xcat = Vec::with_capacity(linhas * dim);
+        // Onde cada matriz de cada conta ficou em `pesos`.
+        let mut lugares: Vec<Option<[(usize, usize); 3]>> = Vec::with_capacity(g.contas.len());
+        let mut fim = 0usize;
+        for c in g.contas {
+            if c.palavras.is_empty() {
+                lugares.push(None);
+                continue;
+            }
+            let mut lugar = [(0, 0); 3];
+            for (l, m) in lugar.iter_mut().zip(c.pesos) {
+                let n = m.bytes();
+                st.memcpy_htod(m.dados(), &mut pesos.slice_mut(fim..fim + n))
+                    .map_err(driver)?;
+                *l = (fim, fim + n);
+                fim += n;
+            }
+            lugares.push(Some(lugar));
+            for &t in c.palavras {
+                xcat.extend_from_slice(xs[t]);
+            }
+        }
+        let x = st.clone_htod(&xcat).map_err(driver)?;
+        let mut portas = st.alloc_zeros::<f32>(linhas * interno).map_err(driver)?;
+        let mut cimas = st.alloc_zeros::<f32>(linhas * interno).map_err(driver)?;
+        let mut ativos = st.alloc_zeros::<f32>(linhas * interno).map_err(driver)?;
+        let mut y = st.alloc_zeros::<f32>(linhas * dim).map_err(driver)?;
+        let mut r0 = 0usize;
+        for ((c, k), lugar) in g.contas.iter().zip(g.kernels).zip(&lugares) {
+            let Some(l) = lugar else { continue };
+            let n = c.palavras.len();
+            let xv = x.slice(r0 * dim..(r0 + n) * dim);
+            let (a, b) = (r0 * interno, (r0 + n) * interno);
+            let forma = (interno, dim, n);
+            self.lancar_lote(
+                k[0],
+                &pesos.slice(l[0].0..l[0].1),
+                &xv,
+                &mut portas.slice_mut(a..b),
+                forma,
+            )?;
+            self.lancar_lote(
+                k[1],
+                &pesos.slice(l[1].0..l[1].1),
+                &xv,
+                &mut cimas.slice_mut(a..b),
+                forma,
+            )?;
+            r0 += n;
+        }
+        let total = linhas * interno;
+        let n32 = i32::try_from(total).map_err(driver)?;
+        let cfg = LaunchConfig {
+            grid_dim: (u32::try_from(total.div_ceil(128)).map_err(driver)?, 1, 1),
+            block_dim: (128, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let mut args = st.launch_builder(g.ativar);
+        args.arg(&portas);
+        args.arg(&cimas);
+        args.arg(&mut ativos);
+        args.arg(&n32);
+        #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+        // SAFETY: moe_ativar(g, u, a, n) em cuda/moe.cu; os três buffers têm `total` floats.
+        unsafe { args.launch(cfg) }.map_err(driver)?;
+        let mut r0 = 0usize;
+        for ((c, k), lugar) in g.contas.iter().zip(g.kernels).zip(&lugares) {
+            let Some(l) = lugar else { continue };
+            let n = c.palavras.len();
+            let av = ativos.slice(r0 * interno..(r0 + n) * interno);
+            let mut yv = y.slice_mut(r0 * dim..(r0 + n) * dim);
+            self.lancar_lote(
+                k[2],
+                &pesos.slice(l[2].0..l[2].1),
+                &av,
+                &mut yv,
+                (dim, interno, n),
+            )?;
+            r0 += n;
+        }
+        let mut descida = vec![0.0f32; linhas * dim];
+        st.memcpy_dtoh(&y, &mut descida).map_err(driver)?;
+        // A descida para memória comum pode voltar antes de terminar; e os pesos da RAM
+        // só podem ser soltos depois da subida: espera.
+        st.synchronize().map_err(driver)?;
+        let mut linhas_de = descida.chunks_exact(dim);
+        for c in g.contas {
+            saidas.push(
+                linhas_de
+                    .by_ref()
+                    .take(c.palavras.len())
+                    .map(<[f32]>::to_vec)
+                    .collect(),
+            );
+        }
+        Ok(())
+    }
+
+    /// `y[j] = W·x[j]` para `n` entradas seguidas (kernel matvec_lote_<tipo>), em
+    /// lançamentos de até 65.535 entradas. `forma`: (linhas, colunas, n).
+    fn lancar_lote(
+        &self,
+        kernel: &CudaFunction,
+        w: &CudaView<'_, u8>,
+        x: &CudaView<'_, f32>,
+        y: &mut CudaViewMut<'_, f32>,
+        (linhas, colunas, n): (usize, usize, usize),
+    ) -> Result<(), ErroPlaca> {
+        if x.len() != n * colunas || y.len() != n * linhas {
+            return Err(ErroPlaca::Entrada {
+                esperado: n * colunas,
+                recebido: x.len(),
+            });
+        }
+        let l32 = i32::try_from(linhas).map_err(driver)?;
+        let c32 = i32::try_from(colunas).map_err(driver)?;
+        let blocos = u32::try_from(linhas.div_ceil(LINHAS_POR_BLOCO as usize)).map_err(driver)?;
+        let mut feitas = 0usize;
+        while feitas < n {
+            let m = (n - feitas).min(65_535);
+            let xv = x.slice(feitas * colunas..(feitas + m) * colunas);
+            let mut yv = y.slice_mut(feitas * linhas..(feitas + m) * linhas);
+            let cfg = LaunchConfig {
+                grid_dim: (blocos, u32::try_from(m).map_err(driver)?, 1),
+                block_dim: (32, LINHAS_POR_BLOCO, 1),
+                shared_mem_bytes: 0,
+            };
+            let mut args = self.stream.launch_builder(kernel);
+            args.arg(w);
+            args.arg(&xv);
+            args.arg(&mut yv);
+            args.arg(&l32);
+            args.arg(&c32);
+            #[allow(unsafe_code, reason = "lançamento de kernel CUDA")]
+            // SAFETY: matvec_lote_<tipo>(w, x, y, linhas, colunas) em cuda/matvec.cu; `w` é
+            // a matriz inteira do tipo do kernel, `x` tem m·colunas floats e `y` m·linhas
+            // (conferido acima), e grid.y = m.
+            unsafe { args.launch(cfg) }.map_err(driver)?;
+            feitas += m;
+        }
+        Ok(())
+    }
 }
 
 impl Placa for PlacaCuda {
+    fn especialistas_do_bloco(
+        &self,
+        contas: &[ContaDoBloco<'_>],
+        xs: &[&[f32]],
+        teto_bytes: usize,
+    ) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
+        let ativar = &self
+            .kernels_moe
+            .as_ref()
+            .ok_or_else(|| ErroPlaca::Indisponivel("módulo do MoE não carregou".into()))?[0];
+        let Some(primeira) = contas.first() else {
+            return Ok(Vec::new());
+        };
+        let dim = primeira.pesos[0].colunas();
+        let interno = primeira.pesos[0].linhas();
+        let mut kernels = Vec::with_capacity(contas.len());
+        for c in contas {
+            let [porta, cima, baixo] = c.pesos;
+            if porta.linhas() != interno
+                || porta.colunas() != dim
+                || cima.linhas() != interno
+                || cima.colunas() != dim
+                || baixo.linhas() != dim
+                || baixo.colunas() != interno
+            {
+                return Err(ErroPlaca::Entrada {
+                    esperado: dim,
+                    recebido: porta.colunas(),
+                });
+            }
+            let kernel =
+                |m: &MatrizBlocos| self.kernel_lote(m.tipo()).ok_or(ErroPlaca::Tipo(m.tipo()));
+            kernels.push([kernel(porta)?, kernel(cima)?, kernel(baixo)?]);
+            for &t in c.palavras {
+                let x = xs.get(t).ok_or_else(|| {
+                    ErroPlaca::Indisponivel(format!("palavra {t} fora do bloco de {}", xs.len()))
+                })?;
+                if x.len() != dim {
+                    return Err(ErroPlaca::Entrada {
+                        esperado: dim,
+                        recebido: x.len(),
+                    });
+                }
+            }
+        }
+        // Pesos do especialista mais entrada, porta, cima, ativação e saída de cada palavra.
+        let por_palavra = (2 * dim + 3 * interno) * std::mem::size_of::<f32>();
+        let custo = |c: &ContaDoBloco<'_>| {
+            c.pesos.iter().map(|m| m.bytes()).sum::<usize>() + c.palavras.len() * por_palavra
+        };
+        let mut saidas = Vec::with_capacity(contas.len());
+        let mut inicio = 0;
+        while inicio < contas.len() {
+            let (mut fim, mut total) = (inicio, 0usize);
+            while fim < contas.len() && total + custo(&contas[fim]) <= teto_bytes {
+                total += custo(&contas[fim]);
+                fim += 1;
+            }
+            if fim == inicio {
+                return Err(ErroPlaca::Indisponivel(
+                    "especialista maior que o teto do bloco".into(),
+                ));
+            }
+            let grupo = GrupoDoBloco {
+                contas: &contas[inicio..fim],
+                kernels: &kernels[inicio..fim],
+                ativar,
+                dim,
+                interno,
+            };
+            self.grupo_do_bloco(&grupo, xs, &mut saidas)?;
+            inicio = fim;
+        }
+        Ok(saidas)
+    }
+
     fn subir_especialistas(
         &self,
         quantos: usize,

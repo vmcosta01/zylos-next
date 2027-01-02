@@ -67,6 +67,8 @@ struct Opcoes {
     confianca: Option<(usize, f32)>,
     /// Desliga a pré-busca dos especialistas (só para medir o ganho dela).
     sem_prebusca: bool,
+    /// Especialistas dos blocos de leitura na placa (`--placa-leitura`, precisa de `--placa`).
+    placa_leitura: bool,
     rascunho: usize,
     repeticao: usize,
     /// Conversas atendidas ao mesmo tempo.
@@ -100,6 +102,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         cortar: None,
         confianca: None,
         sem_prebusca: false,
+        placa_leitura: false,
         rascunho: 0,
         repeticao: 0,
         juntas: 4,
@@ -138,6 +141,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--conta-exata" => o.conta_exata = true,
             "--placa" => o.placa = true,
             "--sem-prebusca" => o.sem_prebusca = true,
+            "--placa-leitura" => o.placa_leitura = true,
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
             "--placa-especialistas-mb" => o.placa_especialistas_mb = numero(valor()?)?,
@@ -235,7 +239,8 @@ fn vigiar_placa(teto_graus: f32) -> Result<zylos_motor::vigia::Vigia, String> {
             eprintln!("placa de volta");
         }
         Acao::Soltar(motivo) => {
-            zylos_motor::acelerador::soltar_placa();
+            // Daqui só para de usar; a linha do motor larga a memória entre duas passadas.
+            zylos_motor::acelerador::pedir_soltura();
             eprintln!("placa solta até reiniciar: {motivo}");
         }
         Acao::Nada => {}
@@ -258,6 +263,9 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     // Menos especialistas quando o roteador está seguro (desligado por padrão).
     zylos_motor::moe::especialistas_por_confianca_em(o.confianca);
     zylos_motor::moe::prebusca_em(!o.sem_prebusca);
+    if o.placa_leitura {
+        zylos_motor::moe::leitura_na_placa_em(true);
+    }
     let mut leitor = Leitor::novo(BufReader::new(
         File::open(&o.modelo).map_err(|e| format!("abrir o modelo: {e}"))?,
     ))
@@ -402,7 +410,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-rodizio] [--placa-teto-graus 80] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-leitura] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-rodizio] [--placa-teto-graus 80] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {

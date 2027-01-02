@@ -142,6 +142,7 @@ fn atender_com(
         ("GET", "/health") => {
             let (palavras, usados) = crate::moe::contagem_de_especialistas();
             let (previstos, certos) = crate::moe::acerto_da_prebusca();
+            let (bloco_placa, bloco_total) = crate::moe::especialistas_do_bloco_na_placa();
             let (possiveis, feitos) = crate::moe::acerto_da_placa();
             (
                 200,
@@ -150,6 +151,7 @@ fn atender_com(
                     "ssd": gerador.conversas_no_ssd(),
                     "especialistas": { "contas": palavras, "usados": usados },
                     "prebusca": { "previstos": previstos, "certos": certos },
+                    "leitura_na_placa": { "contas": bloco_total, "na_placa": bloco_placa },
                     "na_placa": {
                         "possiveis": possiveis,
                         "feitos": feitos,

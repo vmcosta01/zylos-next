@@ -90,6 +90,26 @@ pub trait Placa: Send + Sync {
             "esta placa não roda as conexões hiper".into(),
         ))
     }
+    /// Contas de especialistas de um bloco de leitura. `saidas[c][j]` é
+    /// baixo(silu(porta·x) ⊙ (cima·x)) para `x = xs[contas[c].palavras[j]]`. Sobe os pesos em
+    /// grupos que cabem em `teto_bytes` (pesos mais as entradas e saídas do grupo), faz as
+    /// contas e desce tudo; nada fica na placa depois. O padrão: não sabe.
+    fn especialistas_do_bloco(
+        &self,
+        contas: &[ContaDoBloco<'_>],
+        xs: &[&[f32]],
+        teto_bytes: usize,
+    ) -> Result<Vec<Vec<Vec<f32>>>, ErroPlaca> {
+        let _ = (contas, xs, teto_bytes);
+        Err(ErroPlaca::Indisponivel("placa sem contas de bloco".into()))
+    }
+}
+
+/// Uma conta de especialista num bloco de leitura: as três matrizes (porta, cima, baixo) e
+/// as palavras, índices em `xs`, que o escolheram, em ordem.
+pub struct ContaDoBloco<'a> {
+    pub pesos: [&'a MatrizBlocos; 3],
+    pub palavras: &'a [usize],
 }
 
 /// Uma matriz da placa e os vetores que ela multiplica.
@@ -385,6 +405,30 @@ pub fn placa_solta() -> bool {
     SOLTA.load(Ordering::Acquire)
 }
 
+/// Teto de memória de uma chamada de [`especialistas_do_bloco`].
+pub const TETO_DO_BLOCO: usize = 512 << 20;
+
+/// Contas de especialistas de um bloco de leitura na placa, se ela estiver em uso: usa até
+/// metade do espaço livre (já sem a folga), no máximo TETO_DO_BLOCO. `None` fica na CPU:
+/// sem placa, pausada ou solta, sem espaço para o maior especialista, ou erro do driver.
+pub fn especialistas_do_bloco(
+    contas: &[ContaDoBloco<'_>],
+    xs: &[&[f32]],
+) -> Option<Vec<Vec<Vec<f32>>>> {
+    if !placa_em_uso() || contas.is_empty() {
+        return None;
+    }
+    let (placa, teto) = {
+        let guarda = ler_registro();
+        let r = guarda.as_ref()?;
+        (
+            Arc::clone(&r.placa),
+            (r.espaco_livre() / 2).min(TETO_DO_BLOCO),
+        )
+    };
+    placa.especialistas_do_bloco(contas, xs, teto).ok()
+}
+
 /// Para de mandar contas para a placa, sem soltar a memória dela. As contas
 /// em andamento terminam; as próximas vão para a CPU, que traz de volta para
 /// a RAM o estado das conversas que morava na placa antes de usá-lo.
@@ -396,6 +440,24 @@ pub fn pausar_placa() {
 /// [`soltar_placa`].
 pub fn retomar_placa() {
     PAUSADA.store(false, Ordering::Release);
+}
+
+/// Soltura pedida de fora da linha do motor (o vigia), que a linha do motor termina.
+static SOLTURA_PENDENTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Para de usar a placa já (pausada e solta, as contas seguintes vão para a CPU), sem
+/// largar nada dela: largar memória de outra linha com uma conta em andamento quebra a
+/// conta. A linha do motor larga de vez em [`tomar_soltura_pendente`].
+pub fn pedir_soltura() {
+    SOLTA.store(true, Ordering::Release);
+    PAUSADA.store(true, Ordering::Release);
+    SOLTURA_PENDENTE.store(true, Ordering::Release);
+}
+
+/// `true` uma vez depois de [`pedir_soltura`]: quem chama (a linha do motor, entre duas
+/// passadas) deve soltar a placa de vez.
+pub fn tomar_soltura_pendente() -> bool {
+    SOLTURA_PENDENTE.swap(false, Ordering::AcqRel)
 }
 
 /// Solta a placa até reiniciar: pausa, esquece as matrizes do registro e, a

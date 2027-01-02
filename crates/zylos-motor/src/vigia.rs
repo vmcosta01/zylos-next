@@ -30,19 +30,31 @@ pub trait Leitor: Send {
 pub struct NvidiaSmi {
     /// Programa a executar (por padrão, `"nvidia-smi"`).
     programa: String,
+    /// Quanto uma leitura pode demorar antes de contar como falha.
+    prazo: Duration,
 }
+
+/// Prazo padrão de uma leitura do `nvidia-smi` (ele responde em ~0,1 s).
+const PRAZO_DA_LEITURA: Duration = Duration::from_secs(3);
 
 impl NvidiaSmi {
     /// Cria um leitor usando o programa `"nvidia-smi"`.
     pub fn novo() -> Self {
-        Self {
-            programa: "nvidia-smi".to_string(),
-        }
+        Self::com_programa("nvidia-smi")
     }
 
     /// Cria um leitor usando o programa dado.
     pub fn com_programa(p: impl Into<String>) -> Self {
-        Self { programa: p.into() }
+        Self {
+            programa: p.into(),
+            prazo: PRAZO_DA_LEITURA,
+        }
+    }
+
+    /// Troca o prazo de cada leitura.
+    pub fn com_prazo(mut self, prazo: Duration) -> Self {
+        self.prazo = prazo;
+        self
     }
 
     /// Analisa uma linha do `nvidia-smi` no formato
@@ -94,15 +106,48 @@ impl Default for NvidiaSmi {
 
 impl Leitor for NvidiaSmi {
     fn ler(&mut self) -> Result<Leitura, String> {
-        let saida = std::process::Command::new(&self.programa)
+        let mut filho = std::process::Command::new(&self.programa)
             .args([
                 "--query-gpu=temperature.gpu,power.draw,memory.free",
                 "--format=csv,noheader,nounits",
                 "-i",
                 "0",
             ])
-            .output()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
             .map_err(|erro| format!("não consegui rodar {}: {erro}", self.programa))?;
+        // Leitura que não volta conta como falha (defeito 362: com a placa travada, o
+        // nvidia-smi ficou minutos sem responder, e o vigia junto).
+        let fim = std::time::Instant::now() + self.prazo;
+        loop {
+            match filho.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if std::time::Instant::now() < fim => {
+                    thread::sleep(Duration::from_millis(50));
+                }
+                Ok(None) => {
+                    // Não espera ali: um processo preso no driver pode não morrer, e esperar
+                    // por ele travaria o vigia de novo. Outra linha recolhe.
+                    let _ = filho.kill();
+                    recolher(filho);
+                    return Err(format!(
+                        "{} não respondeu em {} ms",
+                        self.programa,
+                        self.prazo.as_millis()
+                    ));
+                }
+                Err(erro) => {
+                    let _ = filho.kill();
+                    recolher(filho);
+                    return Err(format!("esperar {}: {erro}", self.programa));
+                }
+            }
+        }
+        let saida = filho
+            .wait_with_output()
+            .map_err(|erro| format!("ler {}: {erro}", self.programa))?;
         if !saida.status.success() {
             return Err(format!(
                 "{} terminou com status {}",
@@ -118,6 +163,17 @@ impl Leitor for NvidiaSmi {
     }
 }
 
+/// Espera o fim de um processo morto numa linha à parte, sem prender quem chamou.
+fn recolher(mut filho: std::process::Child) {
+    let recolhe = move || {
+        let _ = filho.wait();
+    };
+    // Sem linha nova, o processo fica sem recolher (no Linux, um zumbi até o fim).
+    let _ = thread::Builder::new()
+        .name("zylos-vigia-recolhe".to_string())
+        .spawn(recolhe);
+}
+
 /// Limites que o vigia usa para decidir.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Regras {
@@ -129,8 +185,11 @@ pub struct Regras {
     pub teto_watts: Option<f32>,
     /// Solta a placa quando a memória livre cai abaixo deste valor.
     pub minimo_livre_mb: u64,
-    /// Leituras seguidas com erro que pausam a placa.
+    /// Leituras seguidas com erro (ou sem resposta no prazo) que pausam a placa.
     pub falhas_para_pausar: u32,
+    /// Leituras seguidas com erro que soltam a placa de vez: sem leitura, a placa é
+    /// tratada como quente, e não se segue com o último valor bom.
+    pub falhas_para_soltar: u32,
     /// Leituras seguidas boas (abaixo de `volta_graus` e de `teto_watts`)
     /// para retomar.
     pub leituras_para_voltar: u32,
@@ -145,7 +204,10 @@ impl Default for Regras {
             volta_graus: 70.0,
             teto_watts: None,
             minimo_livre_mb: 256,
-            falhas_para_pausar: 3,
+            // Defeito 362: a placa travou a 85 °C com a leitura parada junto. A primeira
+            // falha já pausa, e três seguidas (uns 6 s a 15 s) soltam.
+            falhas_para_pausar: 1,
+            falhas_para_soltar: 3,
             leituras_para_voltar: 3,
         }
     }
@@ -194,6 +256,14 @@ impl Juiz {
                 self.falhas = self.falhas.saturating_add(1);
                 // Sem leitura, não dá para dizer que esfriou.
                 self.boas = 0;
+                if self.falhas >= regras.falhas_para_soltar {
+                    self.solta = true;
+                    self.pausada = false;
+                    return Acao::Soltar(format!(
+                        "leitura falhou {} vezes seguidas: {erro}",
+                        self.falhas
+                    ));
+                }
                 if self.falhas >= regras.falhas_para_pausar && !self.pausada {
                     self.pausada = true;
                     self.boas = 0;
@@ -299,10 +369,9 @@ impl Vigia {
                         break;
                     }
                     let leitura = leitor.ler();
-                    if let Ok(leitura) = &leitura {
-                        if let Ok(mut guarda) = ultima_linha.lock() {
-                            *guarda = Some(*leitura);
-                        }
+                    // Sem leitura, nenhuma: o último valor bom não vale mais.
+                    if let Ok(mut guarda) = ultima_linha.lock() {
+                        *guarda = leitura.as_ref().ok().copied();
                     }
                     let acao = juiz.decidir(leitura, &regras);
                     if acao != Acao::Nada {
@@ -359,8 +428,50 @@ mod testes {
         Regras {
             teto_graus: 85.0,
             volta_graus: 75.0,
+            falhas_para_pausar: 3,
+            falhas_para_soltar: 1000,
             ..Regras::default()
         }
+    }
+
+    #[test]
+    fn sem_leitura_pausa_na_primeira_e_solta_na_terceira() {
+        let regras = Regras::default();
+        let mut juiz = Juiz::novo();
+        let falha = || Err::<Leitura, _>("não respondeu".to_string());
+        assert!(matches!(juiz.decidir(falha(), &regras), Acao::Pausar(_)));
+        assert_eq!(juiz.decidir(falha(), &regras), Acao::Nada);
+        assert!(matches!(juiz.decidir(falha(), &regras), Acao::Soltar(_)));
+        assert!(juiz.solta());
+        // Uma leitura boa no meio zera a conta: só seguidas soltam.
+        let mut juiz = Juiz::novo();
+        assert!(matches!(juiz.decidir(falha(), &regras), Acao::Pausar(_)));
+        assert_eq!(
+            juiz.decidir(Ok(leitura(60.0, None, 2048)), &regras),
+            Acao::Nada
+        );
+        assert_eq!(juiz.decidir(falha(), &regras), Acao::Nada);
+        assert_eq!(juiz.decidir(falha(), &regras), Acao::Nada);
+        assert!(!juiz.solta());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leitura_que_nao_volta_no_prazo_falha() {
+        // Um "nvidia-smi" que dorme: a leitura tem de voltar com erro no prazo.
+        let pasta = std::env::temp_dir().join(format!("zylos-vigia-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let programa = pasta.join("dorme.sh");
+        std::fs::write(&programa, "#!/bin/sh\nsleep 30\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&programa, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut leitor = NvidiaSmi::com_programa(programa.to_string_lossy())
+            .com_prazo(Duration::from_millis(300));
+        let t = std::time::Instant::now();
+        let erro = leitor.ler().unwrap_err();
+        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        assert!(erro.contains("não respondeu"), "{erro}");
+        let _ = std::fs::remove_dir_all(&pasta);
     }
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -387,7 +498,12 @@ mod testes {
                 self.indice += 1;
                 leitura
             } else {
-                Err("sem mais leituras".to_string())
+                // Repete a última: o vigia pode ler de novo antes de parar, e um erro
+                // aqui apagaria a última leitura boa (que agora não sobrevive a falhas).
+                self.leituras
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| Err("sem leituras".to_string()))
             }
         }
     }
