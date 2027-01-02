@@ -2925,3 +2925,19 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
+
+## F105. Janelas, arquivos e texto da tela, com ideias do ToysRust (aprovada pelo Victor em 2027-01-02, 7 itens, ~14 dias)
+
+Vem da leitura do código do ToysRust (Iago Estévez, MIT), que refaz em Rust o PowerToys da Microsoft. Entram as ideias, escritas de novo; o programa não é instalado. Mexer em janela ou arquivo segue as permissões de cada bot.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 105.1 | **Ler o texto da tela e clicar nele.** `computador.ler_texto` usa o leitor do próprio Windows e devolve cada linha com um token que `computador.clicar` aceita. Sem o leitor em português, avisa. Aceite: no PC do Victor, um bot lê uma imagem com texto e clica na linha certa. | P1 | 3 |
+| 105.2 | **Arrumar janelas.** `computador.arrumar_janelas` põe as janelas lado a lado, num canto, em outro monitor ou num tamanho, e devolve ao lugar de antes. Aceite: no PC, duas janelas lado a lado sem fresta e o "desfazer" com cada uma onde estava. | P1 | 3 |
+| 105.3 | **Dizer que programa prende um arquivo.** `computador.quem_usa_arquivo`, e o mesmo nome na recusa de mover, renomear e apagar. Nunca fecha programa. Aceite: um arquivo aberto no Word é recusado com o nome do Word. | P1 | 2 |
+| 105.4 | **Renomear vários arquivos com um sim só.** `computador.renomear_arquivos` mostra a lista inteira no pedido de aprovação e troca todos ou nenhum. Aceite: no PC, dez arquivos mudam com um sim; com um deles preso, nenhum muda. | P1 | 3 |
+| 105.5 | **Avisar a janela que não dá para mexer.** Programa aberto como administrador e janela em outra área de trabalho virtual são ditos na lista, e o clique no primeiro é recusado com o motivo. Aceite: os dois casos provocados no PC. | P1 | 1 |
+| 105.6 | **Texto do bot fora do histórico do Windows (Win+V).** Vale para o que o bot cola e para o texto da pessoa que volta. O que o Ctrl+C copia dentro de um programa é escrito por esse programa e pode entrar. Aceite: no PC, colar pelo bot não cria linha no Win+V. | P1 | 0,5 |
+| 105.7 | **Janela escondida com menos memória.** A janela do zylos pede ao WebView2 o nível baixo de memória ao ser escondida e volta ao normal ao aparecer; avisos, voz e sala continuam. Aceite: memória medida antes e depois no PC, com a notificação chegando de janela escondida. | P2 | 1,5 |

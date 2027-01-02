@@ -206,9 +206,10 @@ fn mexe(acao: &str) -> bool {
 fn equivalencia(acao: &str) -> &'static [&'static str] {
     match acao {
         "abrir_programa" => &["nome"],
-        "listar_pasta" | "procurar_arquivo" | "ler_arquivo" | "trazer_arquivo" => &["caminho"],
+        "listar_pasta" | "procurar_arquivo" | "ler_arquivo" | "trazer_arquivo"
+        | "quem_usa_arquivo" => &["caminho"],
         "abrir_site" | "escrever_arquivo" | "editar_arquivo" | "mover_arquivo"
-        | "apagar_arquivo" => &[],
+        | "renomear_arquivos" | "apagar_arquivo" => &[],
         // Mouse, teclado e tela: aprovada uma vez, vale para as próximas chamadas da mesma
         // ferramenta (nenhum argumento entra na assinatura, fora a intenção grave).
         _ => &["__execucao"],
@@ -321,6 +322,23 @@ const ACOES: &[(&str, &str, Efeito)] = &[
         Efeito::Leitura,
     ),
     (
+        "ler_texto",
+        "Lê o texto que se vê numa janela (a em foco, ou \"janela\" com o id), com o leitor do \
+         próprio Windows: serve para imagem, PDF escaneado e programa que ler_elementos não \
+         enxerga. Cada linha vem com um token que computador.clicar aceita em \"elemento\". Pode \
+         errar letras: confira número e nome importante na tela.",
+        Efeito::Leitura,
+    ),
+    (
+        "arrumar_janelas",
+        "Arruma as janelas de computador.listar_janelas pelo id: lado a lado, num canto, em \
+         outro monitor ou num tamanho. \"lugar\" é uma parte pronta da tela, ou use \"parte\", em \
+         % da tela (0 a 100). \"monitor\" começa em 1, que é o principal; sem ele, a janela fica \
+         no monitor em que está. Com \"desfazer\": true, devolve ao lugar de antes as que você \
+         arrumou nesta execução.",
+        Efeito::EscritaLocal,
+    ),
+    (
         "abrir_programa",
         "Abre um programa do computador pelo nome (ex.: \"notepad\", \"excel\") e espera a \
          janela dele. Só os programas que a pessoa liberou para este bot. Devolve um print.",
@@ -389,6 +407,19 @@ const ACOES: &[(&str, &str, Efeito)] = &[
         "mover_arquivo",
         "Move ou renomeia um arquivo ou uma pasta do computador, sem substituir o que já existe.",
         Efeito::EscritaLocal,
+    ),
+    (
+        "renomear_arquivos",
+        "Renomeia vários arquivos de uma \"pasta\" do computador com um sim só: a pessoa vê a \
+         lista inteira de nomes antes. Mande o nome completo, com a extensão. Se um não puder \
+         mudar, nenhum muda, e nada é substituído.",
+        Efeito::EscritaLocal,
+    ),
+    (
+        "quem_usa_arquivo",
+        "Diz que programas estão com um arquivo (ou algo de uma pasta) do computador aberto: \
+         use quando o Windows não deixa mover, renomear ou apagar. Não fecha nenhum programa.",
+        Efeito::Leitura,
     ),
     (
         "apagar_arquivo",
@@ -464,7 +495,8 @@ fn esquema(acao: &str) -> Value {
             "required": ["texto"],
             "additionalProperties": false
         }),
-        "listar_pasta" | "ler_arquivo" | "trazer_arquivo" | "apagar_arquivo" => json!({
+        "listar_pasta" | "ler_arquivo" | "trazer_arquivo" | "apagar_arquivo"
+        | "quem_usa_arquivo" => json!({
             "type": "object",
             "properties": {"caminho": caminho},
             "required": ["caminho"],
@@ -565,7 +597,7 @@ fn esquema(acao: &str) -> Value {
             "required": ["de", "ate", "espera", "intencao"],
             "additionalProperties": false
         }),
-        "ler_elementos" => json!({
+        "ler_elementos" | "ler_texto" => json!({
             "type": "object",
             "properties": {
                 "janela": {"type": "integer", "minimum": 0},
@@ -573,6 +605,62 @@ fn esquema(acao: &str) -> Value {
             },
             "additionalProperties": false
         }),
+        "arrumar_janelas" => {
+            let parte = json!({"type": "integer", "minimum": 0, "maximum": 100});
+            json!({
+                "type": "object",
+                "properties": {
+                    "janelas": {
+                        "type": "array", "minItems": 1, "maxItems": 12,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "integer", "minimum": 0},
+                                "lugar": {
+                                    "type": "string",
+                                    "enum": ["tela_cheia", "esquerda", "direita", "cima", "baixo",
+                                        "cima_esquerda", "cima_direita", "baixo_esquerda",
+                                        "baixo_direita"]
+                                },
+                                "parte": {
+                                    "type": "object",
+                                    "properties": {
+                                        "x": parte, "y": parte, "largura": parte, "altura": parte
+                                    },
+                                    "required": ["x", "y", "largura", "altura"],
+                                    "additionalProperties": false
+                                },
+                                "monitor": {"type": "integer", "minimum": 1}
+                            },
+                            "required": ["id"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "desfazer": {"type": "boolean"}
+                },
+                "additionalProperties": false
+            })
+        }
+        "renomear_arquivos" => {
+            let nome = json!({"type": "string", "minLength": 1, "maxLength": 255});
+            json!({
+                "type": "object",
+                "properties": {
+                    "pasta": caminho,
+                    "trocas": {
+                        "type": "array", "minItems": 1, "maxItems": 200,
+                        "items": {
+                            "type": "object",
+                            "properties": {"de": nome, "para": nome},
+                            "required": ["de", "para"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["pasta", "trocas"],
+                "additionalProperties": false
+            })
+        }
         "capturar_tela" => json!({
             "type": "object",
             "properties": {
@@ -641,8 +729,8 @@ impl Ferramenta for Acao {
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         // F72.8: só as ações que mexem no computador podem alterar as pastas protegidas.
         let protegidas = match self.acao {
-            // Focar só troca de janela.
-            acao if mexe(acao) && acao != "focar_janela" => {
+            // Estas só mexem em janelas.
+            acao if mexe(acao) && !matches!(acao, "focar_janela" | "arrumar_janelas") => {
                 crate::pastas_protegidas::configuradas()
             }
             _ => Vec::new(),

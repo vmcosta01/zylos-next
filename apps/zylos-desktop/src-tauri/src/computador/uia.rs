@@ -198,7 +198,7 @@ fn coletar(
 
 /// O instante de criação distingue o programa de outro que reusou o mesmo pid.
 #[cfg(windows)]
-fn geracao(pid: u32) -> Result<Geracao, String> {
+pub fn geracao(pid: u32) -> Result<Geracao, String> {
     use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -221,6 +221,11 @@ fn geracao(pid: u32) -> Result<Geracao, String> {
         pid,
         criado_em: ((criacao.dwHighDateTime as u64) << 32) | criacao.dwLowDateTime as u64,
     })
+}
+
+#[cfg(not(windows))]
+pub fn geracao(_pid: u32) -> Result<Geracao, String> {
+    Err("a leitura de elementos só existe no Windows".to_string())
 }
 
 /// ControlType do UIA → papel; `None` = não interativo.

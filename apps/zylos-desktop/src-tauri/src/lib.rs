@@ -31,6 +31,7 @@ pub mod inicio;
 #[cfg(windows)]
 pub mod janelas_internas;
 pub mod logs;
+mod memoria_janela;
 pub mod menu_app;
 pub mod mover;
 pub mod navegacao;
@@ -151,7 +152,7 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
 /// Mostra, tira do minimizado e foca a janela principal.
 pub fn mostrar_principal<R: Runtime>(app: &AppHandle<R>) {
     if let Some(j) = app.get_webview_window(JANELA_PRINCIPAL) {
-        let _ = j.show();
+        memoria_janela::mostrar(&j);
         let _ = j.unminimize();
         let _ = j.set_focus();
     }
@@ -491,7 +492,7 @@ pub fn run() {
                 );
                 janela = janela.additional_browser_args(&args);
             }
-            janela
+            let janela = janela
                 .title("Zylos")
                 .visible(!minimizado)
                 // Soltar arquivos chega ao cockpit como no navegador (anexos do chat, 19.B7).
@@ -501,6 +502,9 @@ pub fn run() {
                 .center()
                 .initialization_script(&script)
                 .build()?;
+            if minimizado {
+                memoria_janela::baixa(&janela, true);
+            }
             app.manage(atalhos::ScriptInicial(script));
             app.manage(apps_artefato::Trava::default());
             // F47.9: apps de artefato marcados para abrir na partida (não na partida minimizada).
@@ -532,12 +536,10 @@ pub fn run() {
             if janela.label() == atalhos::JANELA_RAPIDA {
                 match ev {
                     // Como um lançador: clicou fora, some; fechar só esconde (a janela é reusada).
-                    WindowEvent::Focused(false) => {
-                        let _ = janela.hide();
-                    }
+                    WindowEvent::Focused(false) => atalhos::esconder(janela.app_handle()),
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
-                        let _ = janela.hide();
+                        atalhos::esconder(janela.app_handle());
                     }
                     _ => {}
                 }
@@ -554,7 +556,9 @@ pub fn run() {
                     .unwrap_or(true);
                 if esconder {
                     api.prevent_close();
-                    let _ = janela.hide();
+                    if let Some(j) = janela.app_handle().get_webview_window(JANELA_PRINCIPAL) {
+                        memoria_janela::esconder(&j);
+                    }
                 }
             }
         })

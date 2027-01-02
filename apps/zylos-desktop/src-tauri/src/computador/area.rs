@@ -16,7 +16,7 @@ mod sistema {
     use windows_sys::Win32::Foundation::GlobalFree;
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, CountClipboardFormats, EmptyClipboard, GetClipboardData,
-        GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+        GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows_sys::Win32::System::Memory::{
         GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
@@ -78,10 +78,31 @@ mod sistema {
         }
     }
 
+    /// O formato que deixa o resto da área fora do histórico (Win+V), da nuvem e dos
+    /// programas que guardam o que passa por ela (105.6). O Windows só olha se ele existe.
+    fn fora_do_historico() -> u32 {
+        let nome: Vec<u16> = "ExcludeClipboardContentFromMonitorProcessing\0"
+            .encode_utf16()
+            .collect();
+        // SAFETY: o nome termina em zero e vive até a chamada acabar.
+        unsafe { RegisterClipboardFormatW(nome.as_ptr()) }
+    }
+
+    /// Escreve o texto, sempre fora do histórico: nem o que o agente cola nem o que volta
+    /// para a pessoa entra nele outra vez.
     pub fn escrever(texto: &str) -> Result<(), String> {
         let unidades: Vec<u16> = texto.encode_utf16().chain(std::iter::once(0)).collect();
-        let falha = || "não deu para escrever na área de transferência".to_string();
         let _aberta = Aberta::abrir()?;
+        // SAFETY: a área está aberta por esta thread.
+        unsafe { EmptyClipboard() };
+        // A marca vem antes: sem ela, o texto não entra na área.
+        entregar(fora_do_historico(), &[0])?;
+        entregar(CF_UNICODETEXT, &unidades)
+    }
+
+    /// Põe um formato na área já aberta e vazia.
+    fn entregar(formato: u32, unidades: &[u16]) -> Result<(), String> {
+        let falha = || "não deu para escrever na área de transferência".to_string();
         // SAFETY: o bloco tem o tamanho exato do que é copiado nele. Entregue ao sistema, é
         // dele; se a entrega falhar, é solto aqui.
         unsafe {
@@ -96,8 +117,7 @@ mod sistema {
             }
             std::ptr::copy_nonoverlapping(unidades.as_ptr(), p, unidades.len());
             GlobalUnlock(h);
-            EmptyClipboard();
-            if SetClipboardData(CF_UNICODETEXT, h).is_null() {
+            if SetClipboardData(formato, h).is_null() {
                 GlobalFree(h);
                 return Err(falha());
             }
@@ -118,6 +138,25 @@ mod sistema {
     pub fn numero() -> u64 {
         // SAFETY: não recebe nada e só devolve um contador.
         u64::from(unsafe { GetClipboardSequenceNumber() })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable;
+
+        #[test]
+        fn o_texto_escrito_sai_marcado_para_ficar_fora_do_historico() {
+            // Máquina de teste sem área de transferência (serviço) não tem o que provar.
+            if escrever("texto do agente").is_err() {
+                return;
+            }
+            assert_eq!(ler().unwrap().as_deref(), Some("texto do agente"));
+            // SAFETY: só pergunta se o formato está na área.
+            let marcado = unsafe { IsClipboardFormatAvailable(fora_do_historico()) };
+            assert_ne!(marcado, 0);
+            limpar().unwrap();
+        }
     }
 }
 
