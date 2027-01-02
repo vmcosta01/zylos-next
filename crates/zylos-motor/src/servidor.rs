@@ -294,6 +294,9 @@ impl Gerador for GeradorTronco {
         tokens: &[u32],
         max: usize,
     ) -> Result<Option<Vec<f32>>, ErroServidor> {
+        if crate::acelerador::tomar_soltura_pendente() {
+            self.soltar_placa();
+        }
         let mut leitura = match self.vagas[self.atual].lendo.take() {
             Some(aberta) => aberta,
             None => {
@@ -333,6 +336,9 @@ impl Gerador for GeradorTronco {
     }
 
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
+        if crate::acelerador::tomar_soltura_pendente() {
+            self.soltar_placa();
+        }
         let c = &mut self.vagas[self.atual];
         let pos = c.tokens.len();
         c.tokens.push(token);

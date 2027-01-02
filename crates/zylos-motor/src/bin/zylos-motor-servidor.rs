@@ -231,7 +231,8 @@ fn vigiar_placa(teto_graus: f32) -> Result<zylos_motor::vigia::Vigia, String> {
             eprintln!("placa de volta");
         }
         Acao::Soltar(motivo) => {
-            zylos_motor::acelerador::soltar_placa();
+            // Daqui só para de usar; a linha do motor larga a memória entre duas passadas.
+            zylos_motor::acelerador::pedir_soltura();
             eprintln!("placa solta até reiniciar: {motivo}");
         }
         Acao::Nada => {}

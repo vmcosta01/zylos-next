@@ -360,6 +360,24 @@ pub fn retomar_placa() {
     PAUSADA.store(false, Ordering::Release);
 }
 
+/// Soltura pedida de fora da linha do motor (o vigia), que a linha do motor termina.
+static SOLTURA_PENDENTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Para de usar a placa já (pausada e solta, as contas seguintes vão para a CPU), sem
+/// largar nada dela: largar memória de outra linha com uma conta em andamento quebra a
+/// conta. A linha do motor larga de vez em [`tomar_soltura_pendente`].
+pub fn pedir_soltura() {
+    SOLTA.store(true, Ordering::Release);
+    PAUSADA.store(true, Ordering::Release);
+    SOLTURA_PENDENTE.store(true, Ordering::Release);
+}
+
+/// `true` uma vez depois de [`pedir_soltura`]: quem chama (a linha do motor, entre duas
+/// passadas) deve soltar a placa de vez.
+pub fn tomar_soltura_pendente() -> bool {
+    SOLTURA_PENDENTE.swap(false, Ordering::AcqRel)
+}
+
 /// Solta a placa até reiniciar: pausa, esquece as matrizes do registro e, a
 /// partir daí, cada peça que ainda estiver presa a uma camada ou conversa é
 /// solta no próximo uso (a memória da placa volta quando a última sair).
