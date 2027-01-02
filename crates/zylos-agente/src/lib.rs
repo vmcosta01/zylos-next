@@ -2895,6 +2895,7 @@ impl Agente {
         if self.ganchos_inicio(e).await {
             self.recuperar_trabalho(e).await;
             self.lembrar_experiencias(e).await;
+            self.preparar_com_ferramentas(e, &cancelar).await;
             self.mostrar_fatos_projeto(e).await;
             self.mostrar_mapa_codigo(e).await;
             self.podar_ferramentas(e).await;
@@ -7633,6 +7634,25 @@ impl Agente {
         let itens = self.buscar_memoria(e, args).await;
         if let Some(b) = experiencia::bloco(&itens) {
             e.mensagens.push(Mensagem::usuario(b));
+        }
+    }
+
+    /// F107.2: o que as ferramentas do bot têm a mostrar sobre o pedido entra antes da primeira
+    /// volta ([`zylos_ferramentas::Ferramenta::ao_iniciar`]).
+    async fn preparar_com_ferramentas(&self, e: &mut Execucao, cancelar: &CancellationToken) {
+        let ctx = Contexto {
+            cancelar: cancelar.clone(),
+            pasta_trabalho: self.pasta_da(e),
+            dono: Some(e.dono.clone()),
+            ..Self::contexto_memoria(e)
+        };
+        for (nome, texto) in self.ferramentas.ao_iniciar(&e.tarefa, &ctx).await {
+            let i = e.novo_passo(
+                TipoPasso::Coordenacao,
+                json!({"preparo": nome, "caracteres": texto.chars().count()}),
+            );
+            e.fechar_passo(i);
+            e.mensagens.push(Mensagem::usuario(texto));
         }
     }
 

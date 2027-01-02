@@ -50,6 +50,9 @@ impl Ferramenta for Leitor {
         }
         Ok(Saida::texto("letra ".repeat(n / 6)).com_dados(json!({"rastro": {"tamanho": n}})))
     }
+    async fn ao_iniciar(&self, pedido: &str, _: &Contexto) -> Option<String> {
+        (pedido == "leia").then(|| "preparo do pedido".to_string())
+    }
     async fn ao_concluir(&self, resposta: &str, rastros: &[Value], _: &Contexto) -> Option<String> {
         let cortadas = rastros.iter().filter(|r| r["cortada"] == true).count();
         Some(format!(
@@ -119,4 +122,13 @@ async fn acrescimo_entra_na_resposta_e_a_saida_cortada_vai_marcada() {
 async fn sem_usar_a_ferramenta_a_resposta_fica_igual() {
     let e = rodar(&[]).await;
     assert_eq!(e.resposta.as_deref(), Some("Pronto."));
+}
+
+#[tokio::test]
+async fn o_preparo_da_ferramenta_entra_antes_da_primeira_volta() {
+    let e = rodar(&[9_000]).await;
+    let textos: Vec<String> = e.mensagens.iter().map(|m| format!("{m:?}")).collect();
+    let preparo = textos.iter().position(|t| t.contains("preparo do pedido"));
+    let leitura = textos.iter().position(|t| t.contains("letra letra"));
+    assert!(preparo.is_some() && preparo < leitura, "{textos:?}");
 }

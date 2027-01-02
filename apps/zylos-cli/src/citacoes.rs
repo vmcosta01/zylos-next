@@ -1,6 +1,7 @@
 //! Confere as citações de lei de um texto contra o acervo local de normas.
 //! Com --buscar procura texto no acervo; com --importar traz o ctresb/leis.
-//! Sai com 1 quando alguma citação aponta artigo inexistente ou referência reprovada.
+//! Sai com 1 quando alguma citação aponta artigo inexistente ou referência reprovada, ou quando o
+//! `--bot` não confirma que uma frase diz o que o artigo diz.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -8,6 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::Args;
 use zylos_juridico::acervo_ctresb::Recorte;
+use zylos_juridico::frase_fiel::{self, Classe, Conferido};
 
 /// Opções de `zylos citacoes`.
 #[derive(Args)]
@@ -51,6 +53,9 @@ pub struct ArgsCitacoes {
     /// Ano dos fatos: marca ⏳ a redação citada que é posterior a ele.
     #[arg(long)]
     pub ano_fatos: Option<i32>,
+    /// Bot que compara cada frase com o artigo citado; use um modelo diferente do que escreveu.
+    #[arg(long)]
+    pub bot: Option<String>,
 }
 
 fn recortes(v: &[String]) -> Result<Vec<Recorte>> {
@@ -74,8 +79,29 @@ fn recortes(v: &[String]) -> Result<Vec<Recorte>> {
     Ok(saida)
 }
 
+/// F107.3: o bot lê cada frase junto do artigo. Falha do modelo nunca vira "fiel".
+async fn comparar(
+    bot: &str,
+    pedidos: Vec<frase_fiel::Pedido>,
+) -> Vec<(frase_fiel::Pedido, Conferido)> {
+    let cfg = zylos_pensar::Config::do_ambiente();
+    let cliente = reqwest::Client::new();
+    let ambiente = |k: &str| std::env::var(k).ok();
+    let mut itens = Vec::new();
+    for p in pedidos {
+        let pergunta = format!("{}\n\n{}", frase_fiel::SISTEMA, frase_fiel::instrucao(&p));
+        let conferido =
+            match zylos_pensar::perguntar(&cfg, &cliente, &ambiente, bot, &pergunta).await {
+                Ok(r) => frase_fiel::conferir(&p, &r.resposta),
+                Err(e) => Conferido::Recusado(format!("o modelo não respondeu: {e}")),
+            };
+        itens.push((p, conferido));
+    }
+    itens
+}
+
 /// Roda e devolve o código de saída.
-pub fn rodar(a: ArgsCitacoes, json: bool) -> Result<i32> {
+pub async fn rodar(a: ArgsCitacoes, json: bool) -> Result<i32> {
     if let Some(clone) = a.importar.as_ref() {
         let res = zylos_juridico::importar::importar(clone, &a.acervo, &recortes(&a.recortes)?)
             .context("importando o ctresb/leis")?;
@@ -142,15 +168,28 @@ pub fn rodar(a: ArgsCitacoes, json: bool) -> Result<i32> {
     };
     let acervo = zylos_juridico::Acervo::carregar(&a.acervo).context("carregando o acervo")?;
     let r = zylos_juridico::verificar::verificar_na_data(&texto, &acervo, a.ano_fatos);
+    let frases = match a.bot.as_deref() {
+        Some(bot) => Some(comparar(bot, frase_fiel::pedidos(&texto, &r, &acervo)).await),
+        None => None,
+    };
     if json {
-        println!("{}", serde_json::to_string(&r)?);
+        let mut saida = serde_json::to_value(&r)?;
+        if let Some(f) = &frases {
+            saida["frases"] = serde_json::to_value(f)?;
+        }
+        println!("{saida}");
     } else {
+        if let Some(f) = &frases {
+            println!("{}", frase_fiel::relatorio(f, 0));
+        }
         print!("{}", zylos_juridico::relatorio_texto(&r));
     }
     if a.conferir_referencia && a.clone.is_none() {
         anyhow::bail!("--conferir-referencia precisa de --clone (ou ZYLOS_LEIS_CLONE)");
     }
-    let mut ruim = r.tem_inexistente();
+    let fiel = |c: &Conferido| matches!(c, Conferido::Aceito(p) if p.classe == Classe::Fiel);
+    let frase_ruim = frases.iter().flatten().any(|(_, c)| !fiel(c));
+    let mut ruim = r.tem_inexistente() || frase_ruim;
     if a.conferir_referencia {
         for item in &r.itens {
             let Some(rf) = &item.referencia else { continue };

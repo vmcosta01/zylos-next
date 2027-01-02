@@ -58,7 +58,7 @@ const MARCA_INICIO: &str = "<<<INICIO_DA_DECISAO>>>";
 const MARCA_FIM: &str = "<<<FIM_DA_DECISAO>>>";
 
 /// A decisão não pode abrir nem fechar a própria moldura.
-fn neutralizar_marcas(texto: &str) -> String {
+pub(crate) fn neutralizar_marcas(texto: &str) -> String {
     texto.replace("<<<", "‹‹‹").replace(">>>", "›››")
 }
 
@@ -97,7 +97,7 @@ pub fn instrucao(p: &Pedido) -> String {
     texto
 }
 
-fn normalizar(texto: &str) -> String {
+pub(crate) fn normalizar(texto: &str) -> String {
     let mut resultado = String::with_capacity(texto.len());
     let mut espaco_pendente = false;
     for caractere in texto.chars() {
@@ -120,7 +120,7 @@ fn normalizar(texto: &str) -> String {
     resultado
 }
 
-fn extrair_json(resposta: &str) -> Option<String> {
+pub(crate) fn extrair_json(resposta: &str) -> Option<String> {
     let inicio = resposta.find('{')?;
     let fim = resposta.rfind('}')?;
     if fim <= inicio {

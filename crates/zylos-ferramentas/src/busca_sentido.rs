@@ -40,6 +40,11 @@ const POR_GRUPO: usize = 5;
 /// com a proteção do que sai do computador.
 #[async_trait]
 pub trait ModeloDeApoio: Send + Sync {
+    /// O nome do modelo, para quem não pode ser conferido por ele mesmo (F107.3).
+    fn modelo(&self) -> &str {
+        ""
+    }
+
     /// Uma resposta por pedido, na ordem; `None` é a que falhou.
     async fn perguntar(
         &self,
@@ -70,7 +75,7 @@ impl Gasto {
     }
 
     /// Junta aos dados da ferramenta os campos que o laço do agente põe na conta.
-    pub(crate) fn nos_dados(&self, dados: &mut Value) {
+    pub fn nos_dados(&self, dados: &mut Value) {
         dados["uso"] = json!(self.uso);
         if let Some(c) = self.custo_usd {
             dados["custo_usd"] = json!(c);

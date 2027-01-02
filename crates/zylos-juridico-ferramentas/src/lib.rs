@@ -14,6 +14,7 @@ pub mod djen;
 pub mod ficha;
 pub mod honorarios;
 pub mod jurisprudencia;
+pub mod leis;
 mod leitura;
 pub mod pdf;
 pub mod pje;
@@ -48,13 +49,16 @@ impl Resultado {
 
 /// Todas as ferramentas jurídicas, com a configuração do ambiente do gateway.
 pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Ferramenta>> {
-    let acervo = ambiente("ZYLOS_CORPUS_LEIS").map(Into::into);
+    let leis = Arc::new(leis::Leis::novo(
+        ambiente("ZYLOS_CORPUS_LEIS").map(Into::into),
+    ));
     let casa = zylos_pensar::casa_zylos(ambiente);
     vec![
-        Arc::new(contas::Citacoes::nova(acervo)),
+        Arc::new(contas::Citacoes::nova(leis.clone())),
+        Arc::new(leis::Lei(leis.clone())),
         Arc::new(contas::Prazo),
         Arc::new(contas::Prescricao),
-        Arc::new(contas::Ficha),
+        Arc::new(contas::Ficha(leis)),
         Arc::new(contas::Estrategia),
         Arc::new(caso::Autos::novo(casa.clone())),
         Arc::new(caso::Caso),

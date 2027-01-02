@@ -18,6 +18,10 @@ pub(crate) struct Apoio {
 
 #[async_trait]
 impl ModeloDeApoio for Apoio {
+    fn modelo(&self) -> &str {
+        self.cerebro.modelo()
+    }
+
     async fn perguntar(
         &self,
         sistema: &str,
