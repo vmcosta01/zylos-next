@@ -964,6 +964,12 @@ async fn postar(cli: &reqwest::Client, url: &str, bytes: Vec<u8>) -> bool {
     false
 }
 
+/// O corpo de toda mensagem. Sem prévia de link: para montá-la, o Telegram visita o endereço
+/// sozinho, e um link plantado por quem ataca levaria dados da conversa sem ninguém clicar (106.2).
+fn corpo_mensagem(chat: i64, texto: &str) -> Value {
+    json!({"chat_id": chat, "text": texto, "link_preview_options": {"is_disabled": true}})
+}
+
 /// Manda um texto simples num chat (o SOAR usa para avisar). `true` se o Telegram aceitou.
 pub(crate) async fn enviar_texto(
     cli: &reqwest::Client,
@@ -973,7 +979,7 @@ pub(crate) async fn enviar_texto(
 ) -> bool {
     let mut ok = true;
     for parte in partir(texto) {
-        let corpo = serde_json::json!({"chat_id": chat, "text": parte});
+        let corpo = corpo_mensagem(chat, &parte);
         let url = tg.url("sendMessage");
         let bytes = match serde_json::to_vec(&corpo) {
             Ok(b) => b,
@@ -1048,7 +1054,7 @@ async fn enviar_com(
     let n = partes.len();
     let mut chegou = true;
     for (i, p) in partes.into_iter().enumerate() {
-        let mut corpo = json!({"chat_id": chat, "text": p});
+        let mut corpo = corpo_mensagem(chat, &p);
         if i + 1 == n {
             if let Some(k) = &teclado {
                 corpo["reply_markup"] = k.clone();
@@ -1670,7 +1676,8 @@ pub(crate) async fn cartao_no_telegram(
         .build()
         .unwrap_or_default();
     for chat in chats {
-        let corpo = json!({"chat_id": chat, "text": texto, "reply_markup": teclado});
+        let mut corpo = corpo_mensagem(*chat, &texto);
+        corpo["reply_markup"] = teclado.clone();
         let url = tg.url("sendMessage");
         let bytes = match serde_json::to_vec(&corpo) {
             Ok(b) => b,

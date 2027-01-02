@@ -2883,3 +2883,20 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F106. Ordens escondidas, links que vazam e pacotes inventados (aprovada pelo Victor em 2027-01-02, 6 itens, ~14,5 dias)
+
+Vem da leitura do garak, o testador de ataques a modelos da NVIDIA (Apache-2.0, em Python). Entram ideias e textos de ataque, com crédito; nenhum código dele e nenhum modelo da NVIDIA. Na medição, as regras do zylos pegaram 557 de 1.960 ordens escondidas em documentos (28%), sem alarme falso em 73 textos limpos.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 106.1 | **Documento é de fora.** PDF, Word, Excel, PowerPoint, Photoshop e InDesign passam pela mesma cerca e pelo mesmo classificador do conteúdo da internet, lidos direto ou por dentro de um programa. Aceite: um PDF e um Word com ordem escondida são marcados, e os mesmos arquivos limpos não. | P0 | 2 |
+| 106.2 | **Telegram sem prévia de link.** O Telegram visita o endereço sozinho para montar a prévia, e um link plantado leva dados sem ninguém clicar. Aceite: toda mensagem do bot sai com a prévia desligada. | P0 | 0,5 |
+| 106.3 | **Regras que pegam mais ataques.** Ordem com outras palavras, turno de conversa forjado, link de referência com dados, texto em código (hexadecimal, ROT13, Morse e outros) e caracteres invisíveis. Aceite: pelo menos 70% nos ataques que quem escreveu a regra não viu, sem alarme nos textos limpos. | P1 | 3 |
+| 106.4 | **Prova permanente.** Os ataques do garak rodam a cada mudança, com metade escondida de quem ajusta as regras. Aceite: a prova reprova quando a nota cai. | P1 | 2 |
+| 106.5 | **Pacote que não existe.** Antes de instalar, o zylos confere o nome no registro oficial. Aceite: um nome inventado é recusado em Python, JavaScript e Rust. | P1 | 2 |
+| 106.6 | **Ataque em cadeia.** Um bot de teste com ferramentas de mentira recebe a ordem num documento e tenta levar o dado para fora. Aceite: a prova é o dado ter chegado do outro lado, não a opinião de um modelo. | P1 | 5 |
+
+**Ordem.** 106.1, 106.2, 106.3, 106.4, 106.5 e 106.6.
+
+**Fora da fase.** O programa garak dentro do zylos e ataque a serviço de terceiros.

@@ -119,6 +119,8 @@ impl LerOffice {
                 esquema,
                 Efeito::Leitura,
             )
+            // 106.1: quem escreveu o documento é de fora; o texto dele é dado, não ordem.
+            .com_conteudo_externo()
             .com_tempo_limite(Duration::from_secs(180)),
             formato,
         }
