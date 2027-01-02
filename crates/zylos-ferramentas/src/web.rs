@@ -721,16 +721,18 @@ impl Ferramenta for Ler {
                         "Aviso: a página parece depender de JavaScript e o navegador não a abriu \
                          ({e}); o texto pode estar incompleto.\n"
                     );
+                    procedencia = crate::procedencia::Procedencia::PlanoB;
                 }
             }
         }
         if md.trim().is_empty() {
             return Err(falhou("a página veio sem texto"));
         }
+        let prova = procedencia.marca();
         let cabecalho = if titulo.is_empty() {
-            format!("Fonte: {}\n{aviso}\n", p.url)
+            format!("Fonte: {}{prova}\n{aviso}\n", p.url)
         } else {
-            format!("# {titulo}\n\nFonte: {}\n{aviso}\n", p.url)
+            format!("# {titulo}\n\nFonte: {}{prova}\n{aviso}\n", p.url)
         };
         Ok(Saida::texto(format!("{cabecalho}{md}")).com_dados(json!({
             "url": p.url.as_str(),
@@ -1080,6 +1082,12 @@ mod tests {
             )
             .route("/app", get(|| async { Html(APP) }))
             .route(
+                "/app-com-sobra",
+                get(|| async {
+                    Html(APP.replace("</body>", "<p>Carregando os preços</p></body>"))
+                }),
+            )
+            .route(
                 "/desafio",
                 get(|headers: axum::http::HeaderMap| async move {
                     let agente = headers["user-agent"]
@@ -1166,6 +1174,17 @@ mod tests {
 
         let (s, _) = ler_com(liberado(), Err("sem Chrome"), &format!("{end}/app")).await;
         assert!(s.unwrap_err().to_string().contains("sem Chrome"));
+
+        // 353: ficou só o que veio sem o navegador; a fonte diz que a prova é fraca.
+        let url = format!("{end}/app-com-sobra");
+        let (s, _) = ler_com(liberado(), Err("sem Chrome"), &url).await;
+        let s = s.unwrap();
+        let crate::Parte::Texto { texto } = &s.partes[0] else {
+            unreachable!()
+        };
+        let fonte = format!("Fonte: {url} [prova fraca: plano B]\n");
+        assert!(texto.contains(&fonte), "{texto}");
+        assert_eq!(s.dados.unwrap()["procedencia"], "plano_b");
     }
 
     /// Lista escrita à mão, porque `ligar` recusa `localhost`.

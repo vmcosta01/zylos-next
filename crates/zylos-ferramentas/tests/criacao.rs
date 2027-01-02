@@ -1,5 +1,5 @@
-//! 93.3: `blender.criar` e `godot.rodar` com o Blender e o Godot de verdade. Sem o programa,
-//! imprimem `pulando` e passam; com `ZYLOS_EXIGIR_CRIACAO=1` a falta vira falha.
+//! 93.3 e 93.25 a 93.28: as ferramentas de criação com o Blender, o Godot, o Sculta e o
+//! gltfpack de verdade. Sem o programa, imprimem `pulando` e passam; com `ZYLOS_EXIGIR_CRIACAO=1` a falta vira falha.
 
 use std::path::Path;
 
@@ -41,6 +41,18 @@ fn texto(s: &Saida) -> String {
             _ => None,
         })
         .collect()
+}
+
+/// O Blender 5.0 do Ubuntu 26.04 vem com o Python 3.14, e nele o exportador de .fbx do próprio
+/// Blender quebra (bugzilla.redhat.com/2420140). O oficial, com o Python dele, exporta.
+fn fbx_quebrado_no_blender(r: &Result<Saida, String>) -> bool {
+    let quebrado = r
+        .as_ref()
+        .is_err_and(|e| e.contains("'ExportFBX' object has no attribute"));
+    if quebrado {
+        eprintln!("pulando o .fbx: o exportador deste Blender está quebrado");
+    }
+    quebrado
 }
 
 fn sem_sobras(pasta: &Path) {
@@ -127,6 +139,401 @@ async fn erro_do_roteiro_volta_com_a_linha() {
     sem_sobras(p);
 }
 
+/// Peça inteira, peça que o `join` só empilhou, malha aberta e faces para dentro.
+#[tokio::test]
+async fn conferencia_aponta_peca_partida_e_aberta() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let dois_cubos = "import bpy\nm = bpy.ops.mesh\n\
+                      m.primitive_cube_add(size=2)\na = bpy.context.object\n\
+                      m.primitive_cube_add(size=2, location=(1, 0, 0))\nb = bpy.context.object\n";
+    let unir = "u = a.modifiers.new('u', 'BOOLEAN')\nu.operation = 'UNION'\nu.solver = 'EXACT'\n\
+                u.object = b\nb.hide_render = True\n\
+                bpy.context.view_layer.objects.active = a\n\
+                bpy.ops.object.modifier_apply(modifier='u')\nbpy.data.objects.remove(b)\n";
+    let empilhar = "a.select_set(True)\nbpy.ops.object.join()\n";
+    let plano = "import bpy\nbpy.ops.mesh.primitive_plane_add(size=2)\nprint('x' * 5000)\n";
+    let avesso = "import bpy\nbpy.ops.mesh.primitive_cube_add(size=1)\n\
+                  bpy.context.object.data.flip_normals()\n";
+    for (nome, roteiro, esperado) in [
+        (
+            "unida.stl",
+            format!("{dois_cubos}{unir}"),
+            &["3 × 2 × 2, fechada e inteira, volume 12", "1 mm"][..],
+        ),
+        (
+            "empilhada.glb",
+            format!("{dois_cubos}{empilhar}"),
+            &["3 × 2 × 2, 2 pedaços soltos", "uma peça só"][..],
+        ),
+        (
+            "aberta.glb",
+            plano.into(),
+            &["2 × 2 × 0, malha não fecha (4 arestas)"][..],
+        ),
+        (
+            "avesso.glb",
+            avesso.into(),
+            &["faces viradas para dentro, volume 1"][..],
+        ),
+    ] {
+        std::fs::write(p.join("cena.py"), &roteiro).unwrap();
+        let s = chamar(
+            p,
+            "blender.criar",
+            json!({ "roteiro": "cena.py", "modelo": nome }),
+        )
+        .await
+        .unwrap();
+        for e in esperado {
+            assert!(texto(&s).contains(e), "{nome}: {}", texto(&s));
+        }
+        assert!(!texto(&s).contains("zylos-pecas"), "{}", texto(&s));
+    }
+}
+
+/// Peça escondida e cor feita por nós somem na exportação, e a resposta diz quais.
+#[tokio::test]
+async fn diz_o_que_ficou_fora_do_arquivo() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let cena = r#"import bpy
+def material(nome):
+    m = bpy.data.materials.new(nome)
+    m.use_nodes = True
+    return m, m.node_tree, m.node_tree.nodes['Principled BSDF'].inputs['Base Color']
+lisa, _, base = material('Tinta lisa')
+base.default_value = (0.8, 0.1, 0.05, 1)
+foto, t, base = material('Foto')
+imagem = bpy.data.images.new('grade', 8, 8)
+imagem.generated_type = 'UV_GRID'
+imagem.pack()
+n = t.nodes.new('ShaderNodeTexImage')
+n.image = imagem
+t.links.new(n.outputs['Color'], base)
+madeira, t, base = material('Madeira')
+n = t.nodes.new('ShaderNodeTexNoise')
+t.links.new(n.outputs['Color'], base)
+for i, (nome, m) in enumerate([('Base larga', lisa), ('Tampa', foto), ('Pino', madeira)]):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(i * 3, 0, 0))
+    o = bpy.context.object
+    o.name = nome
+    o.data.materials.append(m)
+"#;
+    let esconder = "bpy.data.objects['Tampa'].hide_viewport = True\n";
+    for (nome, extra, fora, sem_cor) in [
+        ("inteira.glb", "", None, Some("Madeira")),
+        ("inteira.fbx", "", None, Some("Madeira")),
+        ("inteira.stl", "", None, None),
+        ("inteira.blend", "", None, None),
+        ("escondida.obj", esconder, Some("Tampa"), Some("Madeira")),
+        ("escondida.blend", esconder, None, None),
+    ] {
+        std::fs::write(p.join("cena.py"), format!("{cena}{extra}")).unwrap();
+        let pedido = json!({ "roteiro": "cena.py", "modelo": nome });
+        let r = chamar(p, "blender.criar", pedido).await;
+        if fbx_quebrado_no_blender(&r) {
+            continue;
+        }
+        let t = texto(&r.unwrap());
+        for (marca, nome_esperado) in [
+            ("Ficou de fora do arquivo: ", fora),
+            ("Perdeu a cor no arquivo: ", sem_cor),
+        ] {
+            let dito = t
+                .split_once(marca)
+                .map(|(_, r)| r.split(". ").next().unwrap());
+            assert_eq!(dito, nome_esperado, "{nome}: {t}");
+        }
+        assert!(!t.contains("Não consegui abrir"), "{nome}: {t}");
+    }
+    sem_sobras(p);
+}
+
+/// O modelo pronto entra na cena, sai alterado noutro arquivo, e o original volta mesmo quando o
+/// roteiro grava por cima dele.
+#[tokio::test]
+async fn altera_modelo_pronto_sem_mexer_no_original() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    std::fs::write(
+        p.join("cubo.py"),
+        "import bpy\nbpy.ops.mesh.primitive_cube_add(size=1)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        p.join("esticar.py"),
+        "import bpy\no = next(o for o in bpy.data.objects if o.type == 'MESH')\n\
+         o.dimensions = (3, 1, 1)\n",
+    )
+    .unwrap();
+    for ext in ["blend", "glb", "obj", "fbx", "stl"] {
+        let original = format!("original.{ext}");
+        let pedido = json!({ "roteiro": "cubo.py", "modelo": original });
+        let r = chamar(p, "blender.criar", pedido).await;
+        if fbx_quebrado_no_blender(&r) {
+            continue;
+        }
+        r.unwrap();
+        let antes = std::fs::read(p.join(&original)).unwrap();
+        let pedido = json!({
+            "roteiro": "esticar.py", "partir_de": original, "modelo": format!("novo-{ext}.glb")
+        });
+        let s = chamar(p, "blender.criar", pedido).await.unwrap();
+        assert!(
+            texto(&s).contains("fechada e inteira, volume 3"),
+            "{ext}: {}",
+            texto(&s)
+        );
+        assert!(!texto(&s).contains("devolvi"), "{}", texto(&s));
+        // O roteiro não imprimiu nada, e o que o Blender diz ao abrir e salvar não interessa.
+        assert!(!texto(&s).contains("Imprimiu"), "{}", texto(&s));
+        assert_eq!(std::fs::read(p.join(&original)).unwrap(), antes, "{ext}");
+    }
+
+    let antes = std::fs::read(p.join("original.blend")).unwrap();
+    for (fim, certo) in [("", true), ("bpy.ops.nao.existe()\n", false)] {
+        let roteiro = format!(
+            "import bpy\nbpy.data.objects['Cube'].scale = (9, 9, 9)\n\
+             bpy.ops.wm.save_mainfile()\n{fim}"
+        );
+        std::fs::write(p.join("gravar.py"), roteiro).unwrap();
+        let pedido = json!({
+            "roteiro": "gravar.py", "partir_de": "original.blend", "modelo": format!("g{certo}.stl")
+        });
+        let r = chamar(p, "blender.criar", pedido).await;
+        assert_eq!(r.is_ok(), certo);
+        if let Ok(s) = r {
+            assert!(texto(&s).contains("devolvi o original"), "{}", texto(&s));
+        }
+        assert_eq!(std::fs::read(p.join("original.blend")).unwrap(), antes);
+    }
+
+    let pedido = json!({ "roteiro": "cubo.py", "partir_de": "nada.glb", "modelo": "x.glb" });
+    let e = chamar(p, "blender.criar", pedido).await.unwrap_err();
+    assert!(e.contains("não achei um modelo"), "{e}");
+    sem_sobras(p);
+}
+
+/// Uma cor em cada face: cada quarto da folha mostra o lado que a resposta diz.
+#[tokio::test]
+async fn quatro_lados_mostram_cada_lado_no_seu_quarto() {
+    let _vez = VEZ.lock().await;
+    if !tem("blender") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    // Câmera e luz do roteiro ficam de fora da prévia.
+    let roteiro = r#"import bpy
+bpy.ops.mesh.primitive_cube_add(size=2)
+o = bpy.context.object
+for cor in [(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 0, 1)]:
+    m = bpy.data.materials.new('m')
+    m.use_nodes = True
+    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = cor
+    o.data.materials.append(m)
+for f in o.data.polygons:
+    x, y, z = (round(v) for v in f.normal)
+    f.material_index = 0 if y == -1 else 1 if x == 1 else 2 if z == 1 else 3
+bpy.ops.object.camera_add(location=(0, 50, 0))
+bpy.ops.object.light_add(type='SUN')
+bpy.context.object.data.energy = 900
+"#;
+    std::fs::write(p.join("cena.py"), roteiro).unwrap();
+    let pedido = json!({
+        "roteiro": "cena.py", "imagem": "folha.png", "quatro_lados": true,
+        "largura": 320, "altura": 240
+    });
+    let s = chamar(p, "blender.criar", pedido).await.unwrap();
+    assert!(
+        texto(&s).contains("em cima: frente e lado direito"),
+        "{}",
+        texto(&s)
+    );
+    let arquivo = std::fs::File::open(p.join("folha.png")).unwrap();
+    let mut leitor = png::Decoder::new(std::io::BufReader::new(arquivo))
+        .read_info()
+        .unwrap();
+    let mut pontos = vec![0; leitor.output_buffer_size().unwrap()];
+    let quadro = leitor.next_frame(&mut pontos).unwrap();
+    assert_eq!((quadro.width, quadro.height), (320, 240));
+    let canais = quadro.line_size / 320;
+    let mais_forte = |x: usize, y: usize| {
+        let i = y * quadro.line_size + x * canais;
+        let c = &pontos[i..i + 3];
+        let maior = (0..3).max_by_key(|&k| c[k]).unwrap();
+        assert!(
+            (0..3).all(|k| k == maior || c[k] + 40 < c[maior]),
+            "{x},{y}: {c:?}"
+        );
+        maior
+    };
+    // Frente vermelha, direita verde, topo azul.
+    assert_eq!(
+        [mais_forte(80, 60), mais_forte(240, 60), mais_forte(80, 180)],
+        [0, 1, 2]
+    );
+    // Na inclinada, o topo fica acima do meio e a frente, abaixo.
+    assert_eq!([mais_forte(240, 160), mais_forte(230, 195)], [2, 0]);
+
+    let pedido = json!({ "roteiro": "cena.py", "modelo": "a.glb", "quatro_lados": true });
+    let e = chamar(p, "blender.criar", pedido).await.unwrap_err();
+    assert!(e.contains("precisa de `imagem`"), "{e}");
+    sem_sobras(p);
+}
+
+#[tokio::test]
+async fn sculta_cria_confere_e_aponta_a_linha() {
+    let _vez = VEZ.lock().await;
+    if !tem("sculta") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    std::fs::write(
+        p.join("placa.sculta"),
+        "units(\"mm\")\nplaca = box(40, 20, 4, z0=0) | cut(cyl(3, 10))\n",
+    )
+    .unwrap();
+    for modelo in ["placa.stl", "placa.3mf", "placa.step"] {
+        let mut pedido = json!({ "roteiro": "placa.sculta", "modelo": modelo });
+        if modelo == "placa.stl" {
+            pedido["imagem"] = json!("placa.png");
+        }
+        let s = chamar(p, "sculta.criar", pedido).await.unwrap();
+        let t = texto(&s);
+        assert!(
+            t.contains("placa: 40 × 20 × 4, fechada e inteira, volume 30"),
+            "{t}"
+        );
+        let imagem = s.partes.iter().any(|p| matches!(p, Parte::Imagem { .. }));
+        assert_eq!(imagem, modelo == "placa.stl");
+        assert!(p.join(modelo).metadata().unwrap().len() > 500);
+    }
+
+    std::fs::write(p.join("fora.txt"), "segredo").unwrap();
+    for (roteiro, esperado) in [
+        ("x = box(1, 1, 1)\ny = x | cut(nada)\n", "line 2"),
+        ("x = import(\"fora.stl\")\n", "filesystem import disabled"),
+    ] {
+        std::fs::write(p.join("ruim.sculta"), roteiro).unwrap();
+        let pedido = json!({ "roteiro": "ruim.sculta", "modelo": "ruim.stl" });
+        let e = chamar(p, "sculta.criar", pedido).await.unwrap_err();
+        assert!(e.contains(esperado), "{roteiro}: {e}");
+    }
+    sem_sobras(p);
+}
+
+/// Um .glb com uma grade de `n` por `n` quadrados, sem depender de outro programa.
+fn grade_glb(n: u32) -> Vec<u8> {
+    let mut dados: Vec<u8> = Vec::new();
+    for y in 0..=n {
+        for x in 0..=n {
+            let z = ((x + y) as f32 * 0.2).sin();
+            for v in [x as f32, y as f32, z] {
+                dados.extend(v.to_le_bytes());
+            }
+        }
+    }
+    let (pontos, inicio) = ((n + 1) * (n + 1), dados.len());
+    for y in 0..n {
+        for x in 0..n {
+            let a = y * (n + 1) + x;
+            for i in [a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1] {
+                dados.extend(i.to_le_bytes());
+            }
+        }
+    }
+    let mut texto = json!({
+        "asset": { "version": "2.0" }, "scene": 0,
+        "scenes": [{ "nodes": [0] }], "nodes": [{ "mesh": 0, "name": "Terreno" }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 1 }] }],
+        "buffers": [{ "byteLength": dados.len() }],
+        "bufferViews": [
+            { "buffer": 0, "byteLength": inicio },
+            { "buffer": 0, "byteOffset": inicio, "byteLength": dados.len() - inicio }
+        ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": pontos, "type": "VEC3",
+              "min": [0, 0, -1], "max": [n, n, 1] },
+            { "bufferView": 1, "componentType": 5125, "count": n * n * 6, "type": "SCALAR" }
+        ]
+    })
+    .to_string();
+    while texto.len() % 4 != 0 {
+        texto.push(' ');
+    }
+    let mut glb = b"glTF".to_vec();
+    glb.extend(2u32.to_le_bytes());
+    glb.extend((28 + texto.len() as u32 + dados.len() as u32).to_le_bytes());
+    for (tipo, corpo) in [(b"JSON", texto.as_bytes()), (b"BIN\0", &dados)] {
+        glb.extend((corpo.len() as u32).to_le_bytes());
+        glb.extend(tipo);
+        glb.extend(corpo);
+    }
+    glb
+}
+
+#[tokio::test]
+async fn glb_menor_para_a_web_e_para_o_godot() {
+    let _vez = VEZ.lock().await;
+    if !tem("gltfpack") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let original = grade_glb(60);
+    projeto(
+        &p.join("jogo"),
+        "extends Node2D\n\nfunc _ready():\n\tprint(\"nome: \", load(\"res://leve.glb\").instantiate().find_child(\"Terreno\") != null)\n",
+    );
+    std::fs::write(p.join("grade.glb"), &original).unwrap();
+    for (saida, para, simplificar) in [
+        ("web.glb", "web", Value::Null),
+        ("jogo/leve.glb", "godot", json!(0.3)),
+    ] {
+        let mut pedido = json!({ "entrada": "grade.glb", "saida": saida, "para": para });
+        if !simplificar.is_null() {
+            pedido["simplificar"] = simplificar;
+        }
+        let s = chamar(p, "blender.compactar", pedido).await.unwrap();
+        let novo = std::fs::read(p.join(saida)).unwrap();
+        assert_eq!(&novo[..4], b"glTF");
+        assert!(novo.len() * 2 < original.len(), "{}", texto(&s));
+        assert!(String::from_utf8_lossy(&novo).contains("Terreno"));
+    }
+    assert_eq!(std::fs::read(p.join("grade.glb")).unwrap(), original);
+
+    let pedido = json!({ "entrada": "grade.glb", "saida": "x.glb", "para": "godot" });
+    let e = chamar(p, "blender.compactar", pedido).await.unwrap_err();
+    assert!(e.contains("simplificar"), "{e}");
+    std::fs::write(p.join("ruim.glb"), "nada").unwrap();
+    let pedido = json!({ "entrada": "ruim.glb", "saida": "y.glb", "para": "web" });
+    let e = chamar(p, "blender.compactar", pedido).await.unwrap_err();
+    assert!(e.contains("o gltfpack parou"), "{e}");
+    sem_sobras(p);
+
+    // O Godot de verdade abre o arquivo feito para ele, com o nome do objeto guardado.
+    if tem("godot") {
+        let pedido = json!({ "projeto": "jogo", "segundos": 1 });
+        let s = chamar(p, "godot.rodar", pedido).await.unwrap();
+        assert!(texto(&s).contains("nome: true"), "{}", texto(&s));
+    }
+}
+
 /// O roteiro troca a imagem por um atalho para fora: o conteúdo não pode voltar ao bot.
 #[cfg(unix)]
 #[tokio::test]
@@ -177,9 +584,9 @@ fn projeto(pasta: &Path, roteiro: &str) {
 async fn exportar_com_modelo(p: &Path) {
     let pedido = json!({ "projeto": "jogo", "segundos": 1, "exportar": "linux", "saida": "pronto/jogo.x86_64" });
     let predefinicoes = p.join("jogo/export_presets.cfg");
-    let texto = std::fs::read_to_string(&predefinicoes).unwrap();
-    let separado = texto.replace("embed_pck=true", "embed_pck=false");
-    assert_ne!(texto, separado);
+    let junto = std::fs::read_to_string(&predefinicoes).unwrap();
+    let separado = junto.replace("embed_pck=true", "embed_pck=false");
+    assert_ne!(junto, separado);
     std::fs::write(predefinicoes, separado).unwrap();
     let casa = p.join("casa");
     std::env::set_var("HOME", &casa);
@@ -197,7 +604,12 @@ async fn exportar_com_modelo(p: &Path) {
         .join(versao.split(".official").next().unwrap());
     std::fs::create_dir_all(&modelos).unwrap();
     std::os::unix::fs::symlink(godot, modelos.join("linux_release.x86_64")).unwrap();
-    chamar(p, "godot.rodar", pedido).await.unwrap();
+    let s = chamar(p, "godot.rodar", pedido).await.unwrap();
+    assert!(
+        texto(&s).contains("abriu numa pasta vazia"),
+        "{}",
+        texto(&s)
+    );
     let jogo = std::process::Command::new(p.join("pronto/jogo.x86_64"))
         .args(["--headless", "--fixed-fps", "60", "--quit-after", "180"])
         .output()
@@ -247,6 +659,163 @@ async fn jogo_abre_roda_e_e_exportado() {
             .await
             .unwrap_err();
         assert!(e.contains(linha), "{nome}: {e}");
+    }
+    sem_sobras(p);
+}
+
+/// Uma bola cai no chão pela física: a foto do fim mostra a cena, e o Jolt é o motor pedido.
+#[tokio::test]
+async fn foto_mostra_a_tela_do_jogo() {
+    let _vez = VEZ.lock().await;
+    if !tem("godot") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let roteiro = "extends Node3D\n\nfunc _ready():\n\
+        \tvar camera = Camera3D.new()\n\tcamera.position = Vector3(0, 1, 6)\n\tadd_child(camera)\n\
+        \tvar sol = DirectionalLight3D.new()\n\tsol.rotation_degrees = Vector3(-45, 30, 0)\n\tadd_child(sol)\n\
+        \tvar bola = RigidBody3D.new()\n\tvar forma = CollisionShape3D.new()\n\
+        \tforma.shape = SphereShape3D.new()\n\tbola.add_child(forma)\n\
+        \tvar malha = MeshInstance3D.new()\n\tmalha.mesh = SphereMesh.new()\n\tbola.add_child(malha)\n\
+        \tbola.gravity_scale = 0.05\n\tadd_child(bola)\n\
+        \tprint(\"motor: \", ProjectSettings.get_setting(\"physics/3d/physics_engine\"))\n";
+    projeto(&p.join("jogo"), roteiro);
+    let cena = p.join("jogo/main.tscn");
+    let texto_da_cena = std::fs::read_to_string(&cena).unwrap();
+    std::fs::write(&cena, texto_da_cena.replace("Node2D", "Node3D")).unwrap();
+
+    let s = chamar(
+        p,
+        "godot.rodar",
+        json!({ "projeto": "jogo", "segundos": 1 }),
+    )
+    .await
+    .unwrap();
+    assert!(texto(&s).contains("3d/physics_engine"), "{}", texto(&s));
+    let configuracao = p.join("jogo/project.godot");
+    let mut config = std::fs::read_to_string(&configuracao).unwrap();
+    config.push_str("\n[physics]\n\n3d/physics_engine=\"Jolt Physics\"\n");
+    std::fs::write(&configuracao, config).unwrap();
+
+    let pedido = json!({ "projeto": "jogo", "segundos": 2, "foto": "tela.png" });
+    let r = chamar(p, "godot.rodar", pedido).await;
+    if !cfg!(windows) {
+        let e = r.unwrap_err();
+        assert!(e.contains("só sai no Windows"), "{e}");
+        return;
+    }
+    let s = r.unwrap();
+    let t = texto(&s);
+    assert!(t.contains("motor: Jolt Physics"), "{t}");
+    assert!(!t.contains("não escolheu o motor"), "{t}");
+    assert!(t.contains("Foto em tela.png."), "{t}");
+    assert!(!t.contains("uma cor só"), "{t}");
+    assert!(s.partes.iter().any(|p| matches!(p, Parte::Imagem { .. })));
+    sem_sobras(p);
+}
+
+/// O bot joga: anda, pega as moedas, ganha, recomeça e perde. O mesmo jogo com o recomeço
+/// quebrado para na jogada certa.
+#[tokio::test]
+async fn jogadas_conferem_ganhar_recomecar_e_perder() {
+    let _vez = VEZ.lock().await;
+    if !tem("godot") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let bom = "extends Node2D\n\nvar pontos := 0\nvar estado := \"jogando\"\nvar x := 0.0\n\n\
+        func _physics_process(d):\n\
+        \tif Input.is_key_pressed(KEY_R):\n\t\trecomecar()\n\
+        \tif estado != \"jogando\":\n\t\treturn\n\
+        \tx += Input.get_axis(\"ui_left\", \"ui_right\") * 100 * d\n\
+        \tpontos = clampi(int(x / 50), 0, 3)\n\
+        \tif pontos == 3:\n\t\testado = \"vitoria\"\n\
+        \tif x < -50:\n\t\testado = \"derrota\"\n\n\
+        func _input(e):\n\tif e is InputEventMouseButton and e.pressed:\n\t\tprint(\"clique \", e.position)\n\n\
+        func recomecar():\n\tpontos = 0\n\tx = 0.0\n\testado = \"jogando\"\n";
+    let jogadas = json!([
+        { "conferir": "estado == 'jogando' and pontos == 0" },
+        { "clicar": [40, 30] },
+        { "segurar": "Right" },
+        { "conferir": "estado == 'vitoria'", "ate": 5 },
+        { "soltar": "Right" },
+        { "tecla": "R" },
+        { "conferir": "estado == 'jogando' and pontos == 0" },
+        { "tecla": "Left", "segundos": 1 },
+        { "conferir": "estado == 'derrota'" }
+    ]);
+    projeto(&p.join("bom"), bom);
+    let pedido = json!({ "projeto": "bom", "jogadas": jogadas });
+    let s = chamar(p, "godot.rodar", pedido).await.unwrap();
+    let t = texto(&s);
+    assert!(
+        t.contains("As 9 jogadas deram certo") && t.contains("clique (40"),
+        "{t}"
+    );
+    assert!(!t.contains("ZYLOS_"), "{t}");
+
+    projeto(
+        &p.join("quebrado"),
+        &bom.replace("\testado = \"jogando\"\n", ""),
+    );
+    let pedido = json!({ "projeto": "quebrado", "jogadas": jogadas });
+    let e = chamar(p, "godot.rodar", pedido).await.unwrap_err();
+    assert!(
+        e.contains("a jogada 7 não deu certo") && e.contains("estado = vitoria"),
+        "{e}"
+    );
+    sem_sobras(p);
+}
+
+/// Cada defeito fica numa parte do projeto que os primeiros segundos de jogo não abrem.
+#[tokio::test]
+async fn exame_acha_o_defeito_que_o_jogo_ainda_nao_abriu() {
+    let _vez = VEZ.lock().await;
+    if !tem("godot") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let fim = "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://fim.gd\" id=\"1\"]\n\n[node name=\"Fim\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n";
+    let cena = |extra: &str| {
+        format!(
+            "[gd_scene format=3]\n\n[sub_resource type=\"BoxMesh\" id=\"m\"]\n\n[node name=\"Main\" type=\"Node3D\"]\n\n[node name=\"Cubo\" type=\"MeshInstance3D\" parent=\".\"]\nmesh = SubResource(\"m\")\n{extra}"
+        )
+    };
+    let camera = |z: i32| {
+        format!("\n[node name=\"Camera\" type=\"Camera3D\" parent=\".\"]\ntransform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, {z})\n")
+    };
+    let luz = "\n[node name=\"Sol\" type=\"DirectionalLight3D\" parent=\".\"]\n";
+    // Arquivo trocado, conteúdo e o que a resposta traz; `None` é o projeto bom, sem aviso.
+    let casos: [(&str, String, Option<&str>); 9] = [
+        ("fim.gd", "extends Node2D\n".into(), None),
+        ("main.tscn", cena(&(camera(5) + luz)), None),
+        ("fim.gd", "extends Node2D\n\nfunc _ready():\n\tnao_existe()\n".into(), Some("fim.gd:4: ")),
+        ("fim.tscn", fim.replace("fim.gd", "fin.gd"), Some("fin.gd")),
+        ("fim.tscn", fim.replace("ExtResource(\"1\")", "ExtResource(\"2\")"), Some("fim.tscn")),
+        ("project.godot", "config_version=5\n[application]\nrun/main_scene=\"res://main.tscn\"\n[input]\na={ruim}\n".into(), Some("project.godot:")),
+        ("main.tscn", cena(luz), Some("não tem câmera")),
+        ("main.tscn", cena(&(camera(-5) + luz)), Some("atrás da câmera")),
+        ("main.tscn", cena(&camera(5)), Some("não tem luz")),
+    ];
+    for (n, (arquivo, conteudo, esperado)) in casos.iter().enumerate() {
+        let nome = format!("j{n}");
+        let j = p.join(&nome);
+        projeto(&j, "extends Node2D\n");
+        std::fs::write(j.join("fim.tscn"), fim).unwrap();
+        std::fs::write(j.join("fim.gd"), "extends Node2D\n").unwrap();
+        std::fs::write(j.join(arquivo), conteudo).unwrap();
+        let r = chamar(p, "godot.rodar", json!({ "projeto": nome, "segundos": 1 })).await;
+        let t = match &r {
+            Ok(s) => texto(s),
+            Err(e) => e.clone(),
+        };
+        match esperado {
+            Some(parte) => assert!(t.contains(parte), "{n}: {t}"),
+            None => assert!(r.is_ok() && !t.contains("Aviso"), "{n}: {t}"),
+        }
     }
     sem_sobras(p);
 }

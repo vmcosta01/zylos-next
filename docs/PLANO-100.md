@@ -2737,6 +2737,8 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 
 ## F93. Criar mídia e jogos, cuidar da vida pessoal e fazer marketing (aprovada pelo Victor em 2026-12-28, 20 itens, e mais 4 em 2026-12-29, ~60 dias)
 
+Em 2026-12-29 o Victor aprovou mais quatro itens, 93.25 a 93.28 (~8 dias), do estudo do Sculta. No mesmo dia aprovou outros quatro, 93.29 a 93.32 (~9 dias), do estudo de [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills). Em 2026-12-30 aprovou mais três, 93.33 a 93.35, do estudo de [EL4CTEO/rust-blender-mcp](https://github.com/EL4CTEO/rust-blender-mcp), do qual só vieram ideias, sem código.
+
 **Objetivo.** Cobrir as áreas que os conectores da 85.11 não alcançam. Tudo em Rust; programas de fora, como FFmpeg, Blender e Godot, são chamados e não entram no zylos. Conta nova, gasto e programa a instalar esperam o sim da pessoa, um por um.
 
 | # | Tarefa | Prioridade | Dias |
@@ -2765,6 +2767,17 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 | 93.22 | **Conferência antes de publicar.** Legenda e roteiro conferidos, e os mesmos avisos no pedido de aprovação da 93.12 e da 93.19. O alerta da OAB só aparece na marca de advocacia. Aceite: "cláusula" e "R$ 18.000" contam como uma palavra; nada é bloqueado; sem marca de advocacia, a OAB não é citada. | P1 | 2 |
 | 93.23 | **Roteiros no jeito da pessoa.** A marca guarda exemplos de texto e assuntos de que a pessoa não fala, e uma skill escreve reel, carrossel, stories, plano da semana e perfil. Aceite: os exemplos e os assuntos chegam ao bot pela `marca.ler`; número que falta fica marcado, sem invenção. | P1 | 2 |
 | 93.24 | **O que deu certo na própria conta.** Cada post contra a mediana da conta, com compartilhamentos por mil pessoas alcançadas. Aceite: num servidor simulado, os números batem e a medida que a Meta não deu aparece como ausente, não como zero. | P1 | 1 |
+| 93.25 | **Conferência da peça no Blender.** A resposta de `blender.criar` diz as medidas, o volume, se a malha fecha e se há pedaços soltos; a skill `pecas-3d` ensina a evitar os erros medidos. Aceite: com o Blender de verdade, peça unida passa, e peça só empilhada, aberta ou com as faces para dentro é apontada. | P1 | 2 |
+| 93.26 | **Foto do jogo no Godot e física Jolt.** `godot.rodar` devolve a tela do jogo no último instante e avisa quando um jogo 3D ficou na física antiga. Aceite: no Windows, preso pelo sandbox, uma cena 3D volta em imagem; tela de uma cor só vira aviso. No Linux a foto fica de fora: a janela exigiria abrir ao jogo os soquetes do sistema. | P1 | 2 |
+| 93.27 | **Arquivo 3D menor.** `blender.compactar` com o gltfpack. Aceite: o arquivo para a web sai com menos da metade do tamanho; o arquivo para o Godot, que recusa malha comprimida, sai com menos triângulos e abre no Godot com os nomes guardados. | P2 | 1 |
+| 93.28 | **Sculta ao lado do Blender.** `sculta.criar` faz peça exata para impressão 3D (.stl, .3mf) e engenharia (.step), com o programa preso como o Blender e a skill `sculta` ensinando a linguagem. Aceite: com o Sculta de verdade, a peça sai nos três formatos com as medidas conferidas; erro volta com a linha; o roteiro não lê arquivo. | P2 | 3 |
+| 93.29 | **O bot joga o próprio jogo.** `godot.rodar` aceita `jogadas`: aperta teclas, clica e confere pontos, vitória, derrota e recomeço. Aceite: com o Godot de verdade, o jogo certo passa, e o mesmo jogo com a vitória ou o recomeço quebrado é reprovado no passo certo. | P2 | 4 |
+| 93.30 | **Exame do projeto antes de rodar.** Abre todos os roteiros e cenas, procura arquivo citado que falta ou tem maiúscula trocada e olha câmera e luz. Aceite: cada defeito posto de propósito é apontado, e o projeto bom passa sem aviso falso. | P2 | 2 |
+| 93.31 | **Guia curto de jogos.** Skill com o projeto que abre de primeira, as armadilhas reproduzidas no Godot e a melhoria em passadas. Aceite: jogos feitos com o guia passam mais do que sem ele; se não passarem, o guia não entra. | P2 | 1 |
+| 93.32 | **Ensaio antes de publicar.** A versão exportada é aberta numa pasta vazia, a pasta é conferida, e o programa da loja ensaia o envio antes de enviar. Aceite: pacote com arquivo faltando é recusado, e o ensaio não publica nada. | P2 | 2 |
+| 93.33 | **Conferência do arquivo 3D salvo.** `blender.criar` abre de novo o arquivo que gravou e diz pelo nome a peça que ficou de fora e o material que perdeu a cor. Aceite: com o Blender de verdade, peça escondida e cor feita por nós são apontadas, e o arquivo completo passa sem aviso. | P1 | 1 |
+| 93.34 | **Prévia de quatro lados.** `quatro_lados` faz uma imagem só com frente, lado direito, topo e vista inclinada, em poucos segundos. Aceite: cada quarto da imagem mostra o lado que a resposta diz. | P2 | 1 |
+| 93.35 | **Alterar um modelo pronto.** `partir_de` abre .glb, .stl, .obj, .fbx ou .blend antes do roteiro. Aceite: os cinco formatos saem alterados noutro arquivo, e o original volta mesmo quando o roteiro grava por cima dele. | P2 | 1 |
 
 **Ordem.** 93.10, 93.1, 93.2, 93.3 e 93.7; depois 93.15, 93.16, 93.17, 93.19, 93.11 e 93.12; depois os outros.
 
@@ -2883,6 +2896,37 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F101. Teste de carga e relatório diário único (aprovada pelo Victor em 2027-01-01, 4 itens, ~7 dias)
+
+Cumpre duas exigências que voltaram ao guia de IA na versão 4.2. O relatório sai por código, sem modelo de IA, e diz também o que não deu para conferir.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 101.1 | **Teste de carga.** 1, 10 e 50 conversas ao mesmo tempo num modelo de mentira, medindo demora, falhas e memória. Roda toda noite com o orçamento de desempenho, e os limites ficam em `docs/orcamentos.toml` antes da rodada. Aceite: a rodada no PC do Victor passa, e uma lentidão colocada de propósito reprova. | P1 | 3 |
+| 101.2 | **Mensagem sem resposta.** O zylos sabe que mensagem chegou por um canal e não foi respondida, mesmo se caiu no meio. Não guarda o texto. Aceite: uma resposta interrompida de propósito aparece; uma respondida, ou à espera de uma decisão, não. | P1 | 1 |
+| 101.3 | **Chaves e conectores.** Uma vez por dia, com chamada grátis, confere se cada serviço de modelo aceita a chave e se cada conector responde. Aceite: uma chave inválida aparece com o nome do serviço, nunca com a chave. | P1 | 1 |
+| 101.4 | **Relatório diário único.** Saúde, cópia de segurança, mensagens, serviços e o que o agente da F100 fez, num aviso só, de manhã e no painel. Aceite: chega um aviso por dia, mesmo quando está tudo bem e com o resumo da manhã desligado; parte sem dado diz "não conferido". | P1 | 2 |
+
+---
+
+## F102. Conversar por voz sem esperar a vez (aprovada pelo Victor em 2027-01-01, 7 itens, ~20 dias)
+
+Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que faz isso sozinho fala português e cabe no computador dele, então o zylos junta peças que já tem: o reconhecimento de fala da F97, as vozes dos bots e o cancelador de eco do navegador, o mesmo algoritmo (AEC3) medido no estudo.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 102.1 | **Microfone aberto durante a fala.** O painel de voz usa o reconhecimento do próprio zylos, com cancelador de eco. Sem o modelo baixado, continua com o do navegador e avisa que o som pode sair do computador. Aceite: o bot fala em caixa de som e não se ouve como se fosse a pessoa. | P0 | 4 |
+| 102.2 | **Baixar a voz e calar.** A voz do bot baixa assim que há voz no microfone; volta se era barulho ou "aham", e para se eram palavras. Aceite: baixa em menos de meio segundo. | P0 | 3 |
+| 102.3 | **Calar, corrigir e cancelar.** "Para" só cala e o trabalho segue; "na verdade, é o outro" corrige sem recomeçar; "cancela isso" encerra depois que o bot repete o pedido e ouve um sim. A voz não aprova passo grave: enviar, apagar, protocolar e pagar esperam o botão. Aceite: as três frases, por cima da fala, fazem cada uma só a sua parte. | P0 | 3 |
+| 102.4 | **Perceber que a pessoa terminou.** Pausa curta fecha a vez; frase parada no meio ("veja o contrato de") espera mais. Aceite: uma frase dita com pausa vira um pedido só. | P1 | 2 |
+| 102.5 | **Falar enquanto escreve.** A resposta sai frase a frase, e um aviso curto cobre a demora. Aceite: a primeira frase sai antes de a resposta terminar de ser escrita. | P1 | 3 |
+| 102.6 | **O mesmo na sala de reunião.** O agente baixa a voz e cala para todos; o segundo chamado entra na fila em vez de ser ignorado, e o da mesma pessoa corrige o primeiro. Aceite: numa reunião de dois, um interrompe e os dois param de ouvir o agente. | P1 | 3 |
+| 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
+
+**Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
 
 ## F104. Ideias de cinco artigos de 2026 (aprovada pelo Victor em 2027-01-02, 12 itens, ~26 dias)
 

@@ -34,6 +34,15 @@ impl Procedencia {
         }
     }
 
+    /// O que vai ao lado da fonte no texto lido pelo modelo e pelo juiz; vazio se a prova é boa.
+    pub fn marca(self) -> String {
+        if self.prova_fraca() {
+            format!(" [prova fraca: {}]", self.rotulo())
+        } else {
+            String::new()
+        }
+    }
+
     /// Se a prova é fraca: não foi visto agora na fonte.
     pub fn prova_fraca(self) -> bool {
         matches!(

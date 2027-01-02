@@ -377,3 +377,4 @@ antes = "if tipos.contains(&Tipo::ChaveApi) {"
 depois = "if false {"
 porque = "A foto de uma página com chave à mostra iria ao modelo e ficaria guardada."
 teste = "decide_pelo_que_a_pagina_mostra"
+recursos = ["navegador"]

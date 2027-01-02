@@ -280,7 +280,9 @@ fn historico(leitura: &Execucao) -> Vec<Mensagem> {
     historico
 }
 
-/// Uma tarefa numa ponta: uma leitura e, a partir dela, uma rodada por tipo de pergunta.
+/// Uma tarefa numa ponta: uma leitura e, a partir dela, uma rodada por tipo de pergunta. As
+/// rodadas partem da mesma conversa e não dependem uma da outra, então vão juntas: em fila, o
+/// Opus não terminou em 30 minutos na noite de 01/01/2027.
 async fn uma(t: u64, p: Ponta) -> Vec<(Rodada, Value)> {
     let registros = gerar(t, REGISTROS);
     let relato = relato(t);
@@ -293,31 +295,35 @@ async fn uma(t: u64, p: Ponta) -> Vec<(Rodada, Value)> {
         (agente, leitura) = ler(&textos).await;
     }
     let historico = historico(&leitura);
-    let mut linhas = Vec::new();
-    for tipo in Tipo::TODOS {
+    let rodadas = Tipo::TODOS.map(|tipo| {
         let perguntas = perguntas_de(t, tipo, &registros, &relato);
-        let mut e = perguntar(&agente, &perguntas, &historico).await;
-        for _ in 1..TENTATIVAS {
-            if !provedor_caiu(&e) {
-                break;
+        let (agente, leitura, historico) = (&agente, &leitura, &historico);
+        async move {
+            let mut e = perguntar(agente, &perguntas, historico).await;
+            for _ in 1..TENTATIVAS {
+                if !provedor_caiu(&e) {
+                    break;
+                }
+                e = perguntar(agente, &perguntas, historico).await;
             }
-            e = perguntar(&agente, &perguntas, &historico).await;
+            let notas = corrigir(e.resposta.as_deref().unwrap_or_default(), &perguntas);
+            let rodada = Rodada::nova(
+                p,
+                t,
+                tipo,
+                removidos(&e) >= ARQUIVOS.len() as u64,
+                !provedor_caiu(leitura) && !provedor_caiu(&e),
+                &notas,
+            );
+            let mut linha = detalhes(leitura, &e, &perguntas, &notas);
+            linha["plano"] = json!(hash_plano(PLANO));
+            linha["rodada"] = json!(rodada);
+            (rodada, linha)
         }
-        let notas = corrigir(e.resposta.as_deref().unwrap_or_default(), &perguntas);
-        let rodada = Rodada::nova(
-            p,
-            t,
-            tipo,
-            removidos(&e) >= ARQUIVOS.len() as u64,
-            !provedor_caiu(&leitura) && !provedor_caiu(&e),
-            &notas,
-        );
-        let mut linha = detalhes(&leitura, &e, &perguntas, &notas);
-        linha["plano"] = json!(hash_plano(PLANO));
-        linha["rodada"] = json!(rodada);
-        linhas.push((rodada, linha));
-    }
-    linhas
+    });
+    let [a, b, c, d] = rodadas;
+    let (a, b, c, d) = tokio::join!(a, b, c, d);
+    vec![a, b, c, d]
 }
 
 /// O que cada linha de resultado guarda além da rodada.

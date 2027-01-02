@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1352 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1355 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -14,7 +14,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Memória do projeto | 75 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 66 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 101 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 60 |
-| Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
+| Manifesto | 52 | manifesto 1, regras do agente 2, skill 49 |
 | Referência (fora das famílias) | 913 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
@@ -33,7 +33,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: POPs e POTs](#operação-pops-e-pots) (66)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
-- [Skills documentais](#skills-documentais) (46)
+- [Skills documentais](#skills-documentais) (49)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (239)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
@@ -46,7 +46,7 @@ Como a IA e as pessoas trabalham neste projeto. Leia antes de qualquer mudança.
 
 - [Regras do Agente — Zylos-Next v6.0](../AGENTS.md) · `AGENTS.md`
 - [RULES.md — Zylos-Next Project Conventions & Boundaries](../RULES.md) · `RULES.md`
-- [🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.1)](CONCEITOS-DESENVOLVIMENTO-IA.md) · `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
+- [🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v4.2)](CONCEITOS-DESENVOLVIMENTO-IA.md) · `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 - [Contributing to Zylos-Next](CONTRIBUTING.md) · `docs/CONTRIBUTING.md`
 - [Development Guide — Zylos-Next v6.0](DEVELOPMENT.md) · `docs/DEVELOPMENT.md`
 
@@ -131,7 +131,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F100)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F102)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -595,6 +595,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Handoff Author Skill](../skills/handoff-author/SKILL.md) · `skills/handoff-author/SKILL.md`
 - [Implementation Plan Author Skill](../skills/implementation-plan-author/SKILL.md) · `skills/implementation-plan-author/SKILL.md`
 - [Isolated Audit Skill](../skills/isolated-audit/SKILL.md) · `skills/isolated-audit/SKILL.md`
+- [Jogos no Godot](../skills/jogos-godot/SKILL.md) · `skills/jogos-godot/SKILL.md`
 - [Método abrir PR](../skills/metodo-abrir-pr/SKILL.md) · `skills/metodo-abrir-pr/SKILL.md`
 - [Método Arena](../skills/metodo-arena/SKILL.md) · `skills/metodo-arena/SKILL.md`
 - [Bloco provado](../skills/metodo-bloco-provado/SKILL.md) · `skills/metodo-bloco-provado/SKILL.md`
@@ -606,6 +607,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Método refatorar](../skills/metodo-refatorar/SKILL.md) · `skills/metodo-refatorar/SKILL.md`
 - [Registro de decisões](../skills/metodo-registro-decisoes/SKILL.md) · `skills/metodo-registro-decisoes/SKILL.md`
 - [Mordida Protocol Skill](../skills/mordida-protocol/SKILL.md) · `skills/mordida-protocol/SKILL.md`
+- [Peças 3D](../skills/pecas-3d/SKILL.md) · `skills/pecas-3d/SKILL.md`
 - [Playbook Author Skill](../skills/playbook-author/SKILL.md) · `skills/playbook-author/SKILL.md`
 - [POP Author Skill](../skills/pop-author/SKILL.md) · `skills/pop-author/SKILL.md`
 - [POT Author Skill](../skills/pot-author/SKILL.md) · `skills/pot-author/SKILL.md`
@@ -616,6 +618,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Review Prompts Skill](../skills/review-prompts/SKILL.md) · `skills/review-prompts/SKILL.md`
 - [Roteiros para redes sociais](../skills/roteiros-redes-sociais/SKILL.md) · `skills/roteiros-redes-sociais/SKILL.md`
 - [Runbook Builder Skill](../skills/runbook-builder/SKILL.md) · `skills/runbook-builder/SKILL.md`
+- [Sculta](../skills/sculta/SKILL.md) · `skills/sculta/SKILL.md`
 - [SOAR no zylos](../skills/soar-orchestration/SKILL.md) · `skills/soar-orchestration/SKILL.md`
 - [SOP Author Skill](../skills/sop-author/SKILL.md) · `skills/sop-author/SKILL.md`
 - [Spec Author Skill](../skills/spec-author/SKILL.md) · `skills/spec-author/SKILL.md`

@@ -255,6 +255,8 @@ struct Gateway {
     porta: u16,
     processo: Option<Child>,
     http: reqwest::Client,
+    /// Variáveis só deste cenário.
+    extras: Vec<(&'static str, String)>,
 }
 
 impl Gateway {
@@ -313,6 +315,7 @@ impl Gateway {
                 .timeout(Duration::from_secs(10))
                 .build()
                 .unwrap(),
+            extras: Vec::new(),
         }
     }
 
@@ -335,6 +338,7 @@ impl Gateway {
                 format!("sqlite:{}", p.join("memoria.db").display()),
             )
             .env_remove("ZYLOS_AUTH_SECRET")
+            .envs(self.extras.iter().map(|(n, v)| (*n, v)))
             .env("RUST_LOG", "warn")
             .stdout(Stdio::null())
             .stderr(Stdio::from(
@@ -407,6 +411,18 @@ impl Gateway {
                 .contains("\"conectado\":true"),
             Err(_) => false,
         }
+    }
+
+    /// 101.4: confere agora e devolve o texto do relatório diário.
+    async fn relatorio(&self) -> String {
+        let r = self
+            .http
+            .post(self.url("/relatorio-diario"))
+            .send()
+            .await
+            .unwrap();
+        let v: Value = r.json().await.unwrap();
+        v["texto"].as_str().unwrap().to_string()
     }
 
     /// `kill -9` (no Windows, TerminateProcess).
@@ -993,4 +1009,130 @@ async fn evidencias_sobrevivem_ao_kill_e_adulteracao_aparece() {
         ver["invalidas"].to_string().contains("payload_hash"),
         "{ver}"
     );
+}
+
+/// Telegram de mentira: entrega as mensagens da `fila` e guarda os textos `enviadas`.
+#[derive(Clone, Default)]
+struct TelegramFalso {
+    fila: Arc<std::sync::Mutex<Vec<Value>>>,
+    enviadas: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl TelegramFalso {
+    async fn subir(&self) -> String {
+        use axum::routing::{any, get};
+        let app = Router::new()
+            .route(
+                "/botTOKEN/getUpdates",
+                get(|State(t): State<TelegramFalso>| async move {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    let v = std::mem::take(&mut *t.fila.lock().unwrap());
+                    Json(json!({"ok": true, "result": v}))
+                }),
+            )
+            .route(
+                "/botTOKEN/sendMessage",
+                post(
+                    |State(t): State<TelegramFalso>, Json(c): Json<Value>| async move {
+                        let texto = c["text"].as_str().unwrap_or_default().to_string();
+                        t.enviadas.lock().unwrap().push(texto);
+                        Json(json!({"ok": true, "result": {"message_id": 1}}))
+                    },
+                ),
+            )
+            .fallback(any(|| async { Json(json!({"ok": true, "result": true})) }))
+            .with_state(self.clone());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        url
+    }
+
+    fn chega(&self, id: i64, texto: &str) {
+        self.fila.lock().unwrap().push(json!({
+            "update_id": id,
+            "message": {"chat": {"id": 42}, "from": {"id": 7}, "text": texto}
+        }));
+    }
+
+    async fn esperar(&self, trecho: &str, gw: &Gateway) {
+        let inicio = Instant::now();
+        while !self
+            .enviadas
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|t| t.contains(trecho))
+        {
+            assert!(
+                inicio.elapsed() < Duration::from_secs(60),
+                "não chegou {trecho:?}: {:?} {}",
+                self.enviadas.lock().unwrap(),
+                gw.log()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// 101.2 e 101.4: o zylos cai antes de responder uma mensagem do Telegram. O relatório
+/// seguinte diz que ela ficou sem resposta; a respondida não entra na conta.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_mensagem_sem_resposta_aparece_no_relatorio() {
+    const AVISO: &str = "Mensagens: uma no telegram de";
+    let (f, mut gw, d) = cenario(false).await;
+    gw.matar();
+    let tg = TelegramFalso::default();
+    gw.extras = vec![
+        ("ZYLOS_TELEGRAM_TOKEN", "TOKEN".into()),
+        ("ZYLOS_TELEGRAM_BOT", "caos".into()),
+        ("ZYLOS_TELEGRAM_CHATS", "42".into()),
+        ("ZYLOS_TELEGRAM_API", tg.subir().await),
+    ];
+    gw.subir().await;
+    let codigo: Value = gw
+        .http
+        .post(gw.url("/canais/vinculos/codigo"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    tg.chega(
+        1,
+        &format!("/vincular {}", codigo["codigo"].as_str().unwrap()),
+    );
+    tg.esperar("agora age como", &gw).await;
+
+    f.pausa.store(Pausa::Modelo as u8, Ordering::SeqCst);
+    tg.chega(2, "registre k1");
+    esperar_sinal(&f).await;
+    gw.matar();
+
+    // Como se tivesse chegado há 20 minutos.
+    let livro = d.path().join(".zylos").join("mensagens_abertas.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&livro).unwrap()).unwrap();
+    for a in v["abertas"].as_object_mut().unwrap().values_mut() {
+        a["desde"] = json!(a["desde"].as_i64().unwrap() - 20 * 60);
+    }
+    std::fs::write(&livro, v.to_string()).unwrap();
+
+    gw.subir().await;
+    let relatorio = gw.relatorio().await;
+    assert!(relatorio.contains(AVISO), "{relatorio}");
+
+    // A seguinte é respondida e não entra na conta.
+    f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
+    tg.chega(3, "registre k1");
+    tg.esperar("fim", &gw).await;
+    let inicio = Instant::now();
+    loop {
+        let v: Value = serde_json::from_slice(&std::fs::read(&livro).unwrap()).unwrap();
+        if v["abertas"].as_object().unwrap().len() == 1 {
+            break;
+        }
+        assert!(inicio.elapsed() < Duration::from_secs(10), "{v}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

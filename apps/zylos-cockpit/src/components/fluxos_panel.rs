@@ -341,13 +341,25 @@ impl Rascunho {
     }
 }
 
+/// Anota o estado de um bloco. O que parou porque a pessoa cancelou não é falha.
+fn por_estado(estados: &mut HashMap<String, String>, no: &str, v: &Value) {
+    if let Some(e) = v["estado"].as_str() {
+        let e = if e == "falhou" && v["erro"] == "cancelado" {
+            "cancelado"
+        } else {
+            e
+        };
+        estados.insert(no.to_string(), e.to_string());
+    }
+}
+
 /// Aplica um evento da execução (`no`, `fim`, `estado`) ao estado de cada bloco.
 /// Devolve `true` quando a execução acabou.
 pub fn aplicar_evento(estados: &mut HashMap<String, String>, v: &Value) -> bool {
     match v["tipo"].as_str() {
         Some("no") => {
-            if let (Some(n), Some(e)) = (v["no"].as_str(), v["estado"].as_str()) {
-                estados.insert(n.to_string(), e.to_string());
+            if let Some(n) = v["no"].as_str() {
+                por_estado(estados, n, v);
             }
             false
         }
@@ -355,15 +367,59 @@ pub fn aplicar_evento(estados: &mut HashMap<String, String>, v: &Value) -> bool 
         _ => {
             // O registro inteiro (evento `estado` ou o GET da execução).
             if let Some(m) = v["nos"].as_object() {
-                for (k, x) in m {
-                    if let Some(e) = x["estado"].as_str() {
-                        estados.insert(k.clone(), e.to_string());
-                    }
+                for (n, x) in m {
+                    por_estado(estados, n, x);
                 }
             }
             v["situacao"].as_str().is_some_and(|s| s != "rodando")
         }
     }
+}
+
+/// Algum bloco está parado até alguém decidir em Aprovações?
+fn espera_pessoa(estados: &HashMap<String, String>) -> bool {
+    estados.values().any(|e| e == "esperando_pessoa")
+}
+
+/// Mostrar "Próximo passo"? No passo humano quem anda é a resposta em Aprovações.
+fn mostra_proximo(estados: &HashMap<String, String>, passo: bool) -> bool {
+    !espera_pessoa(estados) && (passo || estados.values().any(|e| e == "esperando"))
+}
+
+/// O erro a mostrar. Cancelar é escolha da pessoa, não erro.
+fn erro_da_execucao(v: &Value) -> Option<String> {
+    if v["situacao"] == "cancelado" {
+        return None;
+    }
+    v["erro"].as_str().map(str::to_string)
+}
+
+/// A execução mais nova que ainda roda (a lista vem da mais nova para a mais velha).
+fn que_ainda_roda(execucoes: &[Value]) -> Option<String> {
+    execucoes
+        .iter()
+        .find(|e| e["situacao"] == "rodando")
+        .and_then(|e| e["id"].as_str().map(str::to_string))
+}
+
+const ULTIMO_FLUXO: &str = "zylos_fluxo_aberto";
+
+fn sessao() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+/// Lembra o fluxo aberto nesta aba, para a pessoa achá-lo ao voltar de outra tela.
+fn lembrar_fluxo(id: Option<&str>) {
+    if let Some(s) = sessao() {
+        let _ = match id {
+            Some(id) => s.set_item(ULTIMO_FLUXO, id),
+            None => s.remove_item(ULTIMO_FLUXO),
+        };
+    }
+}
+
+fn fluxo_lembrado() -> Option<String> {
+    sessao()?.get_item(ULTIMO_FLUXO).ok().flatten()
 }
 
 /// O que dizer à pessoa quando a execução termina: (aviso, erro).
@@ -374,7 +430,7 @@ fn fim_da_execucao(eid: &str, v: &Value) -> (String, Option<String>) {
         Some("cancelado") => crate::tf!("Execução cancelada ({eid}).", "Run cancelled ({eid})."),
         _ => crate::tf!("A execução parou ({eid}).", "The run stopped ({eid})."),
     };
-    (aviso, v["erro"].as_str().map(str::to_string))
+    (aviso, erro_da_execucao(v))
 }
 
 fn txt(v: &Value) -> String {
@@ -387,14 +443,27 @@ mod navegador {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen::JsCast;
 
+    thread_local! {
+        /// A execução que a tela acompanha: uma por vez.
+        static ABERTO: std::cell::RefCell<Option<web_sys::EventSource>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Para de ouvir a execução acompanhada, se houver.
+    pub fn parar_de_acompanhar() {
+        if let Some(es) = ABERTO.with(|a| a.borrow_mut().take()) {
+            es.close();
+        }
+    }
+
     /// Escuta os eventos da execução e pinta os blocos; no fim chama `terminou`
-    /// com o evento que encerrou.
+    /// com o evento que encerrou. Deixa de ouvir a execução anterior.
     pub fn acompanhar(
         fluxo: &str,
         eid: &str,
         estados: RwSignal<HashMap<String, String>>,
         terminou: impl Fn(&Value) + 'static,
     ) -> Result<(), String> {
+        parar_de_acompanhar();
         let base = crate::gateway_config::gateway_base().ok_or("gateway não configurado")?;
         let url = crate::auth::authed_url(&crate::gateway_config::join_url(
             &base,
@@ -425,12 +494,16 @@ mod navegador {
             let _ = es.add_event_listener_with_callback(nome, ouvir.as_ref().unchecked_ref());
         }
         ouvir.forget();
+        ABERTO.with(|a| *a.borrow_mut() = Some(es));
         Ok(())
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-use navegador::acompanhar;
+use navegador::{acompanhar, parar_de_acompanhar};
+
+#[cfg(not(target_arch = "wasm32"))]
+fn parar_de_acompanhar() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn acompanhar(
@@ -480,7 +553,12 @@ pub fn PainelFluxos() -> impl IntoView {
     let entradas = RwSignal::new("{}".to_string());
     // Passo a passo (F25.1b): a execução para antes de cada nó até "Próximo passo".
     let passo = RwSignal::new(false);
-    let exec_atual = RwSignal::new(None::<String>);
+    // (fluxo, execução) em andamento.
+    let exec_atual = RwSignal::new(None::<(String, String)>);
+    // A execução em andamento é do fluxo aberto? (a pessoa pode ter aberto outro no meio)
+    let rodando_aqui = Memo::new(move |_| {
+        exec_atual.with(|e| rascunho.with(|r| e.as_ref().is_some_and(|(f, _)| *f == r.id)))
+    });
     let config_txt = RwSignal::new(String::new());
     let importar_txt = RwSignal::new(String::new());
     let exportado = RwSignal::new(None::<String>);
@@ -496,25 +574,78 @@ pub fn PainelFluxos() -> impl IntoView {
         });
     };
     carregar_lista();
+    on_cleanup(parar_de_acompanhar);
 
-    let carregar_extras = move |id: String| {
-        wasm_bindgen_futures::spawn_local(async move {
-            if let Ok(v) = crate::gateway_http::get_json::<Value>(&caminho(&id, "/execucoes")).await
-            {
+    // O fluxo `id` é o aberto? Falso também se a pessoa já saiu da tela.
+    let aberto = move |id: &str| {
+        rascunho
+            .try_with_untracked(|r| r.id == id)
+            .unwrap_or_default()
+    };
+    let carregar_execucoes = move |id: String| async move {
+        if let Ok(v) = crate::gateway_http::get_json::<Value>(&caminho(&id, "/execucoes")).await {
+            // A pessoa pode ter aberto outro fluxo enquanto a resposta vinha.
+            if aberto(&id) {
                 execucoes.set(v["execucoes"].as_array().cloned().unwrap_or_default());
             }
+        }
+    };
+    let carregar_extras = move |id: String| {
+        wasm_bindgen_futures::spawn_local(async move {
+            carregar_execucoes(id.clone()).await;
             if let Ok(v) = crate::gateway_http::get_json::<Value>(&caminho(&id, "/versoes")).await {
                 versoes.set(v["versoes"].as_array().cloned().unwrap_or_default());
             }
         });
     };
 
+    // Mostra uma execução em andamento: pinta os blocos e traz o botão de cancelar e o aviso.
+    let seguir = move |id: String, eid: String| {
+        estados.set(HashMap::new());
+        falha.set(None);
+        exec_atual.set(Some((id.clone(), eid.clone())));
+        let executando = crate::tf!("Executando ({eid})…", "Running ({eid})…");
+        aviso.set(Some(executando.clone()));
+        let (id2, eid2) = (id.clone(), eid.clone());
+        let terminou = move |v: &Value| {
+            // Se a pessoa já abriu outra coisa, o aviso dela fica.
+            if aviso.get_untracked().as_ref() == Some(&executando) {
+                let (texto, erro) = fim_da_execucao(&eid2, v);
+                aviso.set(Some(texto));
+                if erro.is_some() {
+                    falha.set(erro);
+                }
+            }
+            if exec_atual.get_untracked() == Some((id2.clone(), eid2.clone())) {
+                exec_atual.set(None);
+            }
+            carregar_extras(id2.clone());
+        };
+        if let Err(e) = acompanhar(&id, &eid, estados, terminou) {
+            falha.set(Some(e));
+        }
+    };
+    let deixar_de_seguir = move || {
+        parar_de_acompanhar();
+        exec_atual.set(None);
+    };
+
+    // Conta as aberturas: se a resposta de uma chega depois de a pessoa pedir outra, não vale.
+    let pedido_n = RwSignal::new(0u32);
     let abrir = move |id: String, v: Option<u64>| {
+        pedido_n.update(|n| *n += 1);
+        let meu = pedido_n.get_untracked();
         wasm_bindgen_futures::spawn_local(async move {
             let q = v.map(|n| format!("?versao={n}")).unwrap_or_default();
-            match crate::gateway_http::get_json::<Value>(&caminho(&id, &q)).await {
+            let resposta = crate::gateway_http::get_json::<Value>(&caminho(&id, &q)).await;
+            if pedido_n.try_get_untracked() != Some(meu) {
+                return;
+            }
+            match resposta {
                 Ok(f) => match Rascunho::de_json(&f) {
                     Ok(r) => {
+                        deixar_de_seguir();
+                        lembrar_fluxo(Some(&id));
                         versao.set(f["versao"].as_u64().unwrap_or(0));
                         rascunho.set(r);
                         gravado.set(true);
@@ -526,6 +657,13 @@ pub fn PainelFluxos() -> impl IntoView {
                                 .as_str()
                                 .map(|w| format!("Webhook: POST {w}")),
                         );
+                        carregar_execucoes(id.clone()).await;
+                        // Ainda roda, e a pessoa não mandou executar nem abriu outro: retoma.
+                        if exec_atual.try_get_untracked() == Some(None) && aberto(&id) {
+                            if let Some(eid) = execucoes.with_untracked(|l| que_ainda_roda(l)) {
+                                seguir(id.clone(), eid);
+                            }
+                        }
                         carregar_extras(id);
                     }
                     Err(e) => falha.set(Some(e)),
@@ -545,6 +683,10 @@ pub fn PainelFluxos() -> impl IntoView {
             }
         }
     });
+    // Voltou de outra tela (ou recarregou a página): reabre o fluxo que estava aberto.
+    if let Some(id) = fluxo_lembrado() {
+        abrir(id, None);
+    }
 
     let salvar = move |_| {
         let r = rascunho.get_untracked();
@@ -559,6 +701,7 @@ pub fn PainelFluxos() -> impl IntoView {
             };
             match res {
                 Ok(v) => {
+                    lembrar_fluxo(Some(&r.id));
                     gravado.set(true);
                     versao.set(v["versao"].as_u64().unwrap_or(0));
                     aviso.set(Some(crate::tf!(
@@ -636,24 +779,12 @@ pub fn PainelFluxos() -> impl IntoView {
             match crate::gateway_http::post_json::<Value, Value>(&c, &corpo).await {
                 Ok(v) => {
                     let eid = txt(&v["execucao_id"]);
-                    exec_atual.set(Some(eid.clone()));
-                    let executando = crate::tf!("Executando ({eid})…", "Running ({eid})…");
-                    aviso.set(Some(executando.clone()));
-                    let (id2, eid2) = (id.clone(), eid.clone());
-                    let terminou = move |v: &Value| {
-                        // Se a pessoa já abriu outra coisa, o aviso dela fica.
-                        if aviso.get_untracked().as_ref() == Some(&executando) {
-                            let (texto, erro) = fim_da_execucao(&eid2, v);
-                            aviso.set(Some(texto));
-                            if erro.is_some() {
-                                falha.set(erro);
-                            }
-                        }
-                        carregar_extras(id2.clone());
-                    };
-                    if let Err(e) = acompanhar(&id, &eid, estados, terminou) {
-                        falha.set(Some(e));
+                    if !aberto(&id) {
+                        return;
                     }
+                    seguir(id.clone(), eid);
+                    // A anterior, se ainda roda, continua ao alcance na lista de execuções.
+                    carregar_extras(id);
                 }
                 Err(e) => falha.set(Some(crate::ui_error::user_message(&e))),
             }
@@ -661,8 +792,7 @@ pub fn PainelFluxos() -> impl IntoView {
     };
 
     let proximo = move |_| {
-        let id = rascunho.get_untracked().id;
-        let Some(eid) = exec_atual.get_untracked() else {
+        let Some((id, eid)) = exec_atual.get_untracked() else {
             return;
         };
         wasm_bindgen_futures::spawn_local(async move {
@@ -672,7 +802,24 @@ pub fn PainelFluxos() -> impl IntoView {
             );
             if let Err(e) = crate::gateway_http::post_json::<Value, Value>(&c, &json!({})).await {
                 falha.set(Some(crate::ui_error::user_message(&e)));
-                exec_atual.set(None);
+            }
+        });
+    };
+
+    let cancelar = move |_| {
+        let Some((id, eid)) = exec_atual.get_untracked() else {
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let c = caminho(
+                &id,
+                &format!("/execucoes/{}/cancelar", crate::auth::url_encode(&eid)),
+            );
+            // O fim chega pelos eventos, com o aviso de cancelada. Se ela acabou antes do
+            // clique, a recusa não interessa mais.
+            let r = crate::gateway_http::post_json::<Value, Value>(&c, &json!({})).await;
+            if let (Err(e), true) = (r, exec_atual.get_untracked() == Some((id, eid))) {
+                falha.set(Some(crate::ui_error::user_message(&e)));
             }
         });
     };
@@ -685,6 +832,14 @@ pub fn PainelFluxos() -> impl IntoView {
                 &format!("/execucoes/{}", crate::auth::url_encode(&eid)),
             );
             if let Ok(v) = crate::gateway_http::get_json::<Value>(&c).await {
+                if !aberto(&id) {
+                    return;
+                }
+                if v["situacao"] == "rodando" {
+                    seguir(id, eid);
+                    return;
+                }
+                deixar_de_seguir();
                 let mut m = HashMap::new();
                 aplicar_evento(&mut m, &v);
                 estados.set(m);
@@ -694,9 +849,7 @@ pub fn PainelFluxos() -> impl IntoView {
                     txt(&v["origem"]),
                     v.get("saidas").map(|s| s.to_string()).unwrap_or_default()
                 )));
-                if let Some(e) = v["erro"].as_str() {
-                    falha.set(Some(e.to_string()));
-                }
+                falha.set(erro_da_execucao(&v));
             }
         });
     };
@@ -759,6 +912,9 @@ pub fn PainelFluxos() -> impl IntoView {
             &format!("fluxo-{n}"),
             &crate::tf!("Fluxo {n}", "Flow {n}"),
         ));
+        pedido_n.update(|n| *n += 1);
+        deixar_de_seguir();
+        lembrar_fluxo(None);
         gravado.set(false);
         selecionado.set(None);
         estados.set(HashMap::new());
@@ -774,6 +930,7 @@ pub fn PainelFluxos() -> impl IntoView {
                 .await
             {
                 Ok(_) => {
+                    lembrar_fluxo(None);
                     gravado.set(false);
                     aviso.set(Some(crate::tf!(
                         "Fluxo {id} apagado (fica em .apagados no gateway).",
@@ -1057,6 +1214,14 @@ pub fn PainelFluxos() -> impl IntoView {
             <div class="fluxo-centro">
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
                 {move || aviso.get().map(|f| view! { <p class="muted" role="status">{f}</p> })}
+                {move || (rodando_aqui.get() && estados.with(espera_pessoa)).then(|| view! {
+                    <div class="timeline-row fluxo-espera" role="status">
+                        <span>{crate::t!("O fluxo está parado, esperando a sua resposta.", "The flow is paused, waiting for your answer.")}</span>
+                        <button class="btn btn-primary btn-sm" on:click=move |_| crate::nativo::pedir_abertura("aprovacoes", "")>
+                            {crate::t!("Responder em Aprovações", "Answer in Approvals")}
+                        </button>
+                    </div>
+                })}
                 <div class="timeline-row">
                     <input class="input input-sm" aria-label={crate::t!("Id do fluxo", "Flow id")} title={crate::t!("Id (a-z, 0-9, - e _)", "Id (a-z, 0-9, - and _)")}
                         prop:value=move || rascunho.get().id
@@ -1095,12 +1260,15 @@ pub fn PainelFluxos() -> impl IntoView {
                     <textarea class="input mono" rows="2" aria-label={crate::t!("Entradas da execução (JSON)", "Run inputs (JSON)")}
                         prop:value=move || entradas.get() on:input=move |ev| entradas.set(event_target_value(&ev)) />
                     <button class="btn btn-primary" on:click=executar>{crate::t!("Executar", "Run")}</button>
+                    {move || rodando_aqui.get().then(|| view! {
+                        <button class="btn" on:click=cancelar>{crate::t!("Cancelar execução", "Cancel run")}</button>
+                    })}
                     <label class="muted">
                         <input type="checkbox" prop:checked=move || passo.get()
                             on:change=move |ev| passo.set(event_target_checked(&ev)) />
                         {crate::t!(" Passo a passo", " Step by step")}
                     </label>
-                    {move || (passo.get() && exec_atual.get().is_some()).then(|| view! {
+                    {move || (rodando_aqui.get() && estados.with(|m| mostra_proximo(m, passo.get()))).then(|| view! {
                         <button class="btn btn-sm" on:click=proximo>{crate::t!("Próximo passo", "Next step")}</button>
                     })}
                 </div>
@@ -1185,6 +1353,64 @@ mod tests {
         );
         assert!(aviso.contains("falhou"), "{aviso}");
         assert_eq!(erro.as_deref(), Some("o bot não existe"));
+    }
+
+    #[test]
+    fn cancelar_nao_vira_falha() {
+        let (aviso, erro) = fim_da_execucao(
+            "e1",
+            &json!({"tipo": "fim", "situacao": "cancelado", "erro": "pessoa: cancelado"}),
+        );
+        assert!(aviso.contains("cancelada"), "{aviso}");
+        assert_eq!(erro, None);
+        let mut m = HashMap::new();
+        aplicar_evento(
+            &mut m,
+            &json!({"tipo": "no", "no": "pessoa", "estado": "falhou", "erro": "cancelado"}),
+        );
+        aplicar_evento(
+            &mut m,
+            &json!({"tipo": "no", "no": "bot", "estado": "falhou", "erro": "sem chave"}),
+        );
+        assert_eq!(
+            (m["pessoa"].as_str(), m["bot"].as_str()),
+            ("cancelado", "falhou")
+        );
+    }
+
+    #[test]
+    fn retoma_a_execucao_mais_nova_que_ainda_roda() {
+        let l = [
+            json!({"id": "e3", "situacao": "ok"}),
+            json!({"id": "e2", "situacao": "rodando"}),
+            json!({"id": "e1", "situacao": "rodando"}),
+        ];
+        assert_eq!(que_ainda_roda(&l).as_deref(), Some("e2"));
+        assert_eq!(que_ainda_roda(&l[..1]), None);
+    }
+
+    #[test]
+    fn proximo_passo_some_no_passo_humano() {
+        let m = |e: &str| HashMap::from([("a".to_string(), e.to_string())]);
+        assert!(mostra_proximo(&m("ok"), true));
+        assert!(
+            mostra_proximo(&m("esperando"), false),
+            "retomada sem a caixa marcada"
+        );
+        assert!(!mostra_proximo(&m("ok"), false));
+        assert!(!mostra_proximo(&m("esperando_pessoa"), true));
+    }
+
+    #[test]
+    fn so_o_passo_humano_pede_resposta() {
+        let mut m = HashMap::new();
+        let mut no = |e: &str| {
+            aplicar_evento(&mut m, &json!({"tipo": "no", "no": "aprovar", "estado": e}));
+            espera_pessoa(&m)
+        };
+        assert!(!no("esperando"), "passo a passo não é Aprovações");
+        assert!(no("esperando_pessoa"));
+        assert!(!no("ok"));
     }
 
     #[test]

@@ -97,7 +97,6 @@ ambiente apps/zylos-gateway/src/execucoes_api.rs
 ambiente apps/zylos-gateway/src/federation_api.rs
 ambiente apps/zylos-gateway/src/ferramentas_api.rs
 ambiente apps/zylos-gateway/src/files_api.rs
-pasta apps/zylos-gateway/src/gatilhos_api.rs
 ambiente apps/zylos-gateway/src/gatilhos_evento.rs
 ambiente apps/zylos-gateway/src/hermes_security_api.rs
 ambiente apps/zylos-gateway/src/identidade.rs

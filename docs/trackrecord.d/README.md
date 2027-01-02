@@ -14,6 +14,12 @@ e renomeie quando o PR abrir.
 
 - O arquivo segue o mesmo formato das entradas do TRACKRECORD: um título `### AAAA-MM-DD — <fase/item>: <resumo>`
   e os itens com o status (✅ / 🟡 / ❌) e a evidência (testes, medições).
+- Três linhas dizem como foi feito, uma vez por arquivo. `cargo xtask trackrecord` avisa, sem
+  reprovar, quando falta uma ou quando o revisor é quem escreveu:
+  - `- escrito por:` o modelo que escreveu;
+  - `- revisado por:` outro modelo, e quantos achados se confirmaram;
+  - `- mordida:` o teste que falhou antes do conserto e a mensagem dele, ou por que não se aplica.
+  Com partes de autores diferentes, repita o par escrito/revisado, uma vez por parte e na ordem.
 - Não edite `docs/TRACKRECORD.md` direto no seu PR.
 - Nada de segredos nem caminhos do PC pessoal: o repositório é público.
 
