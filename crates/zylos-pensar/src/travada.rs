@@ -22,12 +22,6 @@ const A_CADA: usize = 200;
 const JANELA: usize = VEZES * TRECHO_MAX;
 /// O `finish_reason` que o zylos põe no lugar do fim que não chegou.
 pub(crate) const MOTIVO: &str = "zylos_repetindo";
-/// `0` desliga a parada.
-const VAR: &str = "ZYLOS_PENSAR_PARAR_REPETICAO";
-
-pub(crate) fn ligada() -> bool {
-    std::env::var(VAR).map_or(true, |v| v.trim() != "0")
-}
 
 /// O menor trecho que se repete até o fim da `cauda`, se ela está travada.
 fn repete(cauda: &[char]) -> Option<usize> {

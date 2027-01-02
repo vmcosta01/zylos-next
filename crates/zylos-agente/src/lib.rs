@@ -259,8 +259,32 @@ const AVISO_TRAVADA: &str = "[aviso do zylos] Sua última resposta foi interromp
 /// Até este tamanho, uma frase cortada logo no começo pode sair da resposta (324).
 const FRASE_CORTADA_CURTA: usize = 200;
 
-/// Só um começo de frase curto, e a resposta seguinte não o continua: o modelo recomeçou do zero.
+/// Quantas letras iguais no começo mostram que a resposta seguinte é a mesma, de novo (302).
+const COMECO_REPETIDO: usize = 40;
+
+/// A resposta seguinte repete o começo da cortada, e não é mais curta. Linhas de lista ou de tabela
+/// costumam começar iguais: nelas, só vale se a repetição passar da primeira linha.
+fn repete_o_comeco(antes: &str, depois: &str) -> bool {
+    let antes = antes.trim_start();
+    let iguais: String = antes
+        .chars()
+        .zip(depois.chars())
+        .take_while(|(a, d)| a == d)
+        .map(|(a, _)| a)
+        .collect();
+    let item = antes.starts_with(|c: char| c.is_ascii_digit() || "-|#>•".contains(c))
+        || antes.starts_with("* ");
+    iguais.chars().count() >= COMECO_REPETIDO
+        && (!item || iguais.contains('\n'))
+        && depois.len() >= antes.len()
+}
+
+/// O modelo recomeçou do zero: repetiu o começo, ou a cortada é só um começo de frase curto que a
+/// resposta seguinte não continua.
 fn recomecou(antes: &str, depois: &str) -> bool {
+    if repete_o_comeco(antes, depois) {
+        return true;
+    }
     antes.chars().count() <= FRASE_CORTADA_CURTA
         && antes.contains(' ')
         && !antes.contains('\n')
@@ -4381,6 +4405,9 @@ impl Agente {
             if resposta.chamadas.is_empty() && !cortado.is_empty() {
                 texto = emendar(&std::mem::take(&mut cortado), &texto);
                 truncadas = 0;
+            }
+            if resposta.chamadas.is_empty() {
+                travadas = 0;
             }
             if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
                 // F25.1l: antes de aceitar "terminei", roda os testes se houve edição.

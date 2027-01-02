@@ -68,6 +68,10 @@ pub trait Repositorio: Bancada {
         let _ = sha;
         None
     }
+    /// Os commits que esta fila fez (pelo sha anotado antes do envio).
+    fn commits_feitos(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
     /// 85.7: desfaz só o conserto e confere que o teste novo falha sem ele e passa com ele.
     fn provar_teste(&self, pr: &Pr) -> Prova {
         let _ = pr;
@@ -94,6 +98,9 @@ pub trait Repositorio: Bancada {
 impl Repositorio for GitLocal {
     fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit> {
         GitLocal::atualizar_ramo(self, pr)
+    }
+    fn commits_feitos(&self) -> BTreeSet<String> {
+        GitLocal::commits_feitos(self)
     }
     fn reverter(&self, merges: &[(u64, String)]) -> Result<String, ErroGit> {
         GitLocal::reverter(self, merges)
@@ -946,6 +953,7 @@ async fn rodar_dentro(
     }
 
     let autores = cfg.autores();
+    let feitos = repo.commits_feitos();
     // Lido do principal, não do PR: um bot não desliga as regras apagando o documento.
     let tem_documento = match &master_sha {
         Some(sha) => repo
@@ -961,7 +969,18 @@ async fn rodar_dentro(
     let mut com_erro: BTreeMap<u64, String> = BTreeMap::new();
     for pr in &prs {
         let commits = match forja.autores_commits(pr.numero).await {
-            Ok(c) => c,
+            // Commit que esta fila fez (carimbo, reversão, atualização do ramo) não tem conta do
+            // GitHub; vale como do zylos pelo sha, que ninguém de fora consegue imitar.
+            Ok(c) => c
+                .into_iter()
+                .map(|(sha, autor)| {
+                    if feitos.contains(&sha) {
+                        cfg.login_zylos.clone()
+                    } else {
+                        autor
+                    }
+                })
+                .collect::<Vec<_>>(),
             Err(e) => {
                 r.erros
                     .push(format!("#{}: não li os commits: {e}", pr.numero));
@@ -2523,6 +2542,8 @@ mod testes_trem {
         apagados: Mutex<Vec<String>>,
         abertos: Mutex<Vec<String>>,
         nao_abre: std::sync::atomic::AtomicBool,
+        /// (sha, autor) do commit dos PRs; sem nada, é do dono.
+        commit: Option<(String, String)>,
     }
 
     #[async_trait]
@@ -2536,8 +2557,9 @@ mod testes_trem {
         async fn arquivos(&self, _n: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
             Ok(self.arquivos.clone())
         }
-        async fn autores_commits(&self, _n: u64) -> Result<Vec<String>, ErroForja> {
-            Ok(vec!["dono".into()])
+        async fn autores_commits(&self, _n: u64) -> Result<Vec<(String, String)>, ErroForja> {
+            let dono = ("c1".to_string(), "dono".to_string());
+            Ok(vec![self.commit.clone().unwrap_or(dono)])
         }
         async fn checks(&self, sha: &str) -> Result<Vec<Check>, ErroForja> {
             Ok(self.checks.get(sha).cloned().unwrap_or_default())
@@ -2741,6 +2763,9 @@ mod testes_trem {
         fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
             Ok(String::new())
         }
+        fn commits_feitos(&self) -> BTreeSet<String> {
+            BTreeSet::from(["da-fila".to_string()])
+        }
         fn carimbar(
             &self,
             prs: &[(u64, String)],
@@ -2796,6 +2821,37 @@ mod testes_trem {
         let r = rodar(amb, estado, &cfg, "2026-12-12T03:00:00Z").await;
         assert_eq!(r.mesclados, Vec::from_iter(entra), "{:?}", r.erros);
         r
+    }
+
+    /// Defeito 349: a fila recusava o próprio PR de registro. Vale o sha que ela anotou, e não
+    /// o nome do autor, que qualquer um escreve.
+    #[tokio::test]
+    async fn commit_da_propria_fila_entra_e_o_imitado_nao() {
+        for (sha, entra) in [("da-fila", true), ("de-outro", false)] {
+            let mut f = base();
+            f.prs[0].autor = "zylos-bot".into();
+            f.commit = Some((sha.into(), "zylos (sem conta do GitHub)".into()));
+            let amb = Ambiente {
+                forja: &f,
+                repo: &mut RepoCarimbo { recusa: vec![] },
+                avisos: &SemAvisos,
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: None,
+            };
+            let r = rodar(
+                amb,
+                &mut Estado::default(),
+                &config(),
+                "2026-12-12T03:00:00Z",
+            )
+            .await;
+            let de_fora = r
+                .fora_da_fila
+                .iter()
+                .any(|(_, m)| m.contains("lista de autores"));
+            assert_eq!(de_fora, !entra, "{sha}: {r:?}");
+        }
     }
 
     /// Defeito 251: o PR cujo carimbo não saiu ficava para sempre fora do CHANGELOG.

@@ -3546,6 +3546,23 @@ async fn resposta_travada_sai_da_conversa_e_o_modelo_tenta_de_novo() {
     assert!(!vistos[1].iter().any(|m| tem_texto(m, "de novo")));
 }
 
+/// Uma resposta boa no meio zera a conta: a segunda travada ainda ganha o aviso.
+#[tokio::test]
+async fn resposta_boa_entre_duas_travadas_zera_a_conta() {
+    let c = Roteiro::com(vec![
+        travada(),
+        texto("Entendi o pedido. Vou rodar os testes agora para conferir."),
+        travada(),
+        texto("pronto"),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("pronto"));
+}
+
 #[tokio::test]
 async fn resposta_travada_duas_vezes_falha_dizendo_por_que() {
     let c = Roteiro::com(vec![cortada("parte boa"), travada(), travada()]);
@@ -3614,6 +3631,33 @@ async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
     let a = Agente::novo(c, Registro::com_embutidas());
     let e = a.executar(pedido("x"), CancellationToken::new()).await;
     assert!(e.resposta.unwrap().contains("2025\n\n- Relatório"));
+}
+
+/// 302: o modelo escreveu o parágrafo de novo, com outras palavras no meio, em vez de continuar.
+#[tokio::test]
+async fn resposta_que_recomeca_do_inicio_fica_no_lugar_da_cortada() {
+    let emendada = |antes: &'static str, depois: &'static str| async move {
+        let c = Roteiro::com(vec![cortada(antes), texto(depois)]);
+        let a = Agente::novo(c, Registro::com_embutidas());
+        let e = a.executar(pedido("x"), CancellationToken::new()).await;
+        e.resposta.unwrap()
+    };
+    let inteira =
+        "Usucapião é a forma de adquirir a propriedade pela posse longa, mansa e contínua.";
+    let r = emendada(
+        "Usucapião é a forma de adquirir a propriedade pelo uso,",
+        inteira,
+    )
+    .await;
+    assert_eq!(r, inteira);
+
+    // Dois itens de lista parecidos não são a mesma resposta.
+    let r = emendada(
+        "- Intimação da parte autora para se manifestar: 05/03",
+        "- Intimação da parte autora para se manifestar: 06/04 e 07/05",
+    )
+    .await;
+    assert!(r.contains("05/03") && r.contains("06/04"), "{r}");
 }
 
 /// 164: relatório que sai em dois pedaços é conferido inteiro, e o que volta para corrigir não

@@ -387,6 +387,11 @@ impl BancoLocal for PastaDbf {
     fn impressao(&self) -> &str {
         &self.impressao
     }
+
+    /// Só nome, tamanho e data de cada `.dbf`; o memo (`.fpt`, `.dbt`) fica de fora.
+    fn impressao_cobre_o_conteudo(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

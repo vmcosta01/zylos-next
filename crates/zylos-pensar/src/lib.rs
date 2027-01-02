@@ -11,6 +11,7 @@ pub mod bots;
 pub mod cache;
 pub mod chaves;
 pub mod ciclo_local;
+mod conferir_chaves;
 pub mod config_inteira;
 pub mod conversa;
 mod corpo;
@@ -41,6 +42,7 @@ pub mod supervisao;
 pub mod texto;
 mod travada;
 
+pub use conferir_chaves::conferir_chaves;
 /// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
 pub use reqwest;
 
@@ -82,6 +84,12 @@ pub fn casa_zylos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         .filter(|s| !s.trim().is_empty())
         .map(|c| PathBuf::from(c).join(".zylos"))
         .unwrap_or_else(|| PathBuf::from(".zylos"))
+}
+
+/// A resposta que trava repetindo é interrompida, a não ser com
+/// `ZYLOS_PENSAR_PARAR_REPETICAO=0`.
+pub(crate) fn parar_repeticao() -> bool {
+    std::env::var("ZYLOS_PENSAR_PARAR_REPETICAO").map_or(true, |v| v.trim() != "0")
 }
 
 /// Onde ficam as coisas.
@@ -584,22 +592,7 @@ pub async fn testar_chave(
         }
         Err(e) => return Err(e),
     };
-    Ok(
-        match linguas::listar_modelos(cliente, provedor, &chave, cfg.tempo_limite).await {
-            Ok(_) => TesteChave::Aceita { provedor: nome },
-            Err(ErroProvedor::Recusou { status, trecho, .. }) if matches!(status, 401 | 403) => {
-                TesteChave::Recusada {
-                    provedor: nome,
-                    status,
-                    trecho,
-                }
-            }
-            Err(e) => TesteChave::NaoConferida {
-                provedor: nome,
-                motivo: erro_do_provedor(e).to_string(),
-            },
-        },
-    )
+    Ok(conferir_chaves::testar_com(cliente, provedor, &chave, cfg.tempo_limite).await)
 }
 
 /// Erro do provedor na forma que o resto do zylos mostra.

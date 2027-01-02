@@ -422,12 +422,14 @@ pub fn pedido_de_aprovacao(
     let mut arguments = origem;
     arguments["ferramenta"] = json!(perfil.nome);
     arguments["argumentos"] = args.clone();
+    let (summary, arguments_json) =
+        crate::caixa_aprovacoes::a_mostra(&resumo, &arguments.to_string());
     CreateApprovalRequest {
         bot_id: bot.to_string(),
         tool_name: perfil.nome.clone(),
         action_category: categoria.to_string(),
-        summary: resumo,
-        arguments_json: arguments.to_string(),
+        summary,
+        arguments_json,
         expires_in_seconds: Some(prazo.as_secs()),
         tenant: Some(quem.tenant.clone()),
         dono: Some(quem.dono.clone()),

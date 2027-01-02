@@ -25,6 +25,9 @@ const QUADRO: u32 = 4096;
 /// Maior pedaço num pedido (8 s); o gateway aceita 10.
 const MAX_PEDACO: usize = 16_000 * 8;
 const INTERVALO_MS: u32 = 250;
+/// Na conversa, um vigésimo de segundo por entrega: a voz do bot tem de baixar na hora.
+const QUADRO_CONVERSA: u32 = 1024;
+const INTERVALO_CONVERSA_MS: u32 = 80;
 
 /// Por que o ditado do zylos não começou.
 #[derive(Debug, PartialEq, Eq)]
@@ -34,12 +37,13 @@ pub enum Falta {
     Outro(String),
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
-enum Aviso {
+pub enum Aviso {
     Final { texto: String, duvidoso: bool },
     Provisorio { texto: String },
     Fim,
+    Voz { falando: bool },
     Erro { mensagem: String },
 }
 
@@ -71,7 +75,7 @@ impl Falado {
                 self.provisorio.clear();
             }
             Aviso::Provisorio { texto } => self.provisorio = texto,
-            Aviso::Fim => {}
+            Aviso::Voz { .. } | Aviso::Fim => {}
             Aviso::Erro { mensagem } => return Err(mensagem),
         }
         Ok(())
@@ -117,9 +121,14 @@ fn sem_microfone(_: JsValue) -> Falta {
 }
 
 impl Microfone {
-    async fn abrir(som: Rc<RefCell<Vec<i16>>>) -> Result<Self, Falta> {
+    async fn abrir(som: Rc<RefCell<Vec<i16>>>, quadro: u32) -> Result<Self, Falta> {
         let pedido = MediaStreamConstraints::new();
-        pedido.set_audio(&JsValue::TRUE);
+        // O cancelador de eco do navegador tira do som a voz do próprio bot.
+        let audio = js_sys::Object::new();
+        for o_que in ["echoCancellation", "noiseSuppression", "autoGainControl"] {
+            let _ = js_sys::Reflect::set(&audio, &o_que.into(), &JsValue::TRUE);
+        }
+        pedido.set_audio(&audio);
         let promessa = web_sys::window()
             .ok_or(JsValue::NULL)
             .and_then(|w| w.navigator().media_devices())
@@ -129,13 +138,17 @@ impl Microfone {
             .await
             .map_err(sem_microfone)?
             .unchecked_into();
-        Self::ligar(&fluxo, som).map_err(|e| {
+        Self::ligar(&fluxo, som, quadro).map_err(|e| {
             soltar(&fluxo);
             sem_microfone(e)
         })
     }
 
-    fn ligar(fluxo: &MediaStream, som: Rc<RefCell<Vec<i16>>>) -> Result<Self, JsValue> {
+    fn ligar(
+        fluxo: &MediaStream,
+        som: Rc<RefCell<Vec<i16>>>,
+        quadro: u32,
+    ) -> Result<Self, JsValue> {
         // O navegador converte o som para a taxa que o modelo espera.
         let opcoes = AudioContextOptions::new();
         opcoes.set_sample_rate(TAXA);
@@ -143,7 +156,7 @@ impl Microfone {
         let fonte = contexto.create_media_stream_source(fluxo)?;
         // O AudioWorklet, mais novo, exigiria um arquivo JavaScript à parte.
         let no = contexto
-            .create_script_processor_with_buffer_size_and_number_of_input_channels_and_number_of_output_channels(QUADRO, 1, 1)?;
+            .create_script_processor_with_buffer_size_and_number_of_input_channels_and_number_of_output_channels(quadro, 1, 1)?;
         let ao_som =
             Closure::<dyn FnMut(AudioProcessingEvent)>::new(move |ev: AudioProcessingEvent| {
                 let quadro = ev
@@ -194,7 +207,53 @@ impl Ouvido {
         ao_texto: impl Fn(&str) + 'static,
         ao_parar: impl Fn(Option<String>) + 'static,
     ) -> Result<Self, Falta> {
-        let aberta: Aberta = post_json_detalhado_http("/api/v1/ouvir", &json!({}))
+        let mut falado = Falado::default();
+        Self::abrir_como(&json!({}), QUADRO, INTERVALO_MS, ao_parar, move |avisos| {
+            let aplicado = avisos.into_iter().try_for_each(|a| falado.aplicar(a));
+            ao_texto(&falado.texto());
+            aplicado
+        })
+        .await
+    }
+
+    /// Abre a escuta de uma conversa por voz (F102): os avisos chegam um a um e mais depressa,
+    /// com [`Aviso::Voz`] quando a pessoa começa e para de falar.
+    pub async fn conversar(
+        mut ao_aviso: impl FnMut(Aviso) + 'static,
+        ao_parar: impl Fn(Option<String>) + 'static,
+    ) -> Result<Self, Falta> {
+        let corpo = json!({ "conversa": true });
+        Self::abrir_como(
+            &corpo,
+            QUADRO_CONVERSA,
+            INTERVALO_CONVERSA_MS,
+            ao_parar,
+            move |avisos| {
+                avisos.into_iter().try_for_each(|a| match a {
+                    Aviso::Erro { mensagem } => Err(mensagem),
+                    a => {
+                        ao_aviso(a);
+                        Ok(())
+                    }
+                })
+            },
+        )
+        .await
+    }
+
+    /// O microfone aberto, para o desenho das barras não abrir outro.
+    pub fn fluxo(&self) -> Option<MediaStream> {
+        self.0.microfone.borrow().as_ref().map(|m| m.fluxo.clone())
+    }
+
+    async fn abrir_como(
+        corpo: &serde_json::Value,
+        quadro: u32,
+        intervalo: u32,
+        ao_parar: impl Fn(Option<String>) + 'static,
+        ao_avisos: impl FnMut(Vec<Aviso>) -> Result<(), String> + 'static,
+    ) -> Result<Self, Falta> {
+        let aberta: Aberta = post_json_detalhado_http("/api/v1/ouvir", corpo)
             .await
             .map_err(|e| match e.status {
                 Some(503 | 404) => Falta::SemMotor,
@@ -202,7 +261,7 @@ impl Ouvido {
             })?;
         let som = Rc::new(RefCell::new(Vec::new()));
         // Microfone negado: a escuta aberta vence sozinha no gateway.
-        let microfone = Microfone::abrir(som.clone()).await?;
+        let microfone = Microfone::abrir(som.clone(), quadro).await?;
         let escuta = Rc::new(Escuta {
             id: aberta.id,
             som,
@@ -211,7 +270,7 @@ impl Ouvido {
         });
         let dela = escuta.clone();
         spawn_local(async move {
-            let fim = levar_e_trazer(&dela, ao_texto).await;
+            let fim = levar_e_trazer(&dela, intervalo, ao_avisos).await;
             dela.microfone.take();
             if !dela.descartada.get() {
                 ao_parar(fim.err());
@@ -234,9 +293,12 @@ impl Drop for Ouvido {
 }
 
 /// Um pedido por vez, até o microfone fechar e o som acabar.
-async fn levar_e_trazer(escuta: &Escuta, ao_texto: impl Fn(&str)) -> Result<(), String> {
+async fn levar_e_trazer(
+    escuta: &Escuta,
+    intervalo: u32,
+    mut ao_avisos: impl FnMut(Vec<Aviso>) -> Result<(), String>,
+) -> Result<(), String> {
     let caminho = format!("/api/v1/ouvir/{}", escuta.id);
-    let mut falado = Falado::default();
     loop {
         let fechado = escuta.microfone.borrow().is_none();
         let (pedaco, sobrou) = {
@@ -248,20 +310,15 @@ async fn levar_e_trazer(escuta: &Escuta, ao_texto: impl Fn(&str)) -> Result<(), 
         let fim = fechado && !sobrou;
         let pedido = json!({ "audio": em_base64(&pedaco), "fim": fim });
         let resposta: Resposta = post_json_detalhado(&caminho, &pedido).await?;
-        let mudou = !resposta.avisos.is_empty();
-        let aplicado = resposta
-            .avisos
-            .into_iter()
-            .try_for_each(|a| falado.aplicar(a));
-        if mudou && !escuta.descartada.get() {
-            ao_texto(&falado.texto());
+        let avisos = resposta.avisos;
+        if !avisos.is_empty() && !escuta.descartada.get() {
+            ao_avisos(avisos)?;
         }
-        aplicado?;
         if fim {
             return Ok(());
         }
         if !fechado && !sobrou {
-            TimeoutFuture::new(INTERVALO_MS).await;
+            TimeoutFuture::new(intervalo).await;
         }
     }
 }

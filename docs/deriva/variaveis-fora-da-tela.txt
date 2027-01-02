@@ -251,6 +251,7 @@ ZYLOS_REACTIONS_DB pasta ou arquivo que o zylos usa
 ZYLOS_RECIBOS_CHAVE_ARQUIVO pasta ou arquivo que o zylos usa
 ZYLOS_RECURSOS_ESPERA_S limite, tempo ou quantidade
 ZYLOS_REGRAS_TAREFA já nasce ligada; a variável desliga ou ajusta
+ZYLOS_RELATORIO_DIARIO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_RELAY_DB pasta ou arquivo que o zylos usa
 ZYLOS_REORDENADOR já nasce ligada; a variável desliga ou ajusta
 ZYLOS_RESUMO_ANTES já nasce ligada; a variável desliga ou ajusta

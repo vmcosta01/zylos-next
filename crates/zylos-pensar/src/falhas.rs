@@ -46,6 +46,8 @@ const SINAIS_LIMITE: &[&str] = &[
 
 const SINAIS_CONTEXTO: &[&str] = &[
     "context_length_exceeded",
+    "exceed_context_size",
+    "available context size",
     "maximum context length",
     "context window",
     "prompt is too long",
@@ -356,6 +358,10 @@ mod testes {
             recusou(400, "prompt is too long: 210000 tokens"),
             ContextoCheio
         );
+        // 301: a recusa do llama-server.
+        let llama = r#"{"error":{"code":400,"message":"request (5166 tokens) exceeds the available context size (4096 tokens), try increasing it","type":"exceed_context_size_error"}}"#;
+        assert_eq!(recusou(400, llama), ContextoCheio);
+        assert_eq!(limite_de_contexto(llama), Some(4096));
         assert_eq!(recusou(413, "payload too large"), ContextoCheio);
         assert_eq!(recusou(400, "bad request"), PedidoRecusado);
         assert_eq!(recusou(401, ""), Autenticacao);

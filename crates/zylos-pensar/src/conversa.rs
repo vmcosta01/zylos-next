@@ -975,7 +975,7 @@ pub async fn conversar(
     // 63.2: a cota que sobrou, para o freio da evolução.
     crate::limites::anotar(&p.provedor.nome, resp.headers());
     let cab_resp = resp.headers().clone();
-    let parar_repeticao = crate::travada::ligada();
+    let parar_repeticao = crate::parar_repeticao();
     let mut vigia = crate::travada::Vigia::default();
     let lido = crate::corpo::ler_resposta_ate(&mut resp, status.is_success(), |pedaco| {
         em_stream && parar_repeticao && vigia.pedaco(pedaco)

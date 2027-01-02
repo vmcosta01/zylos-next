@@ -257,6 +257,18 @@ impl Registro {
         v
     }
 
+    /// 101.4: prontas nas últimas 24 horas que, depois de 15 minutos, ainda não chegaram ao canal.
+    pub fn nao_entregues(&self, agora: i64) -> usize {
+        self.itens
+            .values()
+            .filter(|i| {
+                i.pronta
+                    && (900..=DESISTE_EM_S).contains(&(agora - i.fim))
+                    && i.canal.as_ref().is_some_and(|c| !c.entregue)
+            })
+            .count()
+    }
+
     /// As não lidas da pessoa, mais novas primeiro.
     pub fn da_pessoa(&self, tenant: &str, dono: &str) -> Vec<(String, Item)> {
         let mut v: Vec<(String, Item)> = self
@@ -315,6 +327,10 @@ fn com_registro<R>(gravar: bool, f: impl FnOnce(&mut Registro) -> R) -> R {
 
 fn agora() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+pub fn nao_entregues() -> usize {
+    com_registro(false, |r| r.nao_entregues(agora()))
 }
 
 /// Chamado quando uma execução termina.

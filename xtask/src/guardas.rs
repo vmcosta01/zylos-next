@@ -8,7 +8,9 @@
 //! O arquivo original volta sempre, mesmo se o teste falhar no meio, e a volta é provada por
 //! hash; uma cópia em `target/guardas-salvas` restaura numa próxima rodada se esta for
 //! interrompida (63.16). Só conta como pega se ficar vermelho o teste que o catálogo diz em
-//! `teste`; sem `teste`, a guarda precisa dizer em `redundante` qual checagem a cobre.
+//! `teste`; sem `teste`, a guarda precisa dizer em `redundante` qual checagem a cobre. O teste
+//! também tem de aparecer como aprovado na rodada sem mutação: módulo atrás de um recurso do
+//! cargo pede `recursos` no catálogo, senão o teste nem roda.
 //! Roda no CI noturno.
 //! É a skill `mordida-protocol` virando checagem.
 
@@ -42,6 +44,10 @@ struct Guarda {
     /// passar verde vira "redundante" em vez de "morta" e não reprova a rodada.
     #[serde(default)]
     redundante: Option<String>,
+    /// Recursos do cargo que ligam o módulo da guarda. Sem eles o teste nem é compilado, e a
+    /// rodada verde não provaria nada.
+    #[serde(default)]
+    recursos: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +69,7 @@ impl Veredito {
 
 /// O que `cargo test` deu.
 enum Resultado {
-    Verde,
+    Verde(String),
     Vermelho(String),
     NaoCompilou(String),
 }
@@ -106,15 +112,30 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
         return Ok(());
     }
 
-    let mut crates: Vec<String> = escolhidas
+    let mut alvos: Vec<(String, &[String])> = escolhidas
         .iter()
-        .map(|g| pacote(&g.arquivo))
+        .map(|g| Ok((pacote(&g.arquivo)?, g.recursos.as_slice())))
         .collect::<Result<_>>()?;
-    crates.sort();
-    crates.dedup();
-    for c in &crates {
-        match testar(&raiz, c)? {
-            Resultado::Verde => {}
+    alvos.sort();
+    alvos.dedup();
+    for (c, recursos) in &alvos {
+        let daqui: Vec<&Guarda> = escolhidas
+            .iter()
+            .copied()
+            .filter(|g| pacote(&g.arquivo).is_ok_and(|p| p == *c) && g.recursos == *recursos)
+            .collect();
+        // Uma guarda sem `teste` é medida pelo crate inteiro, que então tem de estar verde.
+        let testes: Option<Vec<&str>> = daqui.iter().map(|g| g.teste.as_deref()).collect();
+        match testar(&raiz, c, recursos, &testes.unwrap_or_default())? {
+            Resultado::Verde(saida) => {
+                let parados = nao_rodaram(&daqui, &saida);
+                if !parados.is_empty() {
+                    bail!(
+                        "testes do catálogo que não rodaram em {c}: {} (falta `recursos` na guarda?)",
+                        parados.join(", ")
+                    );
+                }
+            }
             Resultado::Vermelho(saida) => {
                 eprintln!("{}", falhas(&saida));
                 bail!("os testes de {c} já falham sem mutação: conserte antes de medir as guardas");
@@ -265,16 +286,25 @@ fn pacote(arquivo: &str) -> Result<String> {
     }
 }
 
-/// Roda todos os testes do crate, sem parar no primeiro arquivo vermelho: o teste do catálogo pode
-/// estar no seguinte. Sem `-q`, para a lista de testes vermelhos sair no stdout.
-fn testar(raiz: &Path, pacote: &str) -> Result<Resultado> {
-    let saida = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["test", "--no-fail-fast", "-p", pacote])
+/// Roda os testes do crate com estes nomes (todos, se a lista vier vazia), sem parar no primeiro
+/// arquivo vermelho: o teste do catálogo pode estar no seguinte. Sem `-q`, para a lista de testes
+/// vermelhos sair no stdout.
+fn testar(raiz: &Path, pacote: &str, recursos: &[String], testes: &[&str]) -> Result<Resultado> {
+    let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cargo.args(["test", "--no-fail-fast", "-p", pacote]);
+    if !recursos.is_empty() {
+        cargo.args(["--features", &recursos.join(",")]);
+    }
+    if !testes.is_empty() {
+        cargo.arg("--").args(testes);
+    }
+    let saida = cargo
         .current_dir(raiz)
         .output()
         .with_context(|| format!("rodar cargo test -p {pacote}"))?;
     if saida.status.success() {
-        return Ok(Resultado::Verde);
+        let texto = String::from_utf8_lossy(&saida.stdout).into_owned();
+        return Ok(Resultado::Verde(texto));
     }
     let erro = String::from_utf8_lossy(&saida.stderr).into_owned();
     Ok(if erro.contains("could not compile") {
@@ -308,15 +338,30 @@ fn falhas(saida: &str) -> String {
         .join("\n")
 }
 
-/// O teste `nome` aparece como vermelho na saída do libtest (`test a::b::nome ... FAILED`)?
-fn ficou_vermelho(saida: &str, nome: &str) -> bool {
+/// O teste `nome` aparece na saída do libtest com este fim (`test a::b::nome ... FAILED`)?
+fn terminou_em(saida: &str, nome: &str, fim: &str) -> bool {
     saida.lines().any(|l| {
         let l = l.trim();
-        l.ends_with("... FAILED")
+        l.ends_with(fim)
             && l.strip_prefix("test ")
                 .and_then(|r| r.split_whitespace().next())
                 .is_some_and(|t| t.rsplit("::").next() == Some(nome))
     })
+}
+
+fn ficou_vermelho(saida: &str, nome: &str) -> bool {
+    terminou_em(saida, nome, "... FAILED")
+}
+
+/// As guardas cujo teste não aparece como aprovado numa rodada verde: o módulo está desligado
+/// ou o teste está ignorado, e a mutação sairia "morta" sem ninguém ter olhado para ela.
+fn nao_rodaram(guardas: &[&Guarda], saida: &str) -> Vec<String> {
+    guardas
+        .iter()
+        .filter_map(|g| Some((g, g.teste.as_deref()?)))
+        .filter(|(_, t)| !terminou_em(saida, t, "... ok"))
+        .map(|(g, t)| format!("`{t}` (guarda `{}`)", g.nome))
+        .collect()
 }
 
 fn sha256_hex(b: &[u8]) -> String {
@@ -413,7 +458,12 @@ fn mutar_e_testar(raiz: &Path, g: &Guarda) -> Result<Veredito> {
         original,
     };
     fs::write(&caminho, mutado)?;
-    let r = testar(raiz, &pacote(&g.arquivo)?);
+    // Primeiro só o teste do catálogo. Se ele não notou, o crate inteiro diz se algum outro nota.
+    let nome = pacote(&g.arquivo)?;
+    let mut r = testar(raiz, &nome, &g.recursos, g.teste.as_deref().as_slice());
+    if g.teste.is_some() && matches!(r, Ok(Resultado::Verde(_))) {
+        r = testar(raiz, &nome, &g.recursos, &[]);
+    }
     drop(volta);
     // Restauração provada por hash antes de seguir.
     let agora = sha256_hex(&fs::read(&caminho)?);
@@ -431,7 +481,7 @@ fn mutar_e_testar(raiz: &Path, g: &Guarda) -> Result<Veredito> {
             Some(t) if !ficou_vermelho(&saida, t) => Veredito::OutraAssercao,
             _ => Veredito::Pega,
         },
-        Resultado::Verde => Veredito::Morta,
+        Resultado::Verde(_) => Veredito::Morta,
         Resultado::NaoCompilou(_) => Veredito::Invalida,
     })
 }
@@ -484,6 +534,7 @@ mod testes {
             porque: "x".into(),
             teste: None,
             redundante: Some("outra checagem".into()),
+            recursos: Vec::new(),
         }
     }
 
@@ -559,6 +610,30 @@ mod testes {
         assert!(!ficou_vermelho(saida, "outro"));
         assert!(!ficou_vermelho(saida, "nenhum"));
         assert!(!ficou_vermelho(saida, "ifs"), "só o nome inteiro do teste");
+    }
+
+    /// A guarda da foto com chave saiu "morta" porque o módulo dela nem era compilado.
+    #[test]
+    fn teste_que_nao_rodou_e_apontado() {
+        let guarda = |nome: &str, teste: Option<&str>| {
+            let mut x = g(nome, "crates/c/src/lib.rs", "x");
+            x.teste = teste.map(Into::into);
+            x
+        };
+        let guardas = [
+            guarda("rodou", Some("passa")),
+            guarda("desligada", Some("sumiu")),
+            guarda("parada", Some("ignorado")),
+            guarda("sombra", None),
+        ];
+        let saida = "running 2 tests\ntest a::passa ... ok\ntest a::ignorado ... ignored\n";
+        assert_eq!(
+            nao_rodaram(&guardas.iter().collect::<Vec<_>>(), saida),
+            [
+                "`sumiu` (guarda `desligada`)",
+                "`ignorado` (guarda `parada`)"
+            ]
+        );
     }
 
     #[test]

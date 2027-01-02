@@ -165,15 +165,17 @@ impl Ferramenta for ExtrairSite {
         }
         let corpo = String::from_utf8_lossy(&pagina.corpo).into_owned();
         let dados = ler(&escolhido, &corpo).map_err(ErroFerramenta::falhou)?;
-        let procedencia = if da_pagina {
-            Procedencia::Local
-        } else {
+        let procedencia = if !da_pagina {
             Procedencia::ApiOficial
+        } else if so_com_navegador(&corpo, &dados) {
+            Procedencia::PlanoB
+        } else {
+            Procedencia::Local
         };
         let texto = texto_para_modelo(
             &dados,
             escolhido.extrator.nome,
-            &escolhido.url_api,
+            &format!("{}{}", escolhido.url_api, procedencia.marca()),
             da_pagina,
         );
         Ok(Saida::texto(texto).com_dados(json!({
@@ -187,6 +189,21 @@ impl Ferramenta for ExtrairSite {
 fn dono_das_impressoes(ctx: &Contexto) -> DonoDe {
     let dono = dono_do_contexto(ctx);
     Arc::new(move |_| dono.clone())
+}
+
+/// A página só mostra o conteúdo num navegador e nem trouxe dados estruturados (353)?
+fn so_com_navegador(html: &str, dados: &Value) -> bool {
+    let palavras = dados["texto"]
+        .as_str()
+        .unwrap_or_default()
+        .split_whitespace()
+        .count();
+    sem_json_ld(dados) && zylos_ferramentas::renderizar::precisa_js(html, palavras)
+}
+
+fn sem_json_ld(dados: &Value) -> bool {
+    let json_ld = &dados["json_ld"];
+    json_ld.is_null() || json_ld.as_array().is_some_and(Vec::is_empty)
 }
 
 /// O que o modelo lê: título, de onde veio, os campos do site, o JSON-LD e o texto (75.15, 75.16).
@@ -213,11 +230,9 @@ fn texto_para_modelo(dados: &Value, extrator: &str, url_api: &str, da_pagina: bo
             outro => linhas.push(format!("{chave}: {outro}")),
         }
     }
-    let json_ld = &dados["json_ld"];
-    let vazio = json_ld.is_null() || json_ld.as_array().is_some_and(Vec::is_empty);
-    if !vazio {
+    if !sem_json_ld(dados) {
         linhas.push("Dados estruturados (JSON-LD):".to_string());
-        linhas.push(cortar(&json_ld.to_string(), 4_000));
+        linhas.push(cortar(&dados["json_ld"].to_string(), 4_000));
     }
     linhas.push(String::new());
     linhas.push(cortar(dados["texto"].as_str().unwrap_or_default(), 2_000));
@@ -339,11 +354,7 @@ impl Ferramenta for Rastrear {
         for p in &paginas {
             let nome = nome_arquivo(p.n, &p.url);
             // 75.16: quem lê (o modelo, o juiz) sabe quando a prova é fraca.
-            let prova = if p.procedencia.prova_fraca() {
-                format!(" [prova fraca: {}]", p.procedencia.rotulo())
-            } else {
-                String::new()
-            };
+            let prova = p.procedencia.marca();
             let conteudo = format!(
                 "# {}\n\nFonte: {}{prova}\n\n{}\n",
                 p.documento.titulo, p.url, p.documento.markdown
@@ -436,6 +447,18 @@ mod testes {
             "{t}"
         );
         assert!(t.contains("19.90") && t.ends_with("\n\noi"), "{t}");
+    }
+
+    #[test]
+    fn pagina_que_pede_navegador_sem_dados_estruturados_e_prova_fraca() {
+        let html = r#"<body><div id="root"></div><script src="/a.js"></script></body>"#;
+        assert!(so_com_navegador(html, &json!({"texto": "", "json_ld": []})));
+        let com_dados = json!({"texto": "", "json_ld": [{"@type": "Product"}]});
+        assert!(!so_com_navegador(html, &com_dados));
+        assert!(!so_com_navegador(
+            "<body><p>curta</p></body>",
+            &json!({"texto": "curta"})
+        ));
     }
 
     #[test]

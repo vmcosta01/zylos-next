@@ -49,6 +49,12 @@ fn thread(e: &Execucao) -> String {
     e.conversa_id.clone().unwrap_or_else(|| e.id.clone())
 }
 
+/// O que a pessoa lê antes de decidir, com os caracteres escondidos à vista (F58.5). Só a visão:
+/// a ferramenta roda com os argumentos originais.
+pub fn a_mostra(v: &impl serde::Serialize) -> Value {
+    tela::marcar_json(&json!(v))
+}
+
 /// O estado que o cliente vê em `STATE_SNAPSHOT`.
 pub fn estado_publico(e: &Execucao) -> Value {
     let mut v = json!({
@@ -56,10 +62,10 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "estado": e.estado,
         "passo": e.passos.last().map(|p| p.numero),
         "gasto": e.gasto,
-        "pendentes": e.pendentes,
+        "pendentes": a_mostra(&e.pendentes),
         "plano": e.plano,
         "pai_id": e.pai_id,
-        "pedido": e.pedido,
+        "pedido": a_mostra(&e.pedido),
     });
     // F25.1j: o estado do cliente (CopilotKit `useCoAgent`) vai junto, com as chaves dele.
     if let (Some(Value::Object(c)), Some(m)) = (&e.estado_cliente, v.as_object_mut()) {
@@ -148,7 +154,7 @@ impl Tradutor {
                 v.push(json!({
                     "type": "TOOL_CALL_ARGS",
                     "toolCallId": chamada.id,
-                    "delta": chamada.argumentos.to_string(),
+                    "delta": tela::escapar_json(&chamada.argumentos.to_string()),
                 }));
                 v.push(json!({"type": "TOOL_CALL_END", "toolCallId": chamada.id}));
                 v
@@ -177,9 +183,9 @@ impl Tradutor {
                 "name": APROVACAO_PENDENTE,
                 "value": {
                     "execucaoId": run,
-                    "chamadas": chamadas,
-                    "previas": *e.previas,
-                    "pedido": e.pedido,
+                    "chamadas": a_mostra(chamadas),
+                    "previas": a_mostra(&*e.previas),
+                    "pedido": a_mostra(&e.pedido),
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],
@@ -192,10 +198,10 @@ impl Tradutor {
                 "name": "zylos.pergunta",
                 "value": {
                     "execucaoId": run,
-                    "pergunta": pergunta,
-                    "opcoes": opcoes,
-                    "campos": campos,
-                    "pedido": e.pedido,
+                    "pergunta": tela::marcar(pergunta),
+                    "opcoes": a_mostra(opcoes),
+                    "campos": a_mostra(campos),
+                    "pedido": a_mostra(&e.pedido),
                     "responder": format!("/api/v1/execucoes/{run}/responder"),
                 },
             })],
@@ -211,10 +217,10 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "idChamada": id_chamada,
-                    "pergunta": pergunta,
-                    "opcoes": opcoes,
+                    "pergunta": tela::marcar(pergunta),
+                    "opcoes": a_mostra(opcoes),
                     "recomendada": recomendada,
-                    "motivo": motivo,
+                    "motivo": a_mostra(motivo),
                     "orientar": format!("/api/v1/execucoes/{run}/orientar"),
                 },
             })],
@@ -396,6 +402,32 @@ mod tests {
         assert_eq!(descarte[0]["value"]["messageId"], texto[1]["messageId"]);
         assert_eq!(descarte[0]["value"]["caracteres"], 8);
         assert_eq!(descarte[0]["value"]["motivo"], "juiz");
+    }
+
+    /// 305: `rela<U+202E>txt.exe` aparece na tela como "relaexe.txt"; quem aprova tem de ver a troca.
+    #[test]
+    fn pedido_de_aprovacao_mostra_o_caractere_escondido() {
+        let mut e = execucao();
+        let c = ChamadaFerramenta {
+            id: "c1".into(),
+            nome: "arquivos.escrever".into(),
+            argumentos: json!({"caminho": "rela\u{202E}txt.exe"}),
+        };
+        e.pendentes = vec![c.clone()];
+        let chamadas = vec![c.clone()];
+        let mut t = Tradutor::default();
+        let pedido = t.traduzir(&EventoAgente::AguardandoAprovacao { chamadas }, &e);
+        assert_eq!(
+            pedido[0]["value"]["chamadas"][0]["argumentos"]["caminho"],
+            "rela⟨U+202E⟩txt.exe"
+        );
+        assert!(!estado_publico(&e).to_string().contains('\u{202E}'));
+        // Os argumentos da chamada ficam iguais para quem lê o JSON: a ferramenta da tela roda com eles.
+        let v = t.traduzir(&EventoAgente::ChamadaFerramenta { chamada: c.clone() }, &e);
+        let delta = v[1]["delta"].as_str().unwrap();
+        assert_eq!(delta, r#"{"caminho":"rela\u202etxt.exe"}"#);
+        assert_eq!(serde_json::from_str::<Value>(delta).unwrap(), c.argumentos);
+        assert_eq!(e.pendentes, vec![c]);
     }
 
     #[test]

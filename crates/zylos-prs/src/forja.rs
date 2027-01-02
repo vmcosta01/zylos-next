@@ -27,7 +27,7 @@ pub trait Forja: Send + Sync {
     /// Arquivos do diff do PR.
     async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja>;
     /// Logins de quem fez os commits do PR.
-    async fn autores_commits(&self, numero: u64) -> Result<Vec<String>, ErroForja>;
+    async fn autores_commits(&self, numero: u64) -> Result<Vec<(String, String)>, ErroForja>;
     /// Checks de um commit.
     async fn checks(&self, sha: &str) -> Result<Vec<Check>, ErroForja>;
     /// Log de um check (pode não existir).
@@ -366,18 +366,14 @@ impl Forja for Github {
         Ok(arquivos)
     }
 
-    async fn autores_commits(&self, numero: u64) -> Result<Vec<String>, ErroForja> {
+    async fn autores_commits(&self, numero: u64) -> Result<Vec<(String, String)>, ErroForja> {
         let v = self
             .paginas(&format!("pulls/{numero}/commits"), None)
             .await?;
         Ok(v.iter()
             .map(|c| {
-                c["author"]["login"]
-                    .as_str()
-                    // Commit sem conta do GitHub ligada: usa o nome, que não vai bater com a lista.
-                    .or_else(|| c["commit"]["author"]["name"].as_str())
-                    .unwrap_or("desconhecido")
-                    .to_string()
+                let sha = c["sha"].as_str().unwrap_or("").to_string();
+                (sha, autor_do_commit(c))
             })
             .collect())
     }
@@ -777,9 +773,33 @@ fn evento(v: &Value, tipo: &str, numero: u64, corpo: String) -> Option<Evento> {
     })
 }
 
+/// O login de quem fez o commit. Sem conta do GitHub ligada sobra só o nome, que qualquer um
+/// escreve: vai com a observação, para nunca bater com a lista de autores.
+fn autor_do_commit(c: &Value) -> String {
+    match c["author"]["login"].as_str() {
+        Some(login) => login.to_string(),
+        None => format!(
+            "{} (sem conta do GitHub)",
+            c["commit"]["author"]["name"]
+                .as_str()
+                .unwrap_or("desconhecido")
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nome_sem_conta_nunca_passa_por_login() {
+        let c = |login: Value| json!({"author": login, "commit": {"author": {"name": "dono"}}});
+        assert_eq!(autor_do_commit(&c(json!({"login": "dono"}))), "dono");
+        assert_eq!(
+            autor_do_commit(&c(Value::Null)),
+            "dono (sem conta do GitHub)"
+        );
+    }
 
     #[test]
     fn conflito_pelo_mergeable() {
