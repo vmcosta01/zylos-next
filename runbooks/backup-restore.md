@@ -4,7 +4,7 @@
 
 ## Visão Geral
 
-O zylos já faz a cópia sozinho. De fábrica sai um `.zip` a cada 24 horas em `<dados>/backups/`, e ficam os 7 mais novos. Este documento diz
+O zylos já faz a cópia sozinho. De fábrica sai uma cópia a cada 24 horas em `<dados>/backups/`, e ficam os 7 mais novos. Este documento diz
 o que vai na cópia, como tirar uma na hora e como voltar atrás.
 
 Para trazer tudo a outra máquina, siga o [POP do computador novo](../playbooks/pop-computador-novo.md).
@@ -26,12 +26,25 @@ $env:ZYLOS_DADOS = "$env:APPDATA\Zylos"
 Set-Alias zylos-gateway "$env:LOCALAPPDATA\Zylos\zylos-gateway.exe"
 ```
 
+### Trancar as cópias
+
+De fábrica a cópia é um `.zip` aberto: quem pega o arquivo lê as conversas e abre o cofre. Para trancar, vá a Preferências, **Cópia de segurança e resumo da manhã**,
+**Trancar as cópias com um código**, anote o código fora do computador e confirme o fim dele.
+
+- As cópias passam a sair como `zylos-AAAAMMDD-HHMMSS.zylos`, cifradas. As abertas que já estão em `<dados>/backups/` são trancadas na próxima cópia da agenda. As que você levou para outro lugar continuam abertas: apague ou troque por uma nova.
+- **Neste computador** elas abrem sem pedir nada. **Em outro**, o comando de volta pede o código.
+- **Perdeu o computador e o código, a cópia não abre mais.** Ninguém recupera.
+- Trocar o código vale para as cópias seguintes. As antigas continuam com o anterior.
+
 ## Nível Senior: decisões
 
 | Decisão | Por quê |
 |---|---|
 | Cada banco sai por `VACUUM INTO` | A cópia fica inteira mesmo com o gateway rodando; copiar o `.db` aberto pode perder páginas do `-wal` |
-| O `.zip` leva o `cofre.senha`, se a senha não vem de `ZYLOS_COFRE_SENHA` | Sem ela o cofre não abre depois da volta. **Quem tem o `.zip` abre o cofre: guarde-o como se guarda a senha** |
+| A chave das cópias (`<dados>/copia.chave`) nunca vai em claro na cópia | Senão trancar não adiantaria. Ela vai fechada pelo código de recuperação |
+| Depois de gravar, cada banco da cópia é aberto e conferido | Cópia estragada é recusada na hora, a anterior fica, e a saúde avisa |
+| Voltar uma cópia antiga esquece de novo o que já tinha sido esquecido | Os pedidos ficam em `<dados>/esquecidos.livro`, cifrados, e são refeitos na partida seguinte |
+| O `.zip` leva o `cofre.senha`, se a senha não vem de `ZYLOS_COFRE_SENHA` | Sem ela o cofre não abre depois da volta. **Quem tem um `.zip` aberto abre o cofre: tranque as cópias ou guarde-o como se guarda a senha** |
 | O `.zip` leva os segredos dos gatilhos e a chave que alguém tenha escrito na pasta de um bot | São arquivos do zylos como os outros; mais um motivo para guardar bem o `.zip` |
 | Restaurar troca a pasta inteira e guarda a atual ao lado | Dá para desfazer; nada é apagado |
 | Cópia de versão mais nova é recusada | Banco novo em programa velho se corrompe |
@@ -63,11 +76,14 @@ que alguma variável `ZYLOS_*_DB` manda para outra pasta.
 | `o gateway está no ar; feche o zylos antes de restaurar` | O zylos está aberto | Feche o app e o serviço (`zylos-daemon parar`) |
 | A volta é recusada por versão | A cópia é de um zylos mais novo | Instale essa versão ou a mais nova antes |
 | O zylos avisa que a cópia parou | Nenhuma cópia há mais de 8 dias | Rode uma na mão e leia o erro; quase sempre é disco cheio |
+| `esta cópia foi trancada com outra chave` | A cópia é de outro computador, ou a `copia.chave` daqui mudou | Digite o código de recuperação quando o comando pedir |
+| `o código de recuperação não abre esta cópia` | Código digitado errado, ou trocado depois desta cópia | Use o código que valia no dia dela |
+| A tela diz que não consegue ler a chave das cópias | `<dados>/copia.chave` está estragado | Traga o arquivo de volta de uma pasta `.antes-<data>`. Sem ele, apague o arquivo e tranque de novo: as cópias antigas passam a pedir o código |
 | `espelho recusado` | A pasta de cópias encolheu | Confira `<dados>/backups/`; a cópia principal foi feita |
 
 ## Nível Júnior: voltar uma cópia
 
-1. **Ache a cópia.** Entrada: a pasta `<dados>/backups/`. Os nomes têm a data: `zylos-AAAAMMDD-HHMMSS.zip`, na hora de Londres.
+1. **Ache a cópia.** Entrada: a pasta `<dados>/backups/`. Os nomes têm a data: `zylos-AAAAMMDD-HHMMSS.zip` (ou `.zylos`, se trancada), na hora de Londres.
 2. **Feche o zylos:** saia do app pela bandeja e rode `zylos-daemon parar`, se ele está instalado como serviço.
 3. **Veja o que vai mudar** (quem usa o app roda antes as duas linhas de "Qual é a sua pasta de dados"): `zylos-gateway dados restaurar <arquivo.zip>`. Saída: as pastas que serão trocadas (confira se são as suas), a data e a versão da cópia e o
    nome que cada uma vai ganhar. Nada muda ainda.

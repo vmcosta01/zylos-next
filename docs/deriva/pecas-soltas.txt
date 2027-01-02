@@ -31,7 +31,6 @@ zylos-agente Agente::com_modo_fila
 zylos-agente Agente::com_programa_sob_demanda
 zylos-agente Agente::com_retencao
 zylos-agente Agente::tem_armazem
-zylos-agente Banco::carregar_do_tenant
 zylos-agente CachePedidos::estatisticas
 zylos-agente Capacidades::sem_saldo_desde
 zylos-agente CerebroProvedor::com_max_tokens
@@ -115,12 +114,10 @@ zylos-computer-view ComputerSessionManager::list_bot_sessions
 zylos-computer-view ComputerSessionManager::total_count
 zylos-computer-view ControlLease::remaining_seconds
 zylos-daemon encerrar_se_zylos
-zylos-decisor anotar_desfecho
 zylos-desktop-app Encontrado::tem_o_que_importar
 zylos-egress Log::com_arquivo
 zylos-egress Log::da_versao
 zylos-egress ProxySaida::trocar_politica
-zylos-egress Sistema::npx
 zylos-egress anexar_jsonl
 zylos-empresa Autor::e_pessoa
 zylos-empresa Checkin::envia

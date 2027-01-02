@@ -2883,3 +2883,18 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F110. Cópia trancada, cliente que não sai do computador e memória conferida (aprovada pelo Victor em 2027-01-02, 6 itens, ~14 dias)
+
+Vem da leitura de parte do código do Girru (Dpro-at/Girru, MIT). Entram ideias, escritas de novo em Rust; nenhum código dele foi copiado. O estudo achou duas falhas no zylos: a cópia de segurança era um `.zip` aberto com a senha do cofre dentro, e voltar uma cópia antiga trazia de volta o nome que a pessoa tinha mandado esquecer.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 110.1 | **Cópia de segurança trancada.** O arquivo sai cifrado depois que a pessoa guarda um código de recuperação. Aceite: sem o código, a cópia não abre em outro computador e a chave não está nela; com o código, volta inteira; as cópias antigas continuam abrindo. | P1 | 4 |
+| 110.2 | **Cópia testada.** Depois de gravar, o zylos abre cada banco da cópia e confere. Aceite: uma cópia com um banco estragado de propósito é recusada e avisada. | P1 | 1 |
+| 110.3 | **Esquecido continua esquecido.** A volta de uma cópia antiga aplica de novo os pedidos de esquecer. Aceite: esquecer um cliente fictício, voltar a cópia da véspera e não achar o nome em nenhum banco nem arquivo de texto; a lista dos pedidos não guarda o nome às claras. | P1 | 2 |
+| 110.4 | **Cliente que não sai do computador.** Uma marca por cliente: o que é dele só vai para modelo que roda no computador. Sem modelo local, o zylos diz que não pode responder. Aceite: com um modelo de fora falso, nenhum texto do cliente marcado chega a ele, nem por busca, resumo ou juiz. | P1 | 4 |
+| 110.5 | **Aviso de resposta com dado antigo.** Quando a pessoa corrige uma nota, o zylos lista as respostas que usaram o texto de antes. Aceite: só elas aparecem, e a lista fica vazia quando não há nenhuma. | P1 | 2 |
+| 110.6 | **Pergunta respondida vira prova.** O que o zylos não soube e a pessoa respondeu é perguntado de novo à noite, só na busca, sem modelo. Aceite: esconder uma resposta de propósito e receber o aviso com o motivo, sem nenhuma chamada a modelo. | P2 | 1 |
+
+**Ordem.** 110.2, 110.1, 110.3, 110.5, 110.4 e 110.6.

@@ -73,6 +73,6 @@ async fn backup_pela_rota_so_para_quem_administra() {
     assert!(arq.is_file());
     assert_eq!(v["manifesto"]["bancos"][0]["nome"], "metas.db", "{v}");
     // O próprio backup não entra no backup seguinte.
-    let m = zylos_gateway::backup::manifesto(&arq).unwrap();
+    let m = zylos_gateway::backup::manifesto(&arq, d.path(), &|| None).unwrap();
     assert_eq!(m.bancos.len(), 1);
 }

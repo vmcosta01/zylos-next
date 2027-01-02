@@ -426,6 +426,10 @@ impl ExportadorOtlp {
     }
 
     pub async fn enviar(&self, e: &Execucao) -> Result<(), String> {
+        // F110.4: o rastro leva a conversa inteira.
+        if e.reservada && !zylos_egress::processo::endereco_local(&self.url) {
+            return Err("a conversa tem dados de um cliente que não sai do computador".into());
+        }
         let corpo = serde_json::to_vec(&mascarar_para_fora(otlp_json(e, &self.servico)))
             .map_err(|err| err.to_string())?;
         let destino = zylos_egress::recibo::Destino::de_url(

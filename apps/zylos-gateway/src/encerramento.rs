@@ -153,7 +153,7 @@ async fn backup(_quem: crate::identidade::Identidade) -> impl IntoResponse {
     let feito = tokio::task::spawn_blocking(move || {
         let destino = crate::backup::destino_padrao(&pasta);
         let lugares = crate::backup_lugares::Lugares::do_ambiente(&pasta);
-        crate::backup::fazer_e_marcar(&pasta, &lugares, &destino).map(|m| (destino, m))
+        crate::backup::fazer_e_marcar(&pasta, &lugares, &destino)
     })
     .await;
     match feito {
@@ -180,6 +180,7 @@ pub fn rotas() -> Router {
     Router::new()
         .route(zylos_contrato::gateway::rotas::ENCERRAR, post(encerrar))
         .route(zylos_contrato::gateway::rotas::BACKUP, post(backup))
+        .merge(crate::backup_chave::rotas())
         .route_layer(axum::middleware::from_fn(
             crate::identidade::so_admin_da_instalacao,
         ))

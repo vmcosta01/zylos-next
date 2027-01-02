@@ -249,7 +249,7 @@ fn contem_palavra(texto: &str, trecho: &str) -> bool {
     })
 }
 
-fn sem_acento(t: &str) -> String {
+pub(crate) fn sem_acento(t: &str) -> String {
     t.chars()
         .map(|c| match c {
             'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',

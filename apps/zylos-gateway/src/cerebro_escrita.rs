@@ -47,6 +47,8 @@ use zylos_ferramentas::memoria::mascarar_texto;
 use zylos_verification::sentido;
 
 use crate::caderno_api::{do_cerebro, invalido, sem_permissao};
+use zylos_egress::reservado;
+
 use crate::cerebro_clientes::{Clientes, DeQuem};
 use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
@@ -454,9 +456,10 @@ impl Redator for PeloModelo {
 
     async fn propor(&self, f: &Fonte, paginas: &[String]) -> Result<Rascunho, Falha> {
         let maximo = Redator::custo_maximo(self, f);
-        let (texto, custo_usd) = self
-            .perguntar(SISTEMA, escritor::pedido(f, paginas), maximo)
-            .await?;
+        // F110.4: o texto de um cliente reservado pode não dizer o nome dele.
+        let fechada = f.cliente.as_deref().is_some_and(reservado::cita);
+        let pedido = self.perguntar(SISTEMA, escritor::pedido(f, paginas), maximo);
+        let (texto, custo_usd) = reservado::na_execucao(Arc::new(fechada.into()), pedido).await?;
         match escritor::ler_resposta(&texto) {
             Ok(propostas) => Ok(Rascunho {
                 propostas,

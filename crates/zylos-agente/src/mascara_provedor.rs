@@ -37,6 +37,8 @@ pub struct CerebroMascarado {
     /// `false` com `ZYLOS_MASCARAR_PROVEDOR=0`: não troca nada, mas a trava do número de
     /// processo (63.10) continua valendo.
     mascarar: bool,
+    /// F110.4: quem responde no lugar deste, que é de fora, quando o cliente não sai do PC.
+    no_lugar: Option<Arc<dyn Cerebro>>,
 }
 
 /// Quem troca valores por marcas: a máscara da 35.7 e o anonimizador da 66.11.
@@ -70,12 +72,24 @@ impl CerebroMascarado {
             mascara: Mutex::new(Mascara::nova(segredos)),
             anonimizador: Mutex::new(Anonimizador::novo()),
             mascarar: true,
+            no_lugar: None,
         }
     }
 
     /// Sempre envolve. Se [`ligado_no_ambiente`] for falso, só a máscara desliga.
     pub fn envolver(dentro: Arc<dyn Cerebro>, segredos: Segredos) -> Arc<dyn Cerebro> {
+        Self::envolver_ajudante(dentro, segredos, None)
+    }
+
+    /// O resumo, o juiz e o revisor: com um cliente que não sai do PC, o principal faz o
+    /// trabalho deles, e é ele quem recusa se também for de fora.
+    pub fn envolver_ajudante(
+        dentro: Arc<dyn Cerebro>,
+        segredos: Segredos,
+        principal: Option<Arc<dyn Cerebro>>,
+    ) -> Arc<dyn Cerebro> {
         let mut c = Self::novo(dentro, segredos);
+        c.no_lugar = principal;
         if !ligado_no_ambiente() {
             tracing::warn!(
                 "ZYLOS_MASCARAR_PROVEDOR=0: segredos e documentos vão ao provedor sem máscara"
@@ -179,6 +193,36 @@ impl Cerebro for CerebroMascarado {
     }
 
     async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        // F110.4: antes das máscaras, que poderiam esconder o nome e deixar o resto sair.
+        if zylos_egress::reservado::conferir_com(|| tudo(sistema, mensagens)) {
+            // Fora de uma execução não há onde guardar: vale para este pedido.
+            let pedido = async {
+                match &self.no_lugar {
+                    Some(p) if !self.dentro.local() => {
+                        p.pensar(sistema, mensagens, ferramentas).await
+                    }
+                    _ => self.pensar_mascarado(sistema, mensagens, ferramentas).await,
+                }
+            };
+            return zylos_egress::reservado::na_execucao(Arc::new(true.into()), pedido).await;
+        }
+        self.pensar_mascarado(sistema, mensagens, ferramentas).await
+    }
+}
+
+/// Tudo o que um pedido leva ao modelo.
+pub(crate) fn tudo(sistema: &str, mensagens: &[Mensagem]) -> String {
+    let mensagens = serde_json::to_string(mensagens).unwrap_or_default();
+    format!("{sistema}\n{mensagens}")
+}
+
+impl CerebroMascarado {
+    async fn pensar_mascarado(
         &self,
         sistema: &str,
         mensagens: &[Mensagem],

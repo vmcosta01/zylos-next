@@ -63,9 +63,17 @@ fn listar(raiz: &Path, dir: &Path, v: &mut Vec<PathBuf>) -> std::io::Result<()> 
 
 /// Mede uma pasta (sem seguir links e sem a própria testemunha).
 pub fn medir(pasta: &Path) -> Result<(Testemunha, Vec<PathBuf>), String> {
+    medir_so(pasta, &|_| true)
+}
+
+/// [`medir`] só com os arquivos que `so` aceita, pelo caminho dentro da pasta.
+fn medir_so(
+    pasta: &Path,
+    so: &dyn Fn(&Path) -> bool,
+) -> Result<(Testemunha, Vec<PathBuf>), String> {
     let mut lista = Vec::new();
     listar(pasta, pasta, &mut lista).map_err(|e| format!("{}: {e}", pasta.display()))?;
-    lista.retain(|r| r.as_os_str() != TESTEMUNHA);
+    lista.retain(|r| r.as_os_str() != TESTEMUNHA && so(r));
     lista.sort();
     let mut bytes = 0;
     let mut mais_recente: Option<DateTime<Utc>> = None;
@@ -150,16 +158,17 @@ pub fn conferir(agora: &Testemunha, antes: &Testemunha, l: Limites) -> Result<()
 
 /// Copia `origem` para `destino`, trocando a cópia anterior só se a origem não encolheu nem
 /// voltou no tempo (ou com `forcar`). A cópia anterior fica em `<destino>.anterior` até a
-/// próxima troca dar certo.
+/// próxima troca dar certo. Só entram os arquivos que `so` aceita, pelo caminho dentro da origem.
 pub fn espelhar(
     origem: &Path,
     destino: &Path,
     l: Limites,
     forcar: bool,
+    so: &dyn Fn(&Path) -> bool,
 ) -> Result<Testemunha, String> {
-    let anterior = ler_testemunha(destino)?;
-    let (t, lista) = medir(origem)?;
-    if let Some(a) = &anterior {
+    let antes = ler_testemunha(destino)?;
+    let (t, lista) = medir_so(origem, so)?;
+    if let Some(a) = &antes {
         if !forcar {
             conferir(&t, a, l)?;
         }
@@ -197,12 +206,8 @@ pub fn espelhar(
             copiado.arquivos, t.arquivos, copiado.bytes, t.bytes
         ));
     }
-    std::fs::write(
-        novo.join(TESTEMUNHA),
-        serde_json::to_vec_pretty(&t).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    let velho = pai.join(format!("{nome}.anterior"));
+    gravar_testemunha(&novo, &t)?;
+    let velho = anterior(destino);
     if destino.exists() {
         let _ = std::fs::remove_dir_all(&velho);
         std::fs::rename(destino, &velho).map_err(|e| e.to_string())?;
@@ -217,6 +222,22 @@ pub fn espelhar(
         ));
     }
     Ok(t)
+}
+
+/// Onde [`espelhar`] guarda a cópia que foi trocada.
+pub fn anterior(destino: &Path) -> PathBuf {
+    let nome = destino.file_name().unwrap_or_default().to_string_lossy();
+    destino.with_file_name(format!("{nome}.anterior"))
+}
+
+/// Troca a testemunha de um destino que foi mudado de propósito, contando o que `so` aceita.
+pub fn medir_de_novo(destino: &Path, so: &dyn Fn(&Path) -> bool) -> Result<(), String> {
+    gravar_testemunha(destino, &medir_so(destino, so)?.0)
+}
+
+fn gravar_testemunha(pasta: &Path, t: &Testemunha) -> Result<(), String> {
+    let texto = serde_json::to_vec_pretty(t).map_err(|e| e.to_string())?;
+    std::fs::write(pasta.join(TESTEMUNHA), texto).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -235,7 +256,7 @@ mod testes {
         let d = tempfile::tempdir().unwrap();
         let (origem, destino) = (d.path().join("o"), d.path().join("copia"));
         escrever(&origem, 10);
-        let t = espelhar(&origem, &destino, Limites::default(), false).unwrap();
+        let t = espelhar(&origem, &destino, Limites::default(), false, &|_| true).unwrap();
         assert_eq!(t.arquivos, 10);
         assert_eq!(ler_testemunha(&destino).unwrap().unwrap().arquivos, 10);
 
@@ -243,11 +264,11 @@ mod testes {
         for i in 0..5 {
             std::fs::remove_file(origem.join("sub").join(format!("{i}.md"))).unwrap();
         }
-        let e = espelhar(&origem, &destino, Limites::default(), false).unwrap_err();
+        let e = espelhar(&origem, &destino, Limites::default(), false, &|_| true).unwrap_err();
         assert!(e.contains("recusei"), "{e}");
         assert_eq!(medir(&destino).unwrap().0.arquivos, 10);
         // Com forcar (a pessoa apagou de propósito), troca e guarda a anterior.
-        espelhar(&origem, &destino, Limites::default(), true).unwrap();
+        espelhar(&origem, &destino, Limites::default(), true, &|_| true).unwrap();
         assert_eq!(medir(&destino).unwrap().0.arquivos, 5);
         assert_eq!(
             medir(&d.path().join("copia.anterior")).unwrap().0.arquivos,

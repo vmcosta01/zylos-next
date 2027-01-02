@@ -13,6 +13,9 @@ use wasm_bindgen_futures::spawn_local;
 use super::caderno_caixa::Anotar;
 use super::caderno_dados::GuardarEEsquecer;
 use super::caderno_ficha::{Ficha, Processos};
+use super::caderno_perguntas::PerguntasPerdidas;
+use super::caderno_reservado::SoNesteComputador;
+use super::caderno_respostas::RespostasAntigas;
 use super::caderno_texto::{self as conta, Acao, Edicao};
 use super::caderno_vistas::{BuscaEmTudo, Fatos, Juntar, MapaDasNotas, Mudancas, Vista};
 use crate::gateway_http as http;
@@ -604,6 +607,7 @@ pub fn PainelCaderno() -> impl IntoView {
     let lista = RwSignal::new(Vec::<Value>::new());
     let total = RwSignal::new(0);
     let clientes = RwSignal::new(Vec::<String>::new());
+    let reservados = RwSignal::new(Vec::<String>::new());
     let cliente = RwSignal::new(String::new());
     let busca = RwSignal::new(String::new());
     let etiqueta = RwSignal::new(String::new());
@@ -645,6 +649,7 @@ pub fn PainelCaderno() -> impl IntoView {
         spawn_local(async move {
             let r = http::get_json_detalhado::<Value>(&format!("{BASE}/clientes")).await;
             if let Ok(v) = r {
+                let _ = reservados.try_set(itens(&v["reservados"]).iter().map(txt).collect());
                 let _ = clientes.try_set(itens(&v["clientes"]).iter().map(txt).collect());
             }
         });
@@ -777,6 +782,8 @@ pub fn PainelCaderno() -> impl IntoView {
                 <datalist id="caderno-clientes">
                     {move || clientes.get().into_iter().map(|c| view! { <option value=c></option> }).collect_view()}
                 </datalist>
+                <SoNesteComputador ed cliente clientes reservados />
+                <PerguntasPerdidas ed />
                 {move || match vista.get() {
                     Vista::Notas => view! {
                         <Anotar ed ao_mudar=Callback::new(move |()| { filtrar(); carregar_clientes(); }) />
@@ -1152,6 +1159,7 @@ fn Nota(ed: Editor, ver_mapa: Callback<Value>) -> impl IntoView {
         </button>
         // Outra nota, outro histórico: fecha junto.
         {move || { id.get(); view! {
+            <RespostasAntigas ed />
             <Fatos ed />
             <Juntar ed />
             <details on:toggle=move |_| carregar_versoes()>

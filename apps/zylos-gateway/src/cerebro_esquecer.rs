@@ -446,6 +446,12 @@ impl Esquecedor {
                 .map_err(|e| erro(format!("conversas: {e:?}")))?;
             eu.busca.esvaziar().map_err(erro)?;
             eu.execucoes(&dono, &n, true)?;
+            // F110.4: a lista dos que não saem do computador também tem o nome.
+            let cadernos = &eu.st.areas.cadernos;
+            crate::cerebro_reservados::mudar(&cadernos.pasta_do_tenant(&dono), |lista| {
+                lista.retain(|c| !n.cita(c));
+            })?;
+            crate::cerebro_provas::esquecer(&cadernos.pasta_do_tenant(&dono), |t| n.cita(t))?;
             if let Some(c) = eu.aprendido()? {
                 let limpar = |trecho: Trecho<'_>, texto: &str| match trecho {
                     Trecho::Arquivo(a) => (pode_limpar(&quem, a)
@@ -469,6 +475,24 @@ impl Esquecedor {
         let paginas = self.st.areas.cadernos.busca(tenant).map_err(erro)?;
         paginas.enxugar().await.map_err(erro)?;
         self.enxugar(tenant).await
+    }
+
+    /// F110.3: aplica de novo, depois de uma restauração, os pedidos que a cópia não conhecia. O
+    /// que falha fica para a próxima partida, e a saúde detalhada avisa.
+    pub async fn esquecer_de_novo(&self) {
+        let aplicar = async {
+            let pedidos = crate::esquecidos::pendentes(&self.dados).map_err(erro)?;
+            for p in &pedidos {
+                let nomes = Nomes::novo(&p.nomes)?;
+                self.esquecer(&p.quem, &nomes, &p.manter).await?;
+            }
+            crate::esquecidos::concluir(&self.dados).map_err(erro)?;
+            Ok::<_, Erro>(pedidos.len())
+        };
+        match aplicar.await {
+            Ok(n) => tracing::info!(pedidos = n, "o que foi esquecido saiu de novo"),
+            Err(e) => tracing::warn!(erro = %e, "não apliquei de novo o que foi esquecido"),
+        }
     }
 
     async fn vetores(&self) -> Result<Option<Indice>, Erro> {
@@ -663,6 +687,18 @@ async fn post_esquecer(
         ));
     }
     let nomes = Nomes::novo(&p.nomes).map_err(do_cerebro)?;
+    let (dados, pedido) = (
+        e.dados.clone(),
+        crate::esquecidos::Pedido {
+            em: chrono::Utc::now(),
+            quem: quem.clone(),
+            nomes: p.nomes,
+            manter: p.manter.clone(),
+        },
+    );
+    no_disco(move || crate::esquecidos::anotar(&dados, pedido).map_err(erro))
+        .await
+        .map_err(do_cerebro)?;
     e.esquecer(&quem, &nomes, &p.manter)
         .await
         .map_err(do_cerebro)?;
@@ -685,6 +721,30 @@ mod testes {
     use zylos_cerebro::cofre::{Autor, Nova};
     use zylos_ferramentas::{Contexto, Registro};
 
+    /// O zylos aberto em `dados`, com o que já estiver lá.
+    fn abrir(dados: &Path) -> Esquecedor {
+        let pasta = dados.join("memoria");
+        let cfg = zylos_pensar::Config {
+            pasta_bots: dados.join("bots"),
+            ..zylos_pensar::Config::do_ambiente()
+        };
+        let banco = zylos_agente::duravel::Banco::abrir(&dados.join("execucoes.db")).unwrap();
+        let mut st = ExecucoesState::novo(cfg, Default::default(), Registro::novo())
+            .com_cadernos(dados.join("cerebro"))
+            .com_documentos(dados.join("documentos"))
+            .com_empresas(dados.join("empresas"))
+            .com_banco(Arc::new(banco));
+        st.memoria.memoria_grafo = Some(memoria::grafo_da_pasta(&pasta).unwrap());
+        Esquecedor {
+            st,
+            threads: ThreadsStore::open(dados.join("threads.db").to_str().unwrap()).unwrap(),
+            busca: BuscaConversas::open(dados.join("busca_conversas.db").to_str().unwrap())
+                .unwrap(),
+            dados: dados.to_path_buf(),
+            memoria: pasta,
+        }
+    }
+
     /// O nome plantado em cada lugar, e em cada lugar também uma coisa que tem de ficar.
     async fn cena(dados: &Path) -> Esquecedor {
         let pasta = dados.join("memoria");
@@ -701,17 +761,8 @@ mod testes {
                 .await
                 .unwrap();
         }
-        let cfg = zylos_pensar::Config {
-            pasta_bots: dados.join("bots"),
-            ..zylos_pensar::Config::do_ambiente()
-        };
-        let banco = zylos_agente::duravel::Banco::abrir(&dados.join("execucoes.db")).unwrap();
-        let mut st = ExecucoesState::novo(cfg, Default::default(), Registro::novo())
-            .com_cadernos(dados.join("cerebro"))
-            .com_documentos(dados.join("documentos"))
-            .com_empresas(dados.join("empresas"))
-            .com_banco(Arc::new(banco));
-        st.memoria.memoria_grafo = Some(memoria::grafo_da_pasta(&pasta).unwrap());
+        let e = abrir(dados);
+        let (st, threads, busca) = (&e.st, &e.threads, &e.busca);
 
         let caderno = st.areas.cadernos.do_tenant(TENANT_LOCAL).unwrap();
         for (cliente, titulo, corpo) in [
@@ -756,17 +807,14 @@ mod testes {
         let vazio = loja.pasta_de("obra").unwrap().join("memoria/vazio.md");
         std::fs::write(vazio, "").unwrap();
 
-        let threads = ThreadsStore::open(dados.join("threads.db").to_str().unwrap()).unwrap();
         let quem = Identidade::local();
         let t = threads.create(&quem, "Sobre o Zebulon", "ana").unwrap();
         for texto in ["Zebulon ligou.", "Bom dia. O zebulon volta amanhã."] {
             threads.add_message(&quem, &t.id, "user", texto).unwrap();
         }
-        let busca =
-            BuscaConversas::open(dados.join("busca_conversas.db").to_str().unwrap()).unwrap();
-        busca.buscar(&loja, &threads, &quem, "zebulon", 5).unwrap();
+        busca.buscar(&loja, threads, &quem, "zebulon", 5).unwrap();
 
-        let mut e = Execucao::nova(zylos_agente::PedidoExecucao {
+        let mut ex = Execucao::nova(zylos_agente::PedidoExecucao {
             bot: "ana".into(),
             tarefa: "Escreva.\nZebulon espera a carta. Seja breve.".into(),
             sistema: String::new(),
@@ -776,10 +824,10 @@ mod testes {
             conversa_id: None,
             espaco_modo: Default::default(),
         });
-        e.estado = EstadoExecucao::Concluida;
+        ex.estado = EstadoExecucao::Concluida;
         let b = st.banco.clone().unwrap();
-        b.salvar(&e).unwrap();
-        b.salvar_eventos(&e.id, &[(0, json!({"texto": "Oi, Zebulon"}))])
+        b.salvar(&ex).unwrap();
+        b.salvar_eventos(&ex.id, &[(0, json!({"texto": "Oi, Zebulon"}))])
             .unwrap();
         // O que a evolução aprendeu: a versão antiga da lição ainda tem o nome.
         let aprendido = Conhecimento::abrir(dados.join("conhecimento")).unwrap();
@@ -806,13 +854,7 @@ mod testes {
             };
             aprendido.gravar(&mudanca).unwrap();
         }
-        Esquecedor {
-            st,
-            threads,
-            busca,
-            dados: dados.to_path_buf(),
-            memoria: pasta,
-        }
+        e
     }
 
     /// Os arquivos com o nome nos bytes ou no caminho.
@@ -949,6 +991,52 @@ mod testes {
         );
         let grafo = e.st.memoria.memoria_grafo.as_ref().unwrap();
         assert_eq!(grafo.query(ContextQuery::default()).await.unwrap().len(), 1);
+    }
+
+    /// F110.3: esquece, restaura a cópia da véspera e o nome não volta em byte nenhum.
+    #[tokio::test]
+    async fn restaurar_copia_antiga_nao_traz_o_nome_de_volta() {
+        let d = tempfile::tempdir().unwrap();
+        let dados = d.path().join(".zylos");
+        std::fs::create_dir(&dados).unwrap();
+        let lugares = crate::backup_lugares::Lugares::default();
+        let (zip, antigo) = (d.path().join("vespera.zip"), d.path().join("antigo"));
+        {
+            let e = cena(&dados).await;
+            crate::backup::fazer(&dados, &lugares, &zip).unwrap();
+            // A cópia é de ontem.
+            let app = app(&e);
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            let p = json!({"nomes": ["Zebulon"], "confirmo": true});
+            assert_eq!(pedir(&app, "", p).await.0, 200);
+        }
+        let voltar = || crate::backup::restaurar(&zip, &dados, &lugares, &|| None).unwrap();
+        let (_, postos, aviso) = voltar();
+        assert_eq!(aviso, None);
+        std::fs::rename(postos[0].antes.as_ref().unwrap(), &antigo).unwrap();
+        // A lista não conta o nome.
+        for a in ["esquecidos.livro", "esquecer.pendente", "copia.chave"] {
+            let b = std::fs::read(dados.join(a)).unwrap();
+            assert!(!String::from_utf8_lossy(&b)
+                .to_lowercase()
+                .contains("zebulon"));
+        }
+        assert!(crate::esquecidos::ha_pendente(&dados));
+        let mut achados = Vec::new();
+        nos_bytes(&dados, &mut achados);
+        assert!(!achados.is_empty(), "a cópia tinha o nome");
+
+        let e = abrir(&dados);
+        e.esquecer_de_novo().await;
+        assert!(!crate::esquecidos::ha_pendente(&dados));
+        achados.clear();
+        nos_bytes(&dados, &mut achados);
+        assert_eq!(achados, Vec::<String>::new());
+        let loja = e.st.areas.empresas.do_tenant(TENANT_LOCAL);
+        assert_eq!(
+            loja.ler_memoria("obra", "prazos").unwrap(),
+            "Entrega em maio."
+        );
     }
 
     /// O aprendido de outro tenant não é visto nem mudado.

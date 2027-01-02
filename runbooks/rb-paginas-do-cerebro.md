@@ -76,6 +76,26 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - Com as páginas automáticas ligadas, o bot escolhido também compara os fatos de cada página e aponta os que se contradizem, dentro do mesmo teto por dia e no máximo uma vez por semana em cada página. São os 60 fatos mais novos. Ele só aponta: quem tira o antigo é a pessoa.
 - Rotas: `GET /api/v1/cerebro/saude` e `POST /api/v1/cerebro/saude/<chave>/{resolver,certo}`. Os dados ficam em `.zylos/escritor.db`.
 
+## Cliente que não sai deste computador (F110.4)
+
+- Na aba Caderno, escolha o cliente e marque **Só neste computador**. A partir daí, texto que cite o nome, um apelido, CPF, CNPJ, e-mail ou processo das notas dele não vai a nenhuma IA de fora: nem na conversa, nem no resumo, no juiz, na busca ou num ajudante.
+- Quem responde é um modelo que roda no computador. Se o bot tem um de reserva (`[modelos] reserva`), ele assume sozinho. Sem nenhum, a resposta é que não pode, e nada sai.
+- A conversa que citou o cliente continua fechada até o fim, mesmo nas perguntas que não dizem o nome.
+- **Não cobre:** busca na internet, mensagem ou e-mail que a pessoa pede para enviar, e imagem ou texto que não traga nenhum desses dados. Um nome comum fecha também conversas que não são do cliente.
+- Rotas: `GET /api/v1/cerebro/clientes` (campo `reservados`) e `POST /api/v1/cerebro/clientes/reservar` `{"cliente": "...", "reservado": true}`. A lista fica em `.zylos/reservados.json`. Se ela não puder ser lida, nenhum bot começa até ser consertada.
+
+## Resposta que usou um texto corrigido (F110.5)
+
+- Ao abrir uma nota que mudou, aparecem no alto as respostas que usaram o texto de antes, com a frase da resposta, a de antes e a de agora. `GET /api/v1/cerebro/paginas/<id>/respostas-antigas` devolve o mesmo.
+- Compara palavras e números, sem modelo. Só entram respostas dadas depois desta versão do zylos, e só o que veio do caderno.
+
+## Pergunta que já teve resposta (F110.6)
+
+- Quando um bot diz que não achou um dado e a pessoa depois escreve a resposta no caderno, o zylos refaz a pergunta toda noite, só na busca, sem modelo. Se o computador fica desligado à noite, faz na primeira folga do dia.
+- Se a busca deixa de achar, a aba Caderno avisa no alto, com o motivo: a nota foi apagada, mudou ou ficou atrás de outros textos. **Não perguntar mais** tira da lista.
+- A nota conta como resposta se foi escrita depois da pergunta e tem pelo menos dois terços das palavras dela. São até 200 perguntas.
+- Rotas: `GET /api/v1/cerebro/perguntas`, `POST /api/v1/cerebro/perguntas/rodar` e `DELETE /api/v1/cerebro/perguntas/<id>`. Ficam em `.zylos/perguntas.json`; esquecer um nome tira as que o citam. Só a conta local roda sozinha.
+
 ## Levar e esquecer (F89.11)
 
 - Na aba Caderno, o botão "Levar e esquecer". "Baixar tudo" entrega um `.zip` com as páginas em Markdown e os anexos, nas mesmas pastas. Os textos anteriores e a lixeira não vão: para levar tudo, use a cópia de segurança.
@@ -118,7 +138,7 @@ Pacote: `crates/zylos-cerebro`. Guarda as páginas em Markdown, numa pasta que a
 - **Uma anotação diz "Só neste aparelho"**: o zylos ainda não respondeu. Não limpe os dados do navegador antes disso. Ela só vai pela mesma conta que a escreveu.
 
 - **Depois de esquecer, o nome ainda aparece num arquivo**: a tela diz qual. Conversa de projeto se apaga no projeto; execução parada à espera de resposta só é limpa depois de terminar. Termine ou cancele e esqueça de novo.
-- **Voltou um nome esquecido**: uma cópia de segurança antiga foi restaurada, ou um `.zip` antigo foi trazido de volta. Esqueça de novo.
+- **Voltou um nome esquecido**: ao restaurar uma cópia antiga, o zylos esquece de novo sozinho na partida seguinte. Num computador novo ele só conhece os pedidos que já estavam na cópia; o que foi pedido depois dela precisa ser pedido de novo. O mesmo vale para um `.zip` de notas trazido de volta.
 
 - **A revisão diz que muitos originais foram apagados**: confira se a pasta dos documentos ou o banco das conversas mudou de lugar. Nada é retirado sozinho nesse caso, a não ser o fato que outra origem prova.
 

@@ -52,7 +52,7 @@ Só dono e administrador apagam.
 3. **Portão:** existe dever de guardar (processo em andamento, prazo, imposto)? Se sim, pare e decida antes. **Não tem volta.**
 4. Marque que entendeu e confirme. Saída: `Pronto, esquecido.` e a lista dos arquivos em que o nome ainda aparece.
 5. Abra os arquivos dessa lista e trate um por um.
-6. **Cópias de segurança não são mexidas.** Tire uma nova (`zylos-gateway dados backup`) e apague as antigas de `<dados>/backups/`, da pasta de `ZYLOS_COPIA_SEGURA_DESTINO` e de onde mais você as guardou.
+6. **Cópias de segurança não são mexidas.** Se uma antiga voltar neste computador, o zylos esquece de novo sozinho ao abrir; o nome, porém, continua dentro do arquivo dela. Tire uma nova (`zylos-gateway dados backup`) e apague as antigas de `<dados>/backups/`, da pasta de `ZYLOS_COPIA_SEGURA_DESTINO` e de onde mais você as guardou.
 7. O que já saiu não volta: peça a exclusão ao serviço que recebeu (modelo, Telegram, Google) e guarde a resposta.
 
 ## Se dados vazarem

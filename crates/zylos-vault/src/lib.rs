@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod copia;
+
 use aes_gcm::{
     aead::{Aead, KeyInit},
     Aes256Gcm, Nonce,

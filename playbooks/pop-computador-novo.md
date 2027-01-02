@@ -8,10 +8,11 @@ Ter no computador novo os mesmos bots, conversas, páginas e cofre, com as chave
 
 ## Antes de começar
 
-- [ ] A cópia de segurança mais nova (`zylos-AAAAMMDD-HHMMSS.zip`), tirada do computador antigo, do disco externo
+- [ ] A cópia de segurança mais nova (`zylos-AAAAMMDD-HHMMSS.zip` ou `.zylos`), tirada do computador antigo, do disco externo
       ou da pasta de `ZYLOS_COPIA_SEGURA_DESTINO`. Se o antigo ainda liga, tire uma na hora:
       `zylos-gateway dados backup zylos-mudanca.zip` (quem usa o app roda antes as duas linhas do passo 3).
 - [ ] **Quem usa o app e só tem uma cópia de antes de janeiro de 2027:** também a pasta `%USERPROFILE%\.zylos\bots` do antigo, copiada na mão. Aquelas cópias não levavam os bots.
+- [ ] **Se a cópia termina em `.zylos`, o código de recuperação** que você anotou ao trancar as cópias. Sem ele, ela não abre em outro computador.
 - [ ] As chaves dos serviços de IA. Elas ficam no cofre do Windows e **não** vão na cópia; se perdeu, crie outras no site de cada serviço.
 - [ ] Se você definiu `ZYLOS_COFRE_SENHA`, essa senha. Sem ela o cofre não abre. Quem nunca definiu não precisa: a senha vai dentro da cópia.
 
@@ -28,7 +29,7 @@ O `.zip` abre o seu cofre: leve-o num disco que só você usa, não por e-mail n
    Set-Alias zylos-gateway "$env:LOCALAPPDATA\Zylos\zylos-gateway.exe"
    ```
 
-   Depois veja o que a cópia traz: `zylos-gateway dados restaurar <arquivo.zip>`. Aparecem as pastas que serão trocadas, a data e a versão da cópia, e `nada foi mudado`.
+   Depois veja o que a cópia traz: `zylos-gateway dados restaurar <arquivo.zip>`. Aparecem as pastas que serão trocadas, a data e a versão da cópia, e `nada foi mudado`. Cópia trancada pede o código de recuperação aqui e no passo 4.
 4. **Traga os dados:** `zylos-gateway dados restaurar <arquivo.zip> --sim`. Aparece `restaurado do backup da versão ...` e a lista das pastas; no app, a dos bots está nela. Se aparecer `este backup não traz os bots`, copie a pasta `bots` guardada para `%USERPROFILE%\.zylos\bots`.
 5. **Abra o zylos** e ponha as chaves em Preferências, **Provedores e chaves**. Faça uma pergunta a um bot: a resposta prova que a chave vale.
 6. **Entre de novo nos sites dos bots** em Preferências, **Logins dos bots**. Os logins não vão na cópia, de propósito.
@@ -51,6 +52,7 @@ Os modelos que rodam no próprio computador são baixados de novo no primeiro us
 | O que aparece | O que fazer |
 |---|---|
 | `o gateway está no ar` | Feche o app na bandeja e rode `zylos-daemon parar` |
+| `o código de recuperação não abre esta cópia` | Confira cada letra. Se você trocou o código depois desta cópia, use o antigo |
 | A cópia é de versão mais nova | Instale a versão mais nova e repita o passo 4 |
 | O cofre não abre | A senha veio de `ZYLOS_COFRE_SENHA` no antigo: defina a mesma no novo |
 | Quero desfazer | Feche o zylos e devolva a cada pasta terminada em `.antes-<data>` o nome que ela tinha |

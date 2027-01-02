@@ -32,7 +32,7 @@ use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
 use crate::threads_api::ThreadsStore;
 
-const LIMITE_PADRAO: usize = 5;
+pub(crate) const LIMITE_PADRAO: usize = 5;
 const LIMITE: usize = 20;
 /// Quantos trechos um lugar lê para cada um que entrega: parte cai por ser de outro cliente.
 const FOLGA: usize = 3;
@@ -387,6 +387,36 @@ impl Ferramenta for Buscar {
         let r = busca::buscar(&lugares, pergunta, cliente.as_deref(), limite).await;
         Ok(Saida::texto(r.em_texto(pergunta, cliente.as_deref()))
             .com_dados(r.dados(cliente.as_deref())))
+    }
+}
+
+/// A busca que os bots fazem, sem modelo, com as lembranças da pessoa.
+pub(crate) struct NaBusca {
+    lugares: Vec<Arc<dyn Lugar>>,
+    clientes: Arc<Clientes>,
+}
+
+impl NaBusca {
+    pub(crate) async fn abrir(
+        st: &ExecucoesState,
+        tenant: &str,
+        pessoa: &str,
+    ) -> Result<Self, String> {
+        let de = Lembrador::Pessoa {
+            tenant: tenant.to_string(),
+            pessoa: pessoa.to_string(),
+        };
+        let (lugares, clientes) = lugares(st, tenant, de).await?;
+        Ok(Self { lugares, clientes })
+    }
+
+    pub(crate) async fn buscar(
+        &self,
+        pergunta: &str,
+        limite: usize,
+    ) -> Result<busca::Resultado, String> {
+        let cliente = self.clientes.escolher(None, pergunta)?;
+        Ok(busca::buscar(&self.lugares, pergunta, cliente.as_deref(), limite).await)
     }
 }
 

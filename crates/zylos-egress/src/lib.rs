@@ -54,6 +54,7 @@ pub mod publicar;
 pub mod recibo;
 pub mod redator_fluxo;
 pub mod relatorio;
+pub mod reservado;
 pub mod saida;
 pub mod schema;
 pub mod sigilo;
