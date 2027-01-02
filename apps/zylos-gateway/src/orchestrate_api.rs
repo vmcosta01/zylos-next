@@ -953,7 +953,7 @@ async fn rodar_ferramenta(
 pub struct Contexto {
     /// Valores de entrada do fluxo: `{{entrada.x}}` nos payloads e saída dos nós `entrada`.
     pub entradas: Value,
-    /// Recebe `{"no", "estado": "rodando"|"ok"|"falhou"|"pulado", "ms"?, "erro"?}`.
+    /// Recebe `{"no", "estado": "rodando"|"esperando_pessoa"|"ok"|"falhou"|"pulado", "ms"?, "erro"?}`.
     pub avisar: Option<Arc<dyn Fn(Value) + Send + Sync>>,
     pub cancelar: Option<tokio_util::sync::CancellationToken>,
     /// Nome usado na pasta de trabalho dos nós `ferramenta`.
@@ -1822,7 +1822,13 @@ async fn executar(
                     break;
                 }
             }
-            ctx.avisar(json!({"no": n.id, "estado": "rodando", "entrada": payload}));
+            // O bloco `humano` não trabalha: fica parado até alguém decidir em Aprovações.
+            let agora = if n.subsystem == "humano" {
+                "esperando_pessoa"
+            } else {
+                "rodando"
+            };
+            ctx.avisar(json!({"no": n.id, "estado": agora, "entrada": payload}));
             let estado = EstadoNo::novo(payload, deps);
             let chave = if reuse && no_reusavel(motor, n) {
                 let pais: Vec<(&str, &Identidade)> = n

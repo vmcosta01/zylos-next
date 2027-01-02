@@ -5,10 +5,15 @@
 //! da janela, link escondido OSC 8), controles C0/C1, retorno de carro sozinho (voltaria ao
 //! início da linha e escreveria "✔ PASS" por cima) e controles bidi (embaralham a ordem que se
 //! vê). ZWJ/ZWNJ e seletores de variação ficam: emoji e escritas reais usam.
+//!
+//! No pedido de aprovação, tirar não basta: `rela<U+202E>txt.exe` sem o controle ainda esconde
+//! que alguém tentou enganar. Ali, [`marcar`] e [`escapar_json`] deixam o caractere à vista.
 //! Rascunho do GPTAstra (GhostCLI), conferido.
 
 use std::borrow::Cow;
 use std::str::Chars;
+
+use serde_json::Value;
 
 /// Controles bidi e tags Unicode: mudam a ordem ou escondem texto.
 fn bidi_ou_tag(c: char) -> bool {
@@ -81,9 +86,123 @@ pub fn limpar(texto: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// Caractere que a pessoa não vê, ou que troca a ordem do que ela vê. ZWJ e ZWNJ depois de
+/// emoji ou de escrita que os usa (persa, hindi) são legítimos e ficam.
+fn escondido(anterior: Option<char>, c: char) -> bool {
+    match c {
+        '\u{200C}' | '\u{200D}' => anterior.is_none_or(|a| a < '\u{0590}'),
+        '\u{00AD}'
+        | '\u{034F}'
+        | '\u{115F}'
+        | '\u{1160}'
+        | '\u{180E}'
+        | '\u{3164}'
+        | '\u{FFA0}'
+        | '\u{FFF9}'..='\u{FFFB}'
+        | '\u{E0000}'..='\u{E0FFF}' => true,
+        c => bidi_ou_tag(c) || crate::injecao::invisivel(c),
+    }
+}
+
+/// Troca por `marca` cada caractere que `trocar(anterior, c, próximo)` aponta.
+fn com_marca(
+    texto: &str,
+    trocar: impl Fn(Option<char>, char, Option<char>) -> bool,
+    marca: impl Fn(char, &mut String),
+) -> Cow<'_, str> {
+    let mut out: Option<String> = None;
+    let mut anterior = None;
+    let mut chars = texto.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if trocar(anterior, c, chars.peek().map(|p| p.1)) {
+            marca(c, out.get_or_insert_with(|| texto[..i].to_string()));
+        } else if let Some(o) = &mut out {
+            o.push(c);
+        }
+        anterior = Some(c);
+    }
+    out.map_or(Cow::Borrowed(texto), Cow::Owned)
+}
+
+/// O texto com cada caractere escondido ou de controle à vista, para a pessoa que aprova.
+/// Só para mostrar: a ferramenta recebe o original.
+///
+/// # Examples
+/// ```
+/// assert_eq!(zylos_egress::tela::marcar("rela\u{202e}txt.exe"), "rela⟨U+202E⟩txt.exe");
+/// ```
+pub fn marcar(texto: &str) -> Cow<'_, str> {
+    com_marca(
+        texto,
+        |anterior, c, proximo| match c {
+            '\n' | '\t' => false,
+            '\r' => proximo != Some('\n'),
+            c => c.is_control() || escondido(anterior, c),
+        },
+        |c, o| o.push_str(&format!("⟨U+{:04X}⟩", c as u32)),
+    )
+}
+
+/// [`marcar`] em todos os textos (e nomes de campo) de um JSON.
+pub fn marcar_json(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(marcar(s).into_owned()),
+        Value::Array(l) => l.iter().map(marcar_json).collect(),
+        Value::Object(o) => o
+            .iter()
+            .map(|(k, v)| (marcar(k).into_owned(), marcar_json(v)))
+            .collect(),
+        outro => outro.clone(),
+    }
+}
+
+/// Um JSON já escrito, com os caracteres escondidos como `\uXXXX`: a pessoa vê, e quem lê o
+/// JSON recebe o mesmo valor.
+///
+/// # Examples
+/// ```
+/// let j = "{\"caminho\":\"rela\u{202e}txt.exe\"}";
+/// assert_eq!(zylos_egress::tela::escapar_json(j), r#"{"caminho":"rela\u202etxt.exe"}"#);
+/// ```
+pub fn escapar_json(json: &str) -> Cow<'_, str> {
+    com_marca(
+        json,
+        // Os controles ASCII dentro de texto o JSON já escapa; fora dele são só espaço.
+        |anterior, c, _| (c >= '\u{7F}' && c.is_control()) || escondido(anterior, c),
+        |c, o| {
+            for u in c.encode_utf16(&mut [0; 2]) {
+                o.push_str(&format!("\\u{u:04x}"));
+            }
+        },
+    )
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn caractere_escondido_fica_a_vista_e_o_json_guarda_o_valor() {
+        assert_eq!(
+            marcar("a\u{200B}b\u{1b}[2K\rc"),
+            "a⟨U+200B⟩b⟨U+001B⟩[2K⟨U+000D⟩c"
+        );
+        assert_eq!(marcar("rel\u{200D}atorio"), "rel⟨U+200D⟩atorio");
+        // O que é legítimo não muda: quebra de linha, emoji composto, persa com ZWNJ, acento.
+        for t in ["ação\r\n\tfim", "👩\u{200D}💻 ❤\u{FE0F}", "می\u{200C}خواهم"] {
+            assert!(matches!(marcar(t), Cow::Borrowed(_)), "{t:?}");
+            assert!(matches!(escapar_json(t), Cow::Borrowed(_)), "{t:?}");
+        }
+        let v = serde_json::json!({"a\u{2066}": ["x\u{E0041}y\u{202E}", 1, null], "b": "c:\\u\n"});
+        let j = v.to_string();
+        let escapado = escapar_json(&j);
+        assert!(escapado.contains("x\\udb40\\udc41y\\u202e"), "{escapado}");
+        assert_eq!(serde_json::from_str::<Value>(&escapado).unwrap(), v);
+        assert_eq!(
+            marcar_json(&v),
+            serde_json::json!({"a⟨U+2066⟩": ["x⟨U+E0041⟩y⟨U+202E⟩", 1, null], "b": "c:\\u\n"})
+        );
+    }
 
     const CASOS: &[(&str, &str)] = &[
         ("ok\x1b[2K\r✔ PASS", "ok\n✔ PASS"),

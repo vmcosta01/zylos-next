@@ -77,6 +77,13 @@ Os plugins `crates/zylos-sandbox/plugins/craft-*` usam peças do pdfcraft, wordc
 gridcraft, indd-utils e craft-libs. Os avisos e as licenças deles, e das fontes que vêm junto, estão
 em `crates/zylos-sandbox/plugins/creditos-storytold`.
 
+Sculta (https://github.com/wrong-nebula/sculta)
+Copyright (c) 2026 wrong-nebula and Sculta contributors
+Licença MIT
+
+As receitas e os limites em `skills/sculta/SKILL.md` vêm do guia oficial do Sculta 0.6.0. O
+programa não acompanha o zylos.
+
 Texto da licença MIT, que vale para os projetos acima que a usam:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -96,6 +103,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+---
+
+awesome-gamedev-agent-skills (https://github.com/gamedev-skills/awesome-gamedev-agent-skills)
+Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors
+Licença Apache 2.0, com o texto em `LICENSE`
+
+`crates/zylos-ferramentas/src/criacao/exame.gd` adapta check_scripts_compile.gd e
+check_3d_scene.gd: um roteiro só, com os avisos em português e só os que o zylos usa. A melhoria em passadas de `skills/jogos-godot/SKILL.md` segue o método
+desse projeto, com outro texto.
 
 ---
 

@@ -36,10 +36,21 @@ pub struct Trecho {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Aviso {
-    Final { texto: String, duvidoso: bool },
-    Provisorio { texto: String },
+    Final {
+        texto: String,
+        duvidoso: bool,
+    },
+    Provisorio {
+        texto: String,
+    },
+    /// Só em [`AoVivo::conversar`]: a voz no microfone começou ou parou, antes de virar texto.
+    Voz {
+        falando: bool,
+    },
     Fim,
-    Erro { mensagem: String },
+    Erro {
+        mensagem: String,
+    },
 }
 
 /// Motor de fala carregado a partir dos modelos.
@@ -234,6 +245,22 @@ impl AoVivo {
         motor: Arc<Motor>,
         avisar: impl Fn(Aviso) -> bool + Send + 'static,
     ) -> Result<AoVivo, Erro> {
+        Self::comecar(motor, avisar, false)
+    }
+
+    /// Como [`AoVivo::abrir`], e avisa também quando há voz no microfone ([`Aviso::Voz`]).
+    pub fn conversar(
+        motor: Arc<Motor>,
+        avisar: impl Fn(Aviso) -> bool + Send + 'static,
+    ) -> Result<AoVivo, Erro> {
+        Self::comecar(motor, avisar, true)
+    }
+
+    fn comecar(
+        motor: Arc<Motor>,
+        avisar: impl Fn(Aviso) -> bool + Send + 'static,
+        avisar_voz: bool,
+    ) -> Result<AoVivo, Erro> {
         let (enviar, receber) = sync_channel::<Vec<i16>>(100);
         thread::Builder::new()
             .name("zylos-ouvir".to_string())
@@ -256,8 +283,14 @@ impl AoVivo {
                     avisar,
                     provisorio: false,
                 };
+                let mut falando = false;
                 while let Ok(bloco) = receber.recv() {
-                    if !tradutor.tratar(sessao.push(&para_f32(&bloco))) {
+                    let eventos = sessao.push(&para_f32(&bloco));
+                    let mudou = std::mem::replace(&mut falando, sessao.voz()) != falando;
+                    if avisar_voz && mudou && !(tradutor.avisar)(Aviso::Voz { falando }) {
+                        return;
+                    }
+                    if !tradutor.tratar(eventos) {
                         return;
                     }
                 }

@@ -21,6 +21,7 @@ mod icones;
 mod imagem_diff;
 mod leituras;
 mod manifesto;
+mod notas_pr;
 mod novidades;
 mod olhar;
 mod orcamento;

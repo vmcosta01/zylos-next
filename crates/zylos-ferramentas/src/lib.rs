@@ -1470,9 +1470,14 @@ fn validar_com(v: &JSONSchema, esquema: &Value, argumentos: &Value) -> Result<()
         return Err(ErroFerramenta::ArgumentosInvalidos(mensagem));
     }
     if let Err(erros) = v.validate(argumentos) {
-        return Err(ErroFerramenta::ArgumentosInvalidos(argumentos::explicar(
-            esquema, erros,
-        )));
+        let mut erros = erros
+            .filter(|e| !argumentos::falta_com_padrao(esquema, e))
+            .peekable();
+        if erros.peek().is_some() {
+            return Err(ErroFerramenta::ArgumentosInvalidos(argumentos::explicar(
+                esquema, erros,
+            )));
+        }
     }
     Ok(())
 }
@@ -1816,6 +1821,28 @@ mod tests {
             assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e:?}");
         }
         assert!(validar_chamada("mcp.x.y", &v, &esquema, &json!({"x": 1})).is_ok());
+    }
+
+    /// 300: o campo com padrão é pedido ao modelo, mas quem chama sem ele continua aceito.
+    #[test]
+    fn obrigatorio_com_padrao_pode_faltar() {
+        let esquema = json!({"type": "object", "properties": {"lote": {
+            "type": "object",
+            "properties": {
+                "fonte": {"type": "string"},
+                "conclusoes": {"type": "array", "default": []},
+            },
+            "required": ["fonte", "conclusoes"],
+        }}});
+        let v = JSONSchema::compile(&esquema).unwrap();
+        let chamar = |a| validar_chamada("x.y", &v, &esquema, &json!({"lote": a}));
+        assert!(chamar(json!({"fonte": "1"})).is_ok());
+        let e = chamar(json!({})).unwrap_err().to_string();
+        assert!(
+            e.contains("fonte") && !e.contains("falta o campo `conclusoes`"),
+            "{e}"
+        );
+        assert!(chamar(json!({"fonte": "1", "conclusoes": 3})).is_err());
     }
 
     #[tokio::test]

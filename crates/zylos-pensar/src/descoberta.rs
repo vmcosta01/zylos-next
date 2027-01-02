@@ -29,7 +29,7 @@ const MAX_HOSTS: usize = 254;
 const CONEXOES_SIMULTANEAS: usize = 128;
 
 /// Um servidor achado.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Achado {
     /// `ollama`, `lmstudio`, `vllm`, `llamacpp`, `localai` ou `jan`.
     pub tipo: String,

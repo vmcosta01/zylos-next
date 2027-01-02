@@ -26,6 +26,8 @@ pub const SILENCIO_FIM_MS: u32 = 700;
 pub const FALA_MAX_MS: u32 = 15_000;
 /// Falas com menos voz que isso são ruído (tosse, clique) e não vão ao transcritor.
 pub const VOZ_MIN_MS: u32 = 300;
+/// Som guardado de antes da voz: o começo de uma palavra é baixo ("Zylos") e ficava de fora.
+const ANTES_MS: u32 = 300;
 /// Energia (RMS em amostras de 16 bits) a partir da qual o quadro conta como voz.
 pub const LIMIAR_VOZ: f64 = 500.0;
 
@@ -37,8 +39,12 @@ fn ms(amostras: usize) -> u32 {
 #[derive(Debug, Default)]
 pub struct Cortador {
     fala: Vec<i16>,
+    /// Os últimos [`ANTES_MS`] de silêncio.
+    antes: Vec<i16>,
     voz_ms: u32,
     silencio_ms: u32,
+    /// Já foi avisado que a pessoa está falando (F102).
+    avisou: bool,
 }
 
 impl Cortador {
@@ -50,8 +56,17 @@ impl Cortador {
         let soma: f64 = quadro.iter().map(|&a| f64::from(a) * f64::from(a)).sum();
         let voz = (soma / quadro.len() as f64).sqrt() >= LIMIAR_VOZ;
         let dur = ms(quadro.len());
-        if !voz && self.fala.is_empty() {
-            return None;
+        if self.fala.is_empty() {
+            if !voz {
+                self.antes.extend_from_slice(quadro);
+                let sobra = self
+                    .antes
+                    .len()
+                    .saturating_sub((TAXA * ANTES_MS / 1000) as usize);
+                self.antes.drain(..sobra);
+                return None;
+            }
+            self.fala = std::mem::take(&mut self.antes);
         }
         self.fala.extend_from_slice(quadro);
         if voz {
@@ -66,11 +81,20 @@ impl Cortador {
         None
     }
 
+    /// A pessoa começou mesmo a falar? `true` uma vez por fala, antes de ela terminar.
+    pub fn comecou_a_falar(&mut self) -> bool {
+        !self.avisou && self.voz_ms >= VOZ_MIN_MS && {
+            self.avisou = true;
+            true
+        }
+    }
+
     /// Encerra a fala em curso (a pessoa saiu); `None` se era só ruído.
     pub fn encerrar(&mut self) -> Option<Vec<i16>> {
         let fala = std::mem::take(&mut self.fala);
         let voz = std::mem::take(&mut self.voz_ms);
         self.silencio_ms = 0;
+        self.avisou = false;
         (voz >= VOZ_MIN_MS).then_some(fala)
     }
 }
@@ -225,11 +249,13 @@ pub const TRANSCRICOES_SIMULTANEAS: usize = 2;
 /// Ouve os pacotes da sala até o SFU fechar o canal; cada fala transcrita vai a `saida`.
 /// `liberada` é conferido logo antes de mandar a fala ao transcritor: se o dono desligou, o
 /// áudio que ainda estava na fila não sai do servidor. Um pacote vazio avisa que a pessoa
-/// saiu: a fala em curso dela fecha e o estado dela é apagado.
+/// saiu: a fala em curso dela fecha e o estado dela é apagado. `ao_falar` vem quando alguém
+/// começa a falar, bem antes da transcrição.
 pub fn ouvir(
     mut pacotes: UnboundedReceiver<PacoteDeAudio>,
     transcritor: Arc<dyn Transcritor>,
     liberada: Arc<dyn Fn() -> bool + Send + Sync>,
+    ao_falar: Arc<dyn Fn() + Send + Sync>,
     saida: UnboundedSender<Fala>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
@@ -258,7 +284,11 @@ pub fn ouvir(
                 let Ok(n) = voz.decodificador.decode(&p.opus, &mut pcm, false) else {
                     continue;
                 };
-                voz.cortador.empurrar(&pcm[..n])
+                let fala = voz.cortador.empurrar(&pcm[..n]);
+                if voz.cortador.comecou_a_falar() && liberada() {
+                    ao_falar();
+                }
+                fala
             };
             let Some(fala) = fala else {
                 continue;
@@ -330,7 +360,8 @@ mod tests {
     fn corta_falas_pelo_silencio() {
         // 1 s de voz, pausa longa, 0,5 s de voz.
         let f = falas(&[(500, false), (1000, true), (900, false), (500, true)]);
-        assert_eq!(f, vec![1000 + SILENCIO_FIM_MS, 500]);
+        // Cada uma leva junto o silêncio guardado: 300 ms antes da 1ª e os 200 que sobraram.
+        assert_eq!(f, vec![300 + 1000 + SILENCIO_FIM_MS, 200 + 500]);
     }
 
     #[test]

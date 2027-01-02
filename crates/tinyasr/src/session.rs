@@ -170,6 +170,11 @@ impl<'m> Session<'m> {
         self.ctx_graph = self.m.asr.build_context_phrases(self.lang, phrases, score);
     }
 
+    /// Whether the microphone holds a voice right now (Silero, updated every 40 ms).
+    pub fn voz(&self) -> bool {
+        self.v_on
+    }
+
     /// The session's language: the model's own code for the one given.
     pub fn lang(&self) -> &str {
         self.m.code(self.lang)

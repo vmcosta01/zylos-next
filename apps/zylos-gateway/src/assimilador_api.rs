@@ -25,7 +25,7 @@
 use std::path::{Path, PathBuf};
 
 use axum::{
-    extract::{Path as UrlPath, State},
+    extract::{DefaultBodyLimit, Path as UrlPath, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::post,
@@ -58,6 +58,8 @@ use crate::skills_api::{nome_valido, SkillsState};
 const MAX_ENTRADAS: usize = 200;
 const MAX_FUZZ: usize = 200;
 const MAX_WASM: usize = 16 * 1024 * 1024;
+/// O plugin chega em base64, que ocupa um terço a mais. Sem isto valeriam os 2 MB do axum (358).
+const MAX_CORPO_PORTE: usize = MAX_WASM / 3 * 4 + 1024 * 1024;
 
 pub(crate) fn problema(status: StatusCode, corpo: Value) -> Response {
     (status, Json(corpo)).into_response()
@@ -942,7 +944,10 @@ pub fn rotas() -> Router<SkillsState> {
     Router::new()
         .route("/skills/from-cli", post(post_from_cli))
         .route("/skills/:nome/assimilate", post(post_assimilate))
-        .route("/skills/:nome/assimilate/porte", post(post_porte))
+        .route(
+            "/skills/:nome/assimilate/porte",
+            post(post_porte).layer(DefaultBodyLimit::max(MAX_CORPO_PORTE)),
+        )
         .route("/skills/:nome/assimilate/instalar", post(post_instalar))
         .route(
             "/skills/:nome/assimilate/provas",

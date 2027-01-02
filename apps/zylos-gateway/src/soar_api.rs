@@ -226,6 +226,16 @@ impl Incidentes {
             .collect()
     }
 
+    /// Todos os incidentes, para quem precisa saber se a pasta não pôde ser lida.
+    pub(crate) fn todos(&self, tenant: &str) -> Result<Vec<Value>, String> {
+        match std::fs::read_dir(self.pasta(tenant)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("não li a pasta dos incidentes: {e}"))
+            }
+            _ => Ok(self.listar(tenant, usize::MAX)),
+        }
+    }
+
     fn podar(&self, tenant: &str) {
         let mut v: Vec<PathBuf> = std::fs::read_dir(self.pasta(tenant))
             .into_iter()

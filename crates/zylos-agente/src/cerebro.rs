@@ -571,7 +571,7 @@ impl CerebroProvedor {
             max_tokens: None,
             teto_maior: Default::default(),
             ao_aprender_janela: None,
-            temperatura: None,
+            temperatura: bot.provedor.temperatura,
             repeticao: Repeticao::default(),
             suporte: bot
                 .bot

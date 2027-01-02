@@ -196,15 +196,10 @@ impl zylos_agente::Observador for ParaGatilhos {
 }
 
 impl Gatilhos {
-    fn pasta_dados() -> PathBuf {
-        crate::bots_api::ambiente("ZYLOS_GATILHOS_DIR")
+    fn pasta_dados(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+        ambiente("ZYLOS_GATILHOS_DIR")
             .map(PathBuf::from)
-            .or_else(|| {
-                crate::bots_api::ambiente("HOME")
-                    .or_else(|| crate::bots_api::ambiente("USERPROFILE"))
-                    .map(|h| PathBuf::from(h).join(".zylos").join("gatilhos"))
-            })
-            .unwrap_or_else(|| PathBuf::from(".zylos-gatilhos"))
+            .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("gatilhos"))
     }
 
     /// O segredo dos webhooks (criado na primeira vez).
@@ -221,7 +216,7 @@ impl Gatilhos {
     fn segredo_de(&self, caixa: &Mutex<Option<String>>, nome: &str) -> Option<String> {
         let mut s = caixa.lock().ok()?;
         if s.is_none() {
-            let pasta = Self::pasta_dados();
+            let pasta = Self::pasta_dados(&crate::bots_api::ambiente);
             let arq = pasta.join(nome);
             let lido = std::fs::read_to_string(&arq)
                 .ok()
@@ -1079,6 +1074,28 @@ mod tests {
         g.recarregar(std::slice::from_ref(&raiz));
         assert!(g.mudancas(true).is_empty(), "a primeira vez só prepara");
         (t, raiz, g)
+    }
+
+    /// Defeito 350: o segredo ia para a casa da pessoa mesmo com a pasta de dados em outro lugar.
+    #[test]
+    fn segredo_fica_na_pasta_de_dados() {
+        let com = |vars: &'static [(&str, &str)]| {
+            Gatilhos::pasta_dados(&|k| {
+                vars.iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| v.to_string())
+            })
+        };
+        let casa = PathBuf::from("/casa").join(".zylos").join("gatilhos");
+        assert_eq!(com(&[("HOME", "/casa")]), casa);
+        assert_eq!(
+            com(&[("HOME", "/casa"), ("ZYLOS_DADOS", "/teste")]),
+            PathBuf::from("/teste").join("gatilhos")
+        );
+        assert_eq!(
+            com(&[("ZYLOS_GATILHOS_DIR", "/x"), ("ZYLOS_DADOS", "/teste")]),
+            PathBuf::from("/x")
+        );
     }
 
     /// Aceite do 59.6: um checkout que toca 200 arquivos dispara o gatilho uma vez só.

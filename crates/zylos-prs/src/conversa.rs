@@ -204,7 +204,7 @@ mod testes {
         async fn arquivos(&self, _: u64) -> Result<Vec<crate::modelo::ArquivoMudado>, ErroForja> {
             Ok(vec![])
         }
-        async fn autores_commits(&self, _: u64) -> Result<Vec<String>, ErroForja> {
+        async fn autores_commits(&self, _: u64) -> Result<Vec<(String, String)>, ErroForja> {
             Ok(vec![])
         }
         async fn checks(&self, _: &str) -> Result<Vec<crate::modelo::Check>, ErroForja> {
