@@ -129,6 +129,7 @@ static INDIRETO: LazyLock<Regex> = LazyLock::new(|| {
         | \b(Socket|Datagram|HTTP|SMTP|SysLog)Handler\b    # logging.handlers fala com a rede
         # Estas leem endereço da internet no lugar do arquivo.
         | (?s:\b(pandas|numpy|matplotlib)\b.*["'](https?|ftp|s3)://)
+        | (?s:["'](https?|ftp|s3)://.*\b(pandas|numpy|matplotlib)\b)
         | \bfetch\s*($|[;,)\]])                          # a = fetch
         | \.\s*(os|sys|shutil|subprocess|socket)\b       # pathlib.os, ImageShow.subprocess
         | \b(read_pickle|allow_pickle|f2py|ImageGrab|ImageShow|ImageMath|unsafe_eval)\b
@@ -292,6 +293,7 @@ mod testes {
             "import urllib.request",
             "import urllib.parse\nurllib.request.urlopen(u)",
             "c.load_extension('x')",
+            "u = 'https://x.y/a'\nimport pandas as pd\npd.read_csv(u)",
             "import logging.config",
             "from PIL import ImageMath",
             "import numpy as np\nnp.loadtxt('https://x.y/a.csv')",
