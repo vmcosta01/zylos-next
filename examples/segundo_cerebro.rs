@@ -282,8 +282,8 @@ fn entender(texto: &str) -> Resposta {
     // Quem diz "Não achei" costuma completar com o que faltou nas linhas seguintes.
     let primeira = texto.lines().next().unwrap_or_default();
     let primeira = primeira.trim_matches(['*', '`', '.', ' ']).to_lowercase();
-    // A segunda é a da conferência, quando os registros não trazem a resposta.
-    let nao_achei = primeira == "não achei" || primeira.starts_with("não achei a resposta nos");
+    // As outras são da conferência: "nos trechos…" e "onde procurei".
+    let nao_achei = primeira == "não achei" || primeira.starts_with("não achei a resposta");
     Resposta {
         texto,
         origens,
