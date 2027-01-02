@@ -254,7 +254,8 @@ static UPDATE_SET: LazyLock<Regex> =
 /// Código Python/JS: rede, processo, remoção, `eval` de texto.
 static CODIGO_PERIGOSO: LazyLock<Regex> = LazyLock::new(|| {
     re(r#"(?x)
-        \b(import\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*|from\s+)(subprocess|importlib|runpy|builtins|multiprocessing|socket|requests|urllib\d?|http|ftplib|smtplib|paramiko|httpx|aiohttp|telnetlib|ctypes|pty)\b
+        \b(import\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*|from\s+)(subprocess|importlib|runpy|builtins|multiprocessing|socket|requests|urllib3|urllib\s+(as|import)|http|ftplib|smtplib|paramiko|httpx|aiohttp|telnetlib|ctypes|pty)\b
+        | \burllib\.(request|robotparser)\b
         | \bos\.(system|popen|exec\w*|(posix_)?spawn\w*|remove|unlink|rmdir|removedirs|truncate|kill|chmod|chown)\b
         | (^|[^.\w])(eval|exec|compile)\s*\( | __import__ | \brmtree\b | \bshutil\.move | \bos\.environ
         | \b(require|import)\s*\(\s*['"](?:node:)?(child_process|http|https|net|dgram|tls)['"]\s*\) | \bimport\s.*\bfrom\s+['"](child_process|http|https|net|node:\w+)['"]
