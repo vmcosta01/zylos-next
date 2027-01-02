@@ -43,6 +43,7 @@ use tokio_util::sync::CancellationToken;
 use zylos_posse::dono;
 
 use crate::arquivos::{raiz, resolver};
+use crate::auditoria_externa::{auditar, declarados, Auditoria, Mudancas};
 use crate::programador::{git, repositorio, rodar};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -546,6 +547,9 @@ struct Meta {
     bot: Option<String>,
     arquivos: Vec<String>,
     aplicada: bool,
+    /// O que a conferência achou (F39.68), para quem aprova a aplicação. Vazio: nada a dizer.
+    #[serde(default)]
+    aviso: String,
 }
 
 /// Apaga a cópia de trabalho quando a delegação termina, inclusive se a chamada for
@@ -689,6 +693,19 @@ async fn fotografar(pasta: &Path) -> fotografia::Fotografia {
         .unwrap_or_else(|_| fotografia::Fotografia::sem_prova())
 }
 
+/// F39.68: o que mudou na pasta de verdade enquanto o agente trabalhava na cópia. Sem as
+/// pastas (mudam de data junto com o arquivo) nem o que compilar e o zylos mexem sozinhos.
+fn na_pasta_real(pasta: &Path, mexidos: Vec<String>) -> Vec<String> {
+    mexidos
+        .into_iter()
+        .filter(|c| {
+            !c.split('/')
+                .any(|p| matches!(p, "target" | "node_modules" | ".zylos"))
+                && !pasta.join(c).is_dir()
+        })
+        .collect()
+}
+
 fn cortar(t: &str, max: usize) -> String {
     crate::corte::inicio(t, max, |n| {
         format!("\n[cortado: {n} caracteres; o diff inteiro está guardado]")
@@ -786,6 +803,8 @@ impl DelegarCodigo {
         // A tarefa vai para o provedor do agente externo (sai da máquina).
         .com_envio_para_fora(true)
         .com_campos_sensiveis(&["tarefa"])
+        // F39.68: a conferência do que ele mudou vai para o livro.
+        .com_evidencia()
         .com_equivalencia(&["tarefa", "caminho", "permissoes", "modelo", "retomar"])
         .com_tempo_limite(Duration::from_secs(MINUTOS_MAX * 60 + 120));
         DelegarCodigo {
@@ -1002,6 +1021,10 @@ impl Ferramenta for DelegarCodigo {
             pasta.clone()
         };
         let antes = fotografar(&pasta_foto).await;
+        let real_antes = match permissoes.edita() {
+            true => Some(fotografar(&pasta).await),
+            false => None,
+        };
         let copia_antes = match &copia {
             Some(c) => Some(fotografar(&c.pasta).await),
             None => None,
@@ -1124,14 +1147,37 @@ impl Ferramenta for DelegarCodigo {
                 ctx,
             )
             .await?;
-            let nomes = git_ou_erro(
+            let estados = git_ou_erro(
                 &pasta_arvore,
                 &pasta_arvore,
-                &["diff", "--cached", "--name-only", "HEAD"],
+                &[
+                    "diff",
+                    "--cached",
+                    "--name-status",
+                    "--no-renames",
+                    "-z",
+                    "HEAD",
+                ],
                 ctx,
             )
             .await?;
-            let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
+            let mudancas = Mudancas::do_git(&estados);
+            let arquivos = mudancas.todos();
+            let dentro = pedido
+                .pasta
+                .strip_prefix(&pasta_arvore)
+                .unwrap_or(Path::new(""));
+            let escritos = declarados(&res.passos, &pasta_arvore, dentro);
+            let mut auditoria = auditar(mudancas, &escritos, &res.resposta, dentro);
+            auditoria.custo_relatado_usd = res.custo_usd;
+            auditoria.relato_incompleto = res.passos_cortados > 0;
+            if let Some(real) = real_antes {
+                let agora = fotografar(&pasta).await;
+                // Fotografia cortada no teto pode mostrar pedaços diferentes da mesma pasta.
+                if !real.cortada && !agora.cortada {
+                    auditoria.na_pasta_real = na_pasta_real(&pasta, real.diferencas(&agora));
+                }
+            }
             if !diff.trim().is_empty() {
                 std::fs::write(dir.join("mudancas.patch"), &diff)
                     .map_err(|e| ErroFerramenta::falhou(format!("não guardou o diff: {e}")))?;
@@ -1147,7 +1193,7 @@ impl Ferramenta for DelegarCodigo {
                         agente.titulo()
                     )));
                 }
-                texto.push_str("\n\nNenhum arquivo mudou.");
+                texto.push_str(&format!("\n\nNenhum arquivo mudou.{}", auditoria.texto()));
             } else {
                 let meta = Meta {
                     agente: agente.nome().into(),
@@ -1156,6 +1202,7 @@ impl Ferramenta for DelegarCodigo {
                     bot: ctx.bot.clone(),
                     arquivos: arquivos.clone(),
                     aplicada: false,
+                    aviso: auditoria.texto(),
                 };
                 std::fs::write(
                     dir.join("meta.json"),
@@ -1164,8 +1211,9 @@ impl Ferramenta for DelegarCodigo {
                 .map_err(|e| ErroFerramenta::falhou(format!("não guardou a delegação: {e}")))?;
                 texto.push_str(&format!(
                     "\n\nMudanças propostas em {} arquivo(s), ainda NÃO aplicadas na pasta real. \
-                     Delegação {id}. Para aplicar: codigo.aplicar_delegacao com id \"{id}\".\n\n{}",
+                     Delegação {id}. Para aplicar: codigo.aplicar_delegacao com id \"{id}\".{}\n\n{}",
                     arquivos.len(),
+                    auditoria.texto(),
                     cortar(&diff, MAX_DIFF_TEXTO)
                 ));
                 dados["delegacao_id"] = json!(id);
@@ -1173,6 +1221,16 @@ impl Ferramenta for DelegarCodigo {
                 // O diff inteiro fica no arquivo; no rastro vai até um limite.
                 dados["diff"] = json!(cortar(&diff, MAX_DIFF_DADOS));
             }
+            dados["evidencia"] = auditoria.para_evidencia(agente.nome());
+        } else {
+            // Só leitura: o certo é nada mudar, nem na cópia, e o que mudou ninguém autorizou.
+            let auditoria = Auditoria {
+                confere: nada_tocado && mexidos_na_copia.is_empty(),
+                nao_relatados: [mexidos, mexidos_na_copia].concat(),
+                custo_relatado_usd: res.custo_usd,
+                ..Default::default()
+            };
+            dados["evidencia"] = auditoria.para_evidencia(agente.nome());
         }
         if let Some(linha) = dados["linha_retomada"].as_str() {
             texto = crate::retomada::com_linha_de_retomada(&texto, linha);
@@ -1214,6 +1272,20 @@ impl AplicarDelegacao {
 impl Ferramenta for AplicarDelegacao {
     fn perfil(&self) -> &Perfil {
         &self.perfil
+    }
+
+    /// O aviso da conferência e o diff: sem isto, quem aprova só vê o id.
+    fn previa(&self, a: &Value, ctx: &Contexto) -> Option<String> {
+        let id = a["id"].as_str().filter(|id| id_valido(id))?;
+        let dir = self.pasta_delegacoes.join(id);
+        let meta: Meta =
+            serde_json::from_slice(&std::fs::read(dir.join("meta.json")).ok()?).ok()?;
+        if meta.aplicada || (meta.bot.is_some() && meta.bot != ctx.bot) {
+            return None;
+        }
+        let diff = std::fs::read(dir.join("mudancas.patch")).ok()?;
+        let diff = cortar(&String::from_utf8_lossy(&diff), MAX_DIFF_TEXTO);
+        Some(format!("{}\n\n{diff}", meta.aviso).trim_start().to_string())
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {

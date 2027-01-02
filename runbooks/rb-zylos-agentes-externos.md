@@ -22,6 +22,8 @@ Este runbook explica como o zylos entrega uma tarefa a um agente de código que 
 3. A chamada pede aprovação. Aprove ou recuse.
 5. O resultado traz o diff. Para aplicar na pasta real, o bot chama `codigo.aplicar_delegacao`, que pede aprovação de novo.
 6. Se a aprovação for recusada, o diff fica guardado e nada muda na pasta real.
+7. O cartão que pede para aplicar mostra o diff. Antes dele, o zylos pode avisar que o relato do agente não bate com o que mudou (F39.68): arquivo que mudou sem ele contar, arquivo que ele disse ter escrito e não está no diff, arquivo fora da pasta pedida, ou mudança na pasta de verdade enquanto ele trabalhava. O aviso não bloqueia nada: leia o diff com mais cuidado antes de aceitar.
+8. A mesma conferência fica no livro de evidências, na chamada `codigo.delegar_*`, com o custo que o agente informou. O zylos não tem como medir esse custo por fora. Arquivo que um comando do agente criou aparece como "sem contar" quando a resposta dele não cita o nome.
 
 ### 2.3 Usar o zylos dentro de um editor
 

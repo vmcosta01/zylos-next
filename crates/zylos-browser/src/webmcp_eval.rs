@@ -75,6 +75,7 @@ impl WebMcpEvaluator {
     }
 
     /// Run the full compliance eval suite and return a report.
+    // peça solta: o que fazer com o WebMCP ainda pede decisão (TRACKRECORD, allowed_patterns).
     pub fn run_eval_suite(&mut self) -> ComplianceReport {
         self.check_results.clear();
 
@@ -122,6 +123,7 @@ impl WebMcpEvaluator {
     }
 
     /// Generate a secure polyfill for the given tool registrations.
+    // peça solta: o que fazer com o WebMCP ainda pede decisão (TRACKRECORD, allowed_patterns).
     pub fn generate_secure_polyfill(
         &self,
         tools: &[McpToolRegistration],
@@ -171,6 +173,7 @@ impl WebMcpEvaluator {
     }
 
     /// Get mutable access to the compliance checker.
+    // peça solta: o que fazer com o WebMCP ainda pede decisão (TRACKRECORD, allowed_patterns).
     pub fn compliance_mut(&mut self) -> &mut WebMcpCompliance {
         &mut self.compliance
     }

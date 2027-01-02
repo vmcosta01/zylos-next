@@ -14,7 +14,7 @@ O `zylos-personalities` guarda as identidades dos agentes: uma personalidade diz
 - **Divisões funcionais** (`Division`): Engineering, Research, Operations, Creative, Security, Management, Support e Custom.
 - **Estilo de comunicação** (`CommunicationStyle`): tom, verbosidade, emojis, idioma, formato e proatividade.
 - **Traços, domínios de expertise e preferências de colaboração** (`BehavioralTrait`, `ExpertiseDomain`, `CollaborationPreference`).
-- **Módulos extras:** `roles` (8 papéis de negócio, `EmployeeRole`), `routine_catalog` (rotinas por papel), `guardrails` (regras de bloqueio/aprovação), `plan_first_gate` (plano aprovado antes de executar) e `rate_limiter` (token bucket por papel/employee).
+- **Módulos extras:** `roles` (8 papéis de negócio, `EmployeeRole`), `guardrails` (regras de bloqueio/aprovação), `plan_first_gate` (plano aprovado antes de executar) e `rate_limiter` (token bucket por papel/employee).
 - **Persistência:** SQLite via `zylos-migracoes` (versão pela `PRAGMA user_version`).
 
 O `zylos-gateway` expõe as personalidades nas rotas `GET /personalities`, `GET /personalities/:slug`, `GET /personalities/divisions` e `GET /personalities/stats` (ver `apps/zylos-gateway/src/personalities_api.rs`). O seletor do cockpit recebe a lista de divisões em `GET /api/v1/contrato` (`Division::TODAS`).
@@ -168,7 +168,7 @@ Comando: `curl http://127.0.0.1:3000/personalities/<slug>` (troque `<slug>` por 
 
 ## 5. Referências Cruzadas
 
-- **Código:** `crates/zylos-personalities/src/lib.rs`, `crates/zylos-personalities/src/roles.rs`, `arquivo/modulos/zylos-personalities/guardrails.rs`, `arquivo/modulos/zylos-personalities/plan_first_gate.rs`, `arquivo/modulos/zylos-personalities/rate_limiter.rs`, `crates/zylos-personalities/src/routine_catalog.rs`
+- **Código:** `crates/zylos-personalities/src/lib.rs`, `crates/zylos-personalities/src/roles.rs`, `arquivo/modulos/zylos-personalities/guardrails.rs`, `arquivo/modulos/zylos-personalities/plan_first_gate.rs`, `arquivo/modulos/zylos-personalities/rate_limiter.rs`, `arquivo/modulos/zylos-personalities/routine_catalog.rs`
 - **Rotas no gateway:** `apps/zylos-gateway/src/personalities_api.rs`
 - **Migrações:** `crates/zylos-migracoes`
 - **Contrato com o cockpit:** `crates/zylos-contrato` (divisões em `GET /api/v1/contrato`)

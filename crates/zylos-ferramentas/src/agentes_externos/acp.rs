@@ -185,6 +185,15 @@ pub fn traduzir(r: &Recebido, resposta: &mut String) -> Vec<EventoAgente> {
             nome: "terminal".into(),
             entrada: json!({"comando": comando}),
         }],
+        // A escrita que o zylos fez a pedido dele entra no relato (F39.68).
+        Recebido::Arquivo {
+            caminho,
+            escrita: true,
+        } => vec![EventoAgente::Ferramenta {
+            id: String::new(),
+            nome: "escrever arquivo".into(),
+            entrada: json!({"tipo": "edit", "locais": [{"path": caminho}]}),
+        }],
         Recebido::Arquivo { .. } => Vec::new(),
     }
 }

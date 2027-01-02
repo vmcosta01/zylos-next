@@ -135,6 +135,7 @@ impl ContextNode {
     }
 
     /// Add tags for filtering
+    // peça solta: só os testes e a medição de desempenho usam.
     pub fn with_tags(mut self, tags: Vec<String>) -> Self {
         self.tags = tags;
         self
@@ -169,6 +170,7 @@ impl ContextEdge {
     }
 
     /// Set edge weight
+    // peça solta: só os testes e a medição de desempenho usam.
     pub fn with_weight(mut self, weight: f64) -> Self {
         self.weight = weight;
         self
@@ -209,6 +211,7 @@ impl ContextQuery {
         self
     }
 
+    // peça solta: só os testes e a medição de desempenho usam.
     pub fn with_tags(mut self, tags: Vec<String>) -> Self {
         self.tags = tags;
         self

@@ -45,13 +45,11 @@ metadata:
     cargo build -p zylos-verification -p zylos-panel — compila os dois crates.
     cargo test -p zylos-verification -p zylos-panel — roda os testes de verdade:
     ordenação e promoção de Ground, detecção do guardrail, deliberação do painel,
-    validação de GoalContract, ciclo de vida de findings.
+    validação de GoalContract.
     cargo xtask indice — atualiza docs/INDICE.md; cargo xtask links — confere links.
     Variáveis de ambiente: este crate não declara nenhuma variável ZYLOS_* própria.
     API pública principal (módulos exportados em crates/zylos-verification/src/lib.rs):
-    ground, proof, guardrail, judge, goal_contract, finding_validator, ground_adapter,
-    rsi, screenshot_verification, tot_reasoning. A feature opcional `ocr` liga o uso de
-    zylos-vlm-ocr para verificação de capturas de tela com OCR; o padrão é desligada.
+    ground, proof, guardrail, judge, goal_contract.
     Diagnóstico rápido: se cargo test falhar em ground, o sistema de níveis está quebrado
     e nada pode ser emitido; se falhar em guardrail ou judge, o falso-sucesso pode passar
     despercebido — corrigir antes de qualquer uso.
@@ -62,7 +60,7 @@ metadata:
   referencias_cruzadas: |
     Código: crates/zylos-verification/src/ground.rs, crates/zylos-verification/src/proof.rs,
     crates/zylos-verification/src/guardrail.rs, crates/zylos-verification/src/judge.rs,
-    crates/zylos-verification/src/goal_contract.rs, crates/zylos-verification/src/finding_validator.rs,
+    crates/zylos-verification/src/goal_contract.rs,
     crates/zylos-panel/src/lib.rs.
     Formato deste arquivo: crates/zylos-documentos/src/runbook.rs.
     Playbook pai: playbooks/adversarial-audit.md (auditoria adversarial que este runbook executa).

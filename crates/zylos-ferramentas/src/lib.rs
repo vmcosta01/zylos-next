@@ -839,6 +839,12 @@ pub trait Ferramenta: Send + Sync {
         None
     }
 
+    /// O que a chamada faria, para o cartão de aprovação, sem mudar nada. As ferramentas de
+    /// arquivo usam [`arquivos::previa`].
+    fn previa(&self, _argumentos: &Value, _ctx: &Contexto) -> Option<String> {
+        None
+    }
+
     /// O que esta ferramenta acrescenta à resposta final, conferido por código e não pelo modelo
     /// (F92.2: as peças dos autos que ficaram sem leitura). `rastros` são os `dados["rastro"]`
     /// das chamadas dela que deram certo nesta execução, em ordem.
@@ -1180,6 +1186,12 @@ impl Registro {
 
     pub fn perfil(&self, nome: &str) -> Option<&Perfil> {
         self.entradas.get(nome).map(|e| e.ferramenta.perfil())
+    }
+
+    /// O que a chamada faria, para o cartão de aprovação. `None`: nada a mostrar.
+    pub fn previa(&self, nome: &str, argumentos: &Value, ctx: &Contexto) -> Option<String> {
+        arquivos::previa(nome, argumentos, ctx)
+            .or_else(|| self.entradas.get(nome)?.ferramenta.previa(argumentos, ctx))
     }
 
     /// Traduz os nomes dos argumentos de quem recebe a chamada do modelo,

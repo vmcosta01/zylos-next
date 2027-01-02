@@ -11,16 +11,12 @@
 
 pub mod citacao;
 pub mod confronto;
-pub mod finding_validator;
 pub mod goal_contract;
 pub mod ground;
 pub mod guardrail;
 pub mod judge;
 pub mod proof;
-pub mod rsi;
-pub mod screenshot_verification;
 pub mod sentido;
-pub mod tot_reasoning;
 pub mod valor;
 
 pub use goal_contract::{
@@ -31,7 +27,3 @@ pub use ground::Ground;
 pub use guardrail::{Guardrail, GuardrailResult};
 pub use judge::{AdversarialPanel, JudgeId, PanelConfig, PanelResult, Verdict};
 pub use proof::{Evidence, Proof, ProofId};
-pub use rsi::{
-    CorrectionMethod, DecisionOutcome, EnvSnapshot, Experiment, ExperimentStatus, PhaseRecord,
-    PreRegistration, RsiError, RsiPhase, StatisticalGuardrail,
-};

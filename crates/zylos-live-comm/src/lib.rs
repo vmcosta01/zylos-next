@@ -11,8 +11,6 @@ pub mod agui;
 pub mod approval;
 /// Eventos e streaming AG-UI para comunicação em tempo real.
 pub mod ata;
-/// Módulo cache.
-pub mod cache;
 /// Módulo cockpit.
 pub mod cockpit;
 pub mod controle;
@@ -28,8 +26,6 @@ pub mod event_persistence;
 pub mod event_types;
 /// Módulo hermes bridge.
 pub mod hermes_bridge;
-/// Módulo outcome.
-pub mod outcome;
 /// F49.9: reuniões marcadas (agenda, lembretes, agentes acordados com a pauta).
 pub mod reunioes;
 /// Rotas HTTP e endpoints da API live-comm.

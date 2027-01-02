@@ -138,7 +138,6 @@ pasta crates/zylos-acp/src/fichas.rs
 ambiente crates/zylos-acp/src/lib.rs
 pasta crates/zylos-acp/src/lib.rs
 ambiente crates/zylos-acp/src/rastro.rs
-ambiente crates/zylos-agent-shield/src/host_allocator.rs
 ambiente crates/zylos-agente/src/barreira_memoria.rs
 ambiente crates/zylos-agente/src/briefing.rs
 pasta crates/zylos-agente/src/briefing.rs

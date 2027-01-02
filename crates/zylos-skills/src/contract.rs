@@ -87,6 +87,7 @@ impl OutputSchema {
         }
     }
 
+    #[cfg(test)]
     pub fn with_description(mut self, desc: impl Into<String>) -> Self {
         self.description = Some(desc.into());
         self
@@ -133,11 +134,13 @@ impl Assertion {
         }
     }
 
+    #[cfg(test)]
     pub fn with_severity(mut self, severity: AssertionSeverity) -> Self {
         self.severity = severity;
         self
     }
 
+    #[cfg(test)]
     pub fn with_message(mut self, msg: impl Into<String>) -> Self {
         self.message = Some(msg.into());
         self
@@ -213,21 +216,6 @@ impl FitnessMetric {
         self.max_threshold = Some(max);
         self
     }
-
-    /// Verifica se o valor está dentro dos thresholds.
-    pub fn is_within_threshold(&self) -> bool {
-        if let Some(min) = self.min_threshold {
-            if self.value < min {
-                return false;
-            }
-        }
-        if let Some(max) = self.max_threshold {
-            if self.value > max {
-                return false;
-            }
-        }
-        true
-    }
 }
 
 /// Contrato formal completo de uma skill: (P, O, A, V, F).
@@ -270,12 +258,14 @@ impl SkillContract {
     }
 
     /// Builder: adiciona precondição.
+    #[cfg(test)]
     pub fn with_precondition(mut self, predicate: Predicate) -> Self {
         self.preconditions.push(predicate);
         self
     }
 
     /// Builder: adiciona output.
+    #[cfg(test)]
     pub fn with_output(mut self, output: OutputSchema) -> Self {
         self.outputs.push(output);
         self
@@ -387,31 +377,6 @@ impl SkillContract {
 
         Ok(())
     }
-
-    /// Serializa para JSON.
-    pub fn to_json(&self) -> Result<String, ContractError> {
-        serde_json::to_string_pretty(self)
-            .map_err(|e| ContractError::SerializationError(e.to_string()))
-    }
-
-    /// Desserializa de JSON.
-    pub fn from_json(json: &str) -> Result<Self, ContractError> {
-        serde_json::from_str(json).map_err(|e| ContractError::SerializationError(e.to_string()))
-    }
-
-    /// Retorna o número total de elementos no contrato.
-    pub fn element_count(&self) -> usize {
-        self.preconditions.len()
-            + self.outputs.len()
-            + self.assertions.len()
-            + self.validators.len()
-            + self.fitness.len()
-    }
-
-    /// Verifica se todas as fitness metrics estão dentro dos thresholds.
-    pub fn all_fitness_ok(&self) -> bool {
-        self.fitness.iter().all(|m| m.is_within_threshold())
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -427,7 +392,6 @@ mod tests {
         let contract = SkillContract::default();
         assert!(contract.validate().is_ok());
         assert_eq!(contract.version, "1.0");
-        assert_eq!(contract.element_count(), 0);
     }
 
     #[test]
@@ -469,8 +433,6 @@ mod tests {
         assert_eq!(contract.assertions.len(), 2);
         assert_eq!(contract.validators.len(), 2);
         assert_eq!(contract.fitness.len(), 2);
-        assert_eq!(contract.element_count(), 10);
-        assert!(contract.all_fitness_ok());
     }
 
     #[test]
@@ -560,21 +522,6 @@ mod tests {
     }
 
     #[test]
-    fn test_fitness_within_threshold() {
-        let metric = FitnessMetric::new("rate", 0.85).with_min(0.5).with_max(1.0);
-        assert!(metric.is_within_threshold());
-
-        let below = FitnessMetric::new("rate", 0.3).with_min(0.5);
-        assert!(!below.is_within_threshold());
-
-        let above = FitnessMetric::new("latency", 600.0).with_max(500.0);
-        assert!(!above.is_within_threshold());
-
-        let no_threshold = FitnessMetric::new("any", 999.0);
-        assert!(no_threshold.is_within_threshold());
-    }
-
-    #[test]
     fn test_serialization_roundtrip() {
         let contract = SkillContract::new()
             .with_precondition(Predicate::new("rust_installed", vec![]))
@@ -583,21 +530,9 @@ mod tests {
             .with_validator(ValidatorRef::new("check_binary_size"))
             .with_fitness(FitnessMetric::new("build_time_ms", 2500.0).with_max(5000.0));
 
-        let json = contract.to_json().unwrap();
-        let restored = SkillContract::from_json(&json).unwrap();
+        let json = serde_json::to_string(&contract).unwrap();
+        let restored = serde_json::from_str::<SkillContract>(&json).unwrap();
         assert_eq!(contract, restored);
-    }
-
-    #[test]
-    fn test_all_fitness_ok() {
-        let ok_contract = SkillContract::new()
-            .with_fitness(FitnessMetric::new("a", 0.9).with_min(0.5))
-            .with_fitness(FitnessMetric::new("b", 100.0).with_max(200.0));
-        assert!(ok_contract.all_fitness_ok());
-
-        let bad_contract =
-            SkillContract::new().with_fitness(FitnessMetric::new("a", 0.1).with_min(0.5));
-        assert!(!bad_contract.all_fitness_ok());
     }
 
     #[test]

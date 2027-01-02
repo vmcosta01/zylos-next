@@ -6,7 +6,5 @@ crates/zylos-auth/src/revocation_store.rs | 1 | trocar por tempfile
 crates/zylos-ferramentas/src/lsp/ferramentas.rs | 1 | só monta o caminho, nada é gravado
 crates/zylos-pensar/src/politicas.rs | 1 | nome de arquivo que não existe, nada é gravado
 crates/zylos-sandbox/src/pesados.rs | 1 | vagas divididas entre processos: o nome precisa ser o mesmo
-crates/zylos-skills/src/export.rs | 4 | cada teste tem o seu nome; trocar por tempfile
-crates/zylos-skills/src/glossary.rs | 1 | trocar por tempfile
 crates/zylos-skills/src/registry.rs | 3 | cada teste tem o seu nome; trocar por tempfile
 crates/zylos-terminais/src/estado.rs | 1 | nome de pasta que não existe, nada é gravado

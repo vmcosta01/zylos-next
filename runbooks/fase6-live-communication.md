@@ -72,7 +72,6 @@ crates/zylos-live-comm/src/
 ├── ws.rs            # WebSocket endpoint
 ├── openapi.rs       # OpenAPI 3.0 scaffold (utoipa)
 ├── security.rs      # CSP/HSTS/audit/sanitization
-├── cache.rs         # HTTP caching middleware
 ├── event_bus.rs     # Broadcast event bus
 ├── agui.rs          # AG-UI event types
 ├── routes.rs        # SSE + WS router
@@ -113,17 +112,10 @@ crates/zylos-skills/src/
 grep -c "CONTENT_SECURITY_POLICY\|STRICT_TRANSPORT_SECURITY\|X_CONTENT_TYPE_OPTIONS\|X_FRAME_OPTIONS\|REFERRER_POLICY" crates/zylos-live-comm/src/security.rs
 # Esperado: 5
 
-# Verificar que cache key inclui query string
-grep "?{}" arquivo/modulos/zylos-live-comm/cache.rs
-# Esperado: 1 match
-
 # Verificar que streaming tem reconexão
 grep -c "Reconnecting\|backoff_ms\|max_reconnect_attempts" apps/zylos-cockpit/src/streaming.rs
 # Esperado: ≥3
 
-# Verificar que export suporta 3 formatos
-grep -c "CursorRules\|ClineRules\|ClaudePlugin" crates/zylos-skills/src/export.rs
-# Esperado: ≥6
 ```
 
 #### 2.3 Contagem de Testes
@@ -243,8 +235,8 @@ Verificar que este runbook (`runbooks/fase6-live-communication.md`) contém:
 | 6.2.4 | sw.js, manifest.json | ✅ (check) | §3.1 Claim 5 | §3.2 |
 | 6.3.1 | benchmarks.rs | ✅ (7 tests) | §3.1 Claim 4 | §3.2 |
 | 6.3.2 | security.rs | ✅ (10 tests) | §3.1 Claim 1,8 | §3.2 |
-| 6.3.3 | cache.rs | ✅ (11 tests) | §3.1 Claim 2 | §3.2 |
-| 5.3.1 | export.rs | ✅ (7 tests) | §3.1 Claim 6 | §3.2 |
+| 6.3.3 | cache.rs (arquivado) | ✅ (11 tests) | §3.1 Claim 2 | §3.2 |
+| 5.3.1 | export.rs (arquivado) | ✅ (7 tests) | §3.1 Claim 6 | §3.2 |
 
 ---
 

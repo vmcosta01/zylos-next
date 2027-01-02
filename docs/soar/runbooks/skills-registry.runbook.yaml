@@ -11,24 +11,24 @@ metadata:
 # O registro de skills vive em crates/zylos-skills: índice machine-readable
 # (index.json com digest SHA-256), validação three-phase por JSON Schema,
 # eval flywheel com histórico em SQLite, lint de escrita (escrita.rs), grafo de
-# evolução, mineração de skills candidatas a partir de logs e export multi-formato.
+# evolução. Os módulos em arquivo/ abaixo não são compilados: ninguém os usava.
 # Público: o dono do sistema (uma pessoa que não programa) e o próprio agente
 # zylos executando no PC Windows dela, gateway local em 127.0.0.1:3000.
 #
 # Componentes (Nível Senior — decisões e referências):
-# - crates/zylos-skills/src/registry.rs — índice, busca, digest, pruning, métricas
+# - crates/zylos-skills/src/registry.rs — índice, busca, digest e contagem de uso
 # - crates/zylos-skills/src/schema.rs — validação three-phase com cache
 # - crates/zylos-skills/src/contract.rs — contrato formal (P, O, A, V, F)
 # - crates/zylos-skills/src/eval.rs — eval flywheel, LLM-as-judge, regressão
 # - crates/zylos-skills/src/escrita.rs — lint de SKILL.md (recusa sem autoconferência)
-# - crates/zylos-skills/src/debt.rs — dívida técnica via comentários shortcut:
+# - arquivo/modulos/zylos-skills/debt.rs — dívida técnica via comentários shortcut:
 # - crates/zylos-skills/src/evolution.rs — grafo extends/replaces/repairs/depends_on
-# - crates/zylos-skills/src/export.rs — export .cursor/rules,.clinerules, .claude-plugin
+# - arquivo/modulos/zylos-skills/export.rs — export .cursor/rules,.clinerules, .claude-plugin
 # - arquivo/modulos/zylos-skills/miner.rs — mineração de candidatos (gate anti-falso-positivo)
-# - crates/zylos-skills/src/glossary.rs — glossário canônico
-# - crates/zylos-skills/src/hierarchy.rs — tiers Planning/Functional/Atomic
+# - arquivo/modulos/zylos-skills/glossary.rs — glossário canônico
+# - arquivo/modulos/zylos-skills/hierarchy.rs — tiers Planning/Functional/Atomic
 # - arquivo/modulos/zylos-skills/scheduler.rs — rotinas agendadas
-# - crates/zylos-skills/src/trajectory.rs — HANDOFF/playbook → contrato de skill
+# - arquivo/modulos/zylos-skills/trajectory.rs — HANDOFF/playbook → contrato de skill
 # - crates/zylos-assinatura/ — assinatura Ed25519 de skills (ZYLOS_SKILLS_EXIGIR_ASSINATURA)
 #
 # Nível Pleno (Nível Júnior detalhado nos steps abaixo):

@@ -1,33 +1,27 @@
 # zylos-skills
 
-Sovereign SKILLS_REGISTRY for Zylos-Next v6 — index.json discovery <100ms, compiled JSON Schema, eval flywheel, and export pipeline.
+Sovereign SKILLS_REGISTRY for Zylos-Next v6 — index.json discovery <100ms, compiled JSON Schema and eval flywheel.
 
 ## Architecture
 
 ### Modules
 
-- **`registry`** — `SkillRegistry`, `SkillsIndex`, `SkillEntry`, `SearchResult`, `UsageStats`, `RegistryMetrics`, `PruningPolicy` for skill indexing and discovery
+- **`registry`** — `SkillRegistry`, `SkillsIndex`, `SkillEntry`, `UsageStats` for skill indexing and discovery
 - **`schema`** — `SkillValidator`, `DEFAULT_SKILL_SCHEMA` for JSON Schema-based skill validation
 - **`eval`** — `EvalFlywheel`, `EvalConfig`, `EvalReport`, `EvalTestCase`, `EvalCriterion`, `BenchmarkResult`, `RegressionReport`, `MultiModelResult`, `LlmProvider` for evaluation and benchmarking
-- **`export`** — `SkillExporter`, `ExportFormat`, `ExportReport`, `ExportableSkill` for skill export pipelines
-- **`debt`** — `DebtParser`, `DebtReport`, `DebtItem`, `DebtCategory`, `DebtSeverity` for technical debt tracking in skills
-- **`glossary`** — `Glossary`, `GlossaryIndex`, `GlossaryTerm` for skill terminology management
 
 ### Key Exports
 
 ```rust
-pub use registry::{SkillRegistry, SkillsIndex, SkillEntry, SearchResult, UsageStats, RegistryMetrics, PruningPolicy};
+pub use registry::{SkillRegistry, SkillsIndex, SkillEntry, UsageStats};
 pub use schema::{SkillValidator, DEFAULT_SKILL_SCHEMA};
 pub use eval::{EvalFlywheel, EvalConfig, EvalReport, EvalTestCase, BenchmarkResult, LlmProvider, MultiModelResult};
-pub use export::{SkillExporter, ExportFormat, ExportReport, ExportableSkill};
-pub use debt::{DebtParser, DebtReport, DebtItem, DebtCategory, DebtSeverity};
-pub use glossary::{Glossary as GlossaryData, GlossaryIndex, GlossaryTerm};
 ```
 
 ## Usage
 
 ```rust
-use zylos_skills::{SkillRegistry, SkillValidator, EvalFlywheel, RoutineScheduler};
+use zylos_skills::{SkillRegistry, SkillValidator, EvalFlywheel};
 
 // Initialize the skill registry with fast index.json discovery
 let registry = SkillRegistry::load("skills/index.json").await?;
@@ -59,7 +53,6 @@ for entry in &results.entries {
 | `tokio` | sync, rt, macros | Async runtime |
 | `sha2` | workspace | Content hashing |
 | `hex` | workspace | Hash encoding |
-| `strsim` | workspace | Fuzzy string matching for search |
 | `semver` | 1 | Semantic version parsing |
 
 ## Testing
@@ -68,7 +61,7 @@ for entry in &results.entries {
 cargo test -p zylos-skills
 ```
 
-Tests cover registry indexing, schema validation, eval flywheel metrics, export serialization, debt parsing, and glossary lookups.
+Tests cover registry indexing, schema validation and eval flywheel metrics.
 
 ## Fase 8: Skill Contracts & Evolution (2026-11-11)
 
@@ -87,22 +80,6 @@ Grafo direcionado (`petgraph::DiGraph`) modelando relações entre skills:
 - Edge types: `Extends`, `Replaces`, `Repairs`, `DependsOn`
 - Operações: merge, retire, add_validator
 - Detecção de ciclos e consistência topológica
-
-### TrajectoryCompiler (T8.4.4)
-
-Conversão HANDOFF markdown + playbook YAML → SkillContract automático:
-- Parser extrai preconditions de "Pré-requisitos"
-- Output schema inferido de "Deliverables"
-- Assertions geradas de "Acceptance Criteria"
-
-### SkillHierarchy 3-Tier (T8.4.5)
-
-Classificação hierárquica de skills em 3 tiers:
-- **Planning**: orquestra outras skills (ex: `incident-response`)
-- **Functional**: domínio específico (ex: `web-search`)
-- **Atomic**: operação unitária (ex: `http-get`)
-
-Filtragem por tier no `IndexRegistry` para queries segmentadas.
 
 ### Hermes Integration
 

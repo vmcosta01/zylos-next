@@ -76,7 +76,25 @@ código inicial, e nenhum programa os usava:
 | `zylos-personalities/rate_limiter.rs` | Limite por papel | `zylos-gateway::cotas` |
 | `zylos-skills/scheduler.rs` | Rotinas por horário ou gatilho, em memória | Os gatilhos do zylos: `zylos-gateway::gatilhos_api` |
 | `zylos-skills/miner.rs` | Mineração de skills nos registros | O minerador de `zylos-evolucao` |
+| `zylos-skills/debt.rs` | Lista de marcas `shortcut:` no código, com nota por arquivo. Arquivado em 2027-01-01 | Sem uso; a dívida do projeto à vista fica em `docs/deriva/` |
+| `zylos-skills/export.rs` | Cópia de skills para os formatos do Cursor e do Claude. Arquivado em 2027-01-01 | As skills já são `SKILL.md`, que o Claude Code lê direto |
+| `zylos-skills/glossary.rs` | Índice de termos para juntar ao contexto. Arquivado em 2027-01-01 | Sem uso em código; os termos estão em `skills/GLOSSARY.md` |
+| `zylos-skills/hierarchy.rs` | Três níveis de skill (planejar, domínio, operação única). Arquivado em 2027-01-01 | Sem uso; a escolha de skill é `zylos-skills::escolha` |
+| `zylos-skills/trajectory.rs` | Conversão de um handoff em contrato de skill. Arquivado em 2027-01-01 | O minerador de `zylos-evolucao` aprende skills das execuções |
 | `zylos-verification/ground_adapter.rs` | Ponte com o `zylos-proof`, já arquivado | Sem uso |
+| `zylos-agent-shield/host_allocator.rs` | Contador de memória do processo, que só valia para quem o chamasse. Arquivado em 2027-01-01 | Os limites de `zylos-sandbox`, para o que o bot executa |
+| `zylos-live-comm/cache.rs` | Cache de respostas HTTP da tela. Arquivado em 2027-01-01 | Sem uso; o zylos é local |
+| `zylos-live-comm/outcome.rs` | Resultado "não sei se deu certo" para escrita que caiu no meio. Arquivado em 2027-01-01 | Sem uso neste formato; a execução durável é `zylos-agente::duravel` |
+| `zylos-memory-system/context_room.rs` | Pacote versionado de fontes, decisões e tarefas. Arquivado em 2027-01-01 | Sem uso; a conversa e o projeto guardam o contexto |
+| `zylos-memory-system/document_spaces.rs` | Páginas com versão e dono. Arquivado em 2027-01-01 | Documentos indexados: `documentos_api.rs` |
+| `zylos-memory-system/migration.rs` | Importação das memórias do Hermes. Arquivado em 2027-01-01 | Sem uso; a ponte com o Hermes já tinha saído na F27.7 |
+| `zylos-memory-system/mental_models.rs` | Modelo de cada pessoa, com busca por semelhança. Arquivado em 2027-01-01 | Sem uso; as memórias da pessoa vivem no grafo de contexto |
+| `zylos-memory-system/typed_semantic.rs` | Embrulho da memória por tipo. Arquivado em 2027-01-01 | `MemoryKind`, no próprio grafo |
+| `zylos-personalities/routine_catalog.rs` | Catálogo de rotinas por papel. Arquivado em 2027-01-01 | Os gatilhos: `zylos-gateway::gatilhos_api` |
+| `zylos-verification/finding_validator.rs` | Achado conferido por três ou mais fontes. Arquivado em 2027-01-01 | `AdversarialPanel`, no mesmo pacote |
+| `zylos-verification/rsi.rs` | Experimento em fases travadas. Arquivado em 2027-01-01 | `zylos-avaliacao` e `zylos-evolucao` |
+| `zylos-verification/screenshot_verification.rs` | Conferência de captura de tela. Arquivado em 2027-01-01 | `zylos-visual-qa` |
+| `zylos-verification/tot_reasoning.rs` | Busca de raciocínio em árvore. Arquivado em 2027-01-01 | Sem uso |
 
 ## Ficaram no workspace sem dono, reservados
 

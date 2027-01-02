@@ -176,6 +176,7 @@ impl SkillEvolutionGraph {
     }
 
     /// Marca uma skill como retired (deprecated permanente).
+    // peça solta: o grafo de proveniência das skills ainda espera quem o mostre (71.30).
     pub fn retire(&mut self, skill_id: &str) -> Result<(), EvolutionError> {
         let idx = self
             .node_map
@@ -208,6 +209,7 @@ impl SkillEvolutionGraph {
     }
 
     /// Adiciona um validator ao contrato de uma skill.
+    // peça solta: o grafo de proveniência das skills ainda espera quem o mostre (71.30).
     pub fn add_validator(
         &mut self,
         skill_id: &str,
@@ -325,6 +327,7 @@ impl SkillEvolutionGraph {
     }
 
     /// Retorna os predecessores diretos de uma skill (skills que apontam para ela).
+    // peça solta: o grafo de proveniência das skills ainda espera quem o mostre (71.30).
     pub fn predecessors(&self, skill_id: &str) -> Result<Vec<&SkillNode>, EvolutionError> {
         let idx = self
             .node_map
@@ -409,6 +412,7 @@ impl SkillEvolutionGraph {
     }
 
     /// Retorna as skills ativas sem nenhuma motivação registrada.
+    // peça solta: o grafo de proveniência das skills ainda espera quem o mostre (71.30).
     pub fn orphans(&self) -> Vec<&SkillNode> {
         self.active_skills()
             .into_iter()
@@ -438,6 +442,7 @@ impl SkillEvolutionGraph {
     }
 
     /// Serializa o grafo para JSON.
+    // peça solta: o grafo de proveniência das skills ainda espera quem o mostre (71.30).
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         let nodes: Vec<&SkillNode> = self.graph.node_weights().collect();
         let edges: Vec<(String, String, EvolutionEdge)> = self
