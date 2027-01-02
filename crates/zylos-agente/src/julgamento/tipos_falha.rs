@@ -291,7 +291,9 @@ pub fn diagnosticar(e: &Execucao) -> Option<Diagnostico> {
         Some(MotivoFim::LimitePassos) => Codigo::LimiteDePassos,
         Some(MotivoFim::LimiteTempo) => Codigo::TempoEsgotado,
         Some(MotivoFim::Orcamento) => Codigo::OrcamentoEsgotado,
-        Some(MotivoFim::Repeticao) | Some(MotivoFim::SemProgresso) => Codigo::RepeticaoSemSaida,
+        Some(MotivoFim::Repeticao)
+        | Some(MotivoFim::SemProgresso)
+        | Some(MotivoFim::TextoRepetido) => Codigo::RepeticaoSemSaida,
         Some(MotivoFim::ErroProvedor) => Codigo::ProvedorFora,
         Some(MotivoFim::Recusa) => Codigo::Recusa,
         Some(MotivoFim::RespostaVazia) => Codigo::RespostaVazia,

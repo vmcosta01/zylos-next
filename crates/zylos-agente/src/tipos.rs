@@ -204,6 +204,8 @@ pub enum MotivoFim {
     /// A resposta foi cortada no limite de tokens de saída, mesmo depois de o modelo ser
     /// avisado (F39.3).
     Truncada,
+    /// F109.1: o texto travou repetindo o mesmo trecho, mesmo depois do aviso.
+    TextoRepetido,
     /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
     /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
     SemVerificacao,

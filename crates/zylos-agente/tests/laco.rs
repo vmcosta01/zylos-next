@@ -3523,6 +3523,41 @@ fn cortada(t: &str) -> RespostaConversa {
     }
 }
 
+/// F109.1: o texto ficou repetindo o mesmo trecho.
+fn travada() -> RespostaConversa {
+    RespostaConversa {
+        motivo_parada: MotivoParada::TextoRepetido,
+        ..cortada("de novo de novo de novo")
+    }
+}
+
+#[tokio::test]
+async fn resposta_travada_sai_da_conversa_e_o_modelo_tenta_de_novo() {
+    let c = Roteiro::com(vec![travada(), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("pronto"));
+    let vistos = c.vistos.lock().unwrap();
+    assert!(tem_texto(
+        vistos[1].last().unwrap(),
+        "repetindo o mesmo trecho"
+    ));
+    assert!(!vistos[1].iter().any(|m| tem_texto(m, "de novo")));
+}
+
+#[tokio::test]
+async fn resposta_travada_duas_vezes_falha_dizendo_por_que() {
+    let c = Roteiro::com(vec![cortada("parte boa"), travada(), travada()]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::TextoRepetido));
+    assert!(e.erro.as_deref().unwrap().contains("travou repetindo"));
+    assert_eq!(e.resposta.as_deref(), Some("parte boa"));
+    assert_eq!(c.vistos.lock().unwrap().len(), 3);
+}
+
 fn tem_texto(m: &Mensagem, trecho: &str) -> bool {
     let partes = match m {
         Mensagem::Usuario { partes } | Mensagem::Assistente { partes, .. } => partes,

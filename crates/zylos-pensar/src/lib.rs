@@ -39,6 +39,7 @@ pub mod sigilo;
 pub mod sse;
 pub mod supervisao;
 pub mod texto;
+mod travada;
 
 /// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
 pub use reqwest;

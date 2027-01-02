@@ -136,6 +136,8 @@ pub enum MotivoParada {
     Fim,
     Ferramenta,
     LimiteTokens,
+    /// O texto ficou repetindo o mesmo trecho (F109.1); o zylos parou de ler.
+    TextoRepetido,
     Recusa,
     Outro,
 }
@@ -795,6 +797,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 Some("tool_calls") | Some("function_call") => MotivoParada::Ferramenta,
                 Some("length") => MotivoParada::LimiteTokens,
                 Some("content_filter") => MotivoParada::Recusa,
+                Some(crate::travada::MOTIVO) => MotivoParada::TextoRepetido,
                 _ if !chamadas.is_empty() => MotivoParada::Ferramenta,
                 None => MotivoParada::Fim,
                 Some(_) => MotivoParada::Outro,
@@ -972,8 +975,20 @@ pub async fn conversar(
     // 63.2: a cota que sobrou, para o freio da evolução.
     crate::limites::anotar(&p.provedor.nome, resp.headers());
     let cab_resp = resp.headers().clone();
-    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
-        Ok(t) => t,
+    let parar_repeticao = crate::travada::ligada();
+    let mut vigia = crate::travada::Vigia::default();
+    let lido = crate::corpo::ler_resposta_ate(&mut resp, status.is_success(), |pedaco| {
+        em_stream && parar_repeticao && vigia.pedaco(pedaco)
+    })
+    .await;
+    let texto = match lido {
+        Ok((t, false)) => t,
+        Ok((mut t, true)) => {
+            // Largar a resposta fecha a ligação, e o provedor para de escrever.
+            drop(resp);
+            crate::travada::fechar(&mut t);
+            t
+        }
         Err(crate::corpo::Falha::Rede(e)) => {
             return Err(erro_de_rede_com(e, p.chave, tempo_limite))
         }
@@ -1004,6 +1019,20 @@ pub async fn conversar(
         Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
     };
     let mut resposta = extrair_conversa(p.provedor.lingua, &v)?;
+    // Sem stream não dá para parar antes, mas a resposta que bateu no limite repetindo também
+    // não é "continue de onde parou".
+    if parar_repeticao
+        && resposta.motivo_parada == MotivoParada::LimiteTokens
+        && resposta.chamadas.is_empty()
+        && resposta.partes.iter().any(|p| match p {
+            Parte::Texto { texto } | Parte::Raciocinio { texto, .. } => {
+                crate::travada::texto_travado(texto)
+            }
+            _ => false,
+        })
+    {
+        resposta.motivo_parada = MotivoParada::TextoRepetido;
+    }
     carimbar_origem(&mut resposta, &p.provedor.nome, p.modelo);
     Ok(resposta)
 }
@@ -1176,6 +1205,43 @@ mod tests {
         pedir.tempo_limite = Duration::from_millis(300);
         let r = conversar(&cliente, pedir).await.unwrap();
         assert_eq!(r.texto(), "oi");
+    }
+
+    /// F109.1: o provedor repete para sempre; o zylos fecha a ligação e diz por quê.
+    #[tokio::test]
+    async fn stream_que_repete_e_interrompido() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endereco = ouvinte.local_addr().unwrap();
+        let servidor = tokio::spawn(async move {
+            let (mut s, _) = ouvinte.accept().await.unwrap();
+            let _ = s.read(&mut [0u8; 65536]).await;
+            let _ = s
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n")
+                .await;
+            let pedaco = json!({"choices": [{"index": 0, "delta":
+                {"content": "Vou conferir a função mais uma vez, com atenção. "}}]});
+            // Só acaba quando quem lê fecha a ligação.
+            while s
+                .write_all(format!("data: {pedaco}\n\n").as_bytes())
+                .await
+                .is_ok()
+            {}
+        });
+        let mut p = prov(Lingua::OpenaiChat);
+        p.endereco = format!("http://{endereco}/v1");
+        p.suporta_streaming = Some(true);
+        let (c, m) = (tests_segredo("k"), conversa());
+        let mut pedir = pedido(&p, &c, &m, &[]);
+        pedir.tempo_limite = Duration::from_secs(20);
+        let r = conversar(&reqwest::Client::new(), pedir).await.unwrap();
+        assert_eq!(r.motivo_parada, MotivoParada::TextoRepetido);
+        assert!(r.texto().starts_with("Vou conferir"));
+        assert!(r.uso.unwrap().saida > 0, "o gasto continua contado");
+        tokio::time::timeout(Duration::from_secs(10), servidor)
+            .await
+            .expect("a ligação devia ter sido fechada")
+            .unwrap();
     }
 
     #[test]

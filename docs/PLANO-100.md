@@ -2883,3 +2883,13 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F109. Lições do Nanbeige4.3 e do Inkling 2 Mini (aprovada pelo Victor em 2027-01-02, 3 itens, ~7 dias)
+
+Vem da leitura do Nanbeige4.3 (arXiv 2612.22025), da ficha e do código do Inkling 2 Mini e da prova dos dois contra o nosso Qwen4. Nenhum dos dois entra no lugar dele. Só fica ligado o que mostrar ganho, e nada aqui mexe nos pesos do Qwen4: o treino continua esperando o motor ficar rápido.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 109.1 | **Parar a resposta que trava repetindo.** O zylos percebe, enquanto a resposta chega, que o modelo ficou no mesmo trecho; para de ler, avisa o modelo uma vez e, se travar de novo, troca de modelo ou termina dizendo por quê. Argumento de ferramenta fica de fora. Aceite: num conjunto de respostas diferente do usado para criar o detector, nenhuma certa é cortada, as travadas são pegas e o texto poupado é contado. | P1 | 2 |
+| 109.2 | **Medir o raciocínio devolvido ao Qwen4.** A 80.8 desligou isso para todos com uma medição feita no GPT Astra; a ficha do Qwen4 recomenda ligado. Aceite: as 20 tarefas da 104.1, três vezes com e três sem; só liga para o Qwen4 se o ganho passar da variação entre as repetições, sem perder acertos. | P1 | 2 |
+| 109.3 | **Escolher as aulas pelos momentos certos.** Das execuções gravadas saem o erro de ferramenta e o conserto, a repetição e a saída dela, o plano e o encerramento. Aceite: só entram tarefas com teste automático que o professor passa e o Qwen4 não; nada com dados do Victor nem de clientes; uma parte fica guardada para prova. Reforça 68.11 e 84.4. | P1 | 3 |

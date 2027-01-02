@@ -267,6 +267,19 @@ async fn execucao_com_20_capturas_e_navegavel_quadro_a_quadro() {
     .await;
     assert_eq!(s, 404);
 
+    // F109.3: e vira aula quando o professor passa na tarefa e o aluno não.
+    let tentativa = |quem: &str, passou: bool| json!({"tarefa": "fotos", "origem": "inventada", "quem": quem, "passou": passou, "execucao": id});
+    let tentativas = [
+        vec![tentativa("professor", true); 3],
+        vec![tentativa("aluno", false); 3],
+    ]
+    .concat();
+    let corpo = json!({"tentativas": tentativas, "prova": 0.0});
+    let a = json_de(&app, Method::POST, "/api/v1/trajetorias/aulas", Some(corpo)).await;
+    let ultima = a["treino"].as_array().unwrap().last().unwrap();
+    assert_eq!(ultima["momento"], "encerramento", "{a}");
+    assert_eq!(a["fora"], json!([]));
+
     // F25.1n: a mesma execução vira um exemplo de ajuste fino (formato de chat com ferramentas).
     let t = json_de(&app, Method::GET, "/api/v1/trajetorias?validacao=0", None).await;
     assert_eq!(t["descartadas"], json!([]), "{t}");
