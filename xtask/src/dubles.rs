@@ -15,6 +15,11 @@ mod testes {
     /// Tabelas de dependência que vão para o programa de verdade.
     const TABELAS_DE_PRODUCAO: [&str; 2] = ["dependencies", "build-dependencies"];
 
+    /// Ferramentas do repositório que nunca vão para o zylos instalado e podem puxar o
+    /// dublê em `[dependencies]`. O `xtask` usa o modelo de mentira no teste de carga
+    /// (F101, `xtask/src/orcamento/carga.rs`); aprovado pelo Victor em 02/01/2027.
+    const FERRAMENTAS_DO_REPOSITORIO: [&str; 1] = ["xtask"];
+
     fn ler(caminho: &Path) -> Value {
         let texto = fs::read_to_string(caminho).unwrap_or_else(|e| panic!("{caminho:?}: {e}"));
         toml::from_str(&texto).unwrap_or_else(|e| panic!("{caminho:?}: {e}"))
@@ -97,6 +102,9 @@ mod testes {
                     ));
                     continue;
                 };
+                if FERRAMENTAS_DO_REPOSITORIO.contains(&wrapper.as_str()) {
+                    continue;
+                }
                 for uso in usos_em_producao(&ler(manifesto), duble) {
                     erros.push(format!(
                         "{wrapper} puxa {duble} em [{uso}]; só [dev-dependencies]"
