@@ -3,6 +3,7 @@
 //! rastro da execução, e não do que o modelo diz ter lido.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -10,7 +11,7 @@ use zylos_ferramentas::arquivos::{raiz, resolver};
 use zylos_ferramentas::{Contexto, ErroFerramenta, Saida};
 use zylos_juridico::autos::{pecas, Sistema};
 use zylos_juridico::cobertura::{
-    conferir, partes, pecas_do_pdf, quadro, Entrega, Estado, PecaAutos,
+    conferir, lidas_da_imagem, partes, pecas_do_pdf, quadro, Entrega, Estado, PecaAutos, POR_LER,
 };
 use zylos_juridico::roteiro_leitura::{montar, texto, Sugestao};
 
@@ -59,13 +60,23 @@ pub(crate) fn saida(fonte: &Fonte, acao: Acao, texto: String) -> Saida {
     Saida::texto(texto).com_dados(json!({ "rastro": r }))
 }
 
+/// Quanto cada chamada lê das páginas em imagem; o resto fica para a próxima.
+const LEITURA: Duration = Duration::from_secs(240);
+/// Na conferência da resposta pronta as páginas já foram lidas, e a pessoa está esperando.
+const CONFERENCIA: Duration = Duration::from_secs(20);
+
 /// As peças da fonte e a capa que a máscara de sigilo precisa ver (só no processo do PJe).
 struct Autos {
     capa: String,
     pecas: Vec<PecaAutos>,
 }
 
-async fn carregar(casa: &Path, ctx: &Contexto, fonte: &Fonte) -> Result<Autos, ErroFerramenta> {
+async fn carregar(
+    casa: &Path,
+    ctx: &Contexto,
+    fonte: &Fonte,
+    tempo: Duration,
+) -> Result<Autos, ErroFerramenta> {
     let autos: Box<dyn FnOnce() -> anyhow::Result<Autos> + Send> = match fonte {
         Fonte::Processo(numero) => {
             let (casa, tenant, numero): (PathBuf, _, _) =
@@ -78,7 +89,7 @@ async fn carregar(casa: &Path, ctx: &Contexto, fonte: &Fonte) -> Result<Autos, E
         Fonte::Arquivo(arquivo) => {
             let caminho = resolver(&raiz(ctx)?, arquivo)?;
             Box::new(move || {
-                let paginas = crate::pdf::paginas(&caminho)?;
+                let paginas = crate::pdf::paginas_lidas(&caminho, tempo)?;
                 let (sistema, separadas) = pecas(&paginas);
                 let mut pecas = pecas_do_pdf(sistema, &separadas, &paginas);
                 if sistema == Sistema::Desconhecido {
@@ -107,7 +118,7 @@ pub(crate) async fn ler(
     id: &str,
     parte: usize,
 ) -> Result<Saida, ErroFerramenta> {
-    let autos = carregar(casa, ctx, &fonte).await?;
+    let autos = carregar(casa, ctx, &fonte, LEITURA).await?;
     let Some(p) = autos.pecas.iter().find(|p| p.tem_id(id)) else {
         let ids: Vec<&str> = autos.pecas.iter().map(|p| p.id.as_str()).collect();
         return Err(ErroFerramenta::ArgumentosInvalidos(format!(
@@ -115,6 +126,12 @@ pub(crate) async fn ler(
             ids.join(", ")
         )));
     };
+    if p.impedimento() == Some(POR_LER) {
+        return Err(ErroFerramenta::falhou(format!(
+            "{}: {POR_LER}. Chame de novo, com os mesmos dados, para o programa continuar",
+            p.nome()
+        )));
+    }
     if let Some(motivo) = p.impedimento() {
         return Err(ErroFerramenta::falhou(format!(
             "{}: {motivo}. Esta peça não pode ser lida; siga para a próxima",
@@ -154,7 +171,7 @@ pub(crate) async fn roteiro(
     fonte: Fonte,
     sugestoes: Vec<Sugestao>,
 ) -> Result<Saida, ErroFerramenta> {
-    let autos = carregar(casa, ctx, &fonte).await?;
+    let autos = carregar(casa, ctx, &fonte, LEITURA).await?;
     let r = montar(&autos.pecas, &sugestoes);
     // O que foi lido até aqui não está à mão: só o que não tem como ler já aparece marcado.
     let estados: Vec<Estado> = autos
@@ -198,7 +215,7 @@ pub(crate) async fn ao_concluir(
             Fonte::Processo(n) => format!("Processo {n}\n\n"),
         };
         let dela: Vec<&Rastro> = rastros.iter().filter(|r| r.fonte == **fonte).collect();
-        let bloco = match carregar(casa, ctx, fonte).await {
+        let bloco = match carregar(casa, ctx, fonte, CONFERENCIA).await {
             Ok(autos) => da_fonte(&autos.pecas, &dela, resposta),
             Err(e) => format!("⚠️ Não consegui conferir que peças ficaram sem leitura: {e}"),
         };
@@ -225,7 +242,8 @@ fn da_fonte(pecas: &[PecaAutos], rastros: &[&Rastro], resposta: &str) -> String 
         Acao::Roteiro { sugestoes } => Some(sugestoes),
         _ => None,
     }) {
-        return texto(&montar(pecas, sugestoes), pecas, &estados);
+        return texto(&montar(pecas, sugestoes), pecas, &estados)
+            + &lidas_da_imagem(pecas, &estados);
     }
     let usadas = estados.iter().filter(|e| **e == Estado::Usada).count();
     let abriu = rastros.iter().any(|r| matches!(r.acao, Acao::Ler { .. }));
@@ -235,7 +253,7 @@ fn da_fonte(pecas: &[PecaAutos], rastros: &[&Rastro], resposta: &str) -> String 
             "Só procurei trechos nos autos, sem ler as peças inteiras: {} de {} não foram lidas nem citadas.",
             pecas.len() - usadas,
             pecas.len()
-        );
+        ) + &lidas_da_imagem(pecas, &estados);
     }
     quadro(pecas, &estados)
 }

@@ -2925,3 +2925,19 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
+
+## F114. Ler bem documento escaneado (aprovada pelo Victor em 2027-01-02, 5 itens)
+
+Tirada do estudo do DeepSeek-OCR 2. Petição, autos e contrato chegam como foto ou digitalização, e o zylos perdia a página que tinha carimbo de texto por cima e errava números em foto ruim. Tudo roda no próprio computador.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 114.1 | **Página por página.** Cada página do PDF decide se vai para a leitura da imagem, tenha o carimbo o tamanho que tiver. Aceite: um PDF inventado com página escaneada no meio traz as 14 declarações. | P1 | 2 |
+| 114.2 | **Limpar a foto antes de ler.** Tira a sombra e o chiado e endireita, só quando a leitura sai incerta. Aceite: pelo menos 24 dos 25 números da petição ruim, e páginas boas iguais. | P1 | 2 |
+| 114.3 | **Autos e contratos.** A mesma leitura, com a página marcada "lida da imagem" e aviso na que não deu para ler. Aceite: autos inventados, com a página escaneada citada com a marca. | P1 | 3 |
+| 114.4 | **Modelo para a página difícil.** Um modelo pequeno, no processador do próprio computador, lê a página que ainda saiu incerta; nasce desligado. Aceite: 52 de 52 números da planilha ruim, com memória e tempo medidos no PC do Victor. | P2 | 3,5 |
+| 114.5 | **Prova fixa.** Um teste guarda essas páginas e reprova se a leitura piorar. Aceite: desligar a limpeza de propósito reprova. | P1 | 1 |
+
+**Fora da fase.** DeepSeek-OCR 2 como padrão (pede uns 7 GB de memória), leitura na placa de vídeo e modelo na internet.

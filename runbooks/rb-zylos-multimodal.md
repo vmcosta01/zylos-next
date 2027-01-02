@@ -63,6 +63,7 @@ O pacote traz um comando para imagem, vídeo, voz, OCR ou checagem de material: 
 | Sintoma | Causa provável | Conserto |
 | --- | --- | --- |
 | Tabela ou figura do PDF não vira trecho | O documento foi importado antes da 34.7 | Importar o arquivo de novo |
+| Página escaneada com "leitura incerta" | A foto é ruim demais para o `tesseract` | Conferir no original, digitalizar de novo ou ligar o modelo de `ZYLOS_OCR_MODELO` (docs/documentos.md, "Página escaneada") |
 | Figura sem o texto que há nela | Falta o `tesseract` | Instalar o tesseract com o português e importar de novo |
 | Modelo não vê a imagem | O modelo não tem visão | Legenda automática, quando ligada |
 | Sessão com muitas capturas fica cara | Imagens grandes no contexto | Redução do orçamento de imagem |

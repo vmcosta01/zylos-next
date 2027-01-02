@@ -1,16 +1,17 @@
 //! Lê documentos para texto: Markdown e texto puro, HTML, DOCX, PDF, planilhas (XLSX e CSV/TSV)
 //! e apresentações (PPTX) (F47.5).
 //!
-//! O PDF é lido pelo `zylos-pdf`, em Rust puro. O que é só imagem passa pelo OCR do
-//! `tesseract`, se estiver instalado, e o texto sai marcado
-//! [`MARCA_OCR`]. XLSX e PPTX são ZIP com XML e são lidos aqui mesmo, sem dependência nova.
+//! O PDF é lido pelo `zylos-pdf`, em Rust puro. A página que é só imagem passa pelo
+//! OCR do `tesseract`, se estiver instalado, e o texto dela sai marcado [`MARCA_OCR`]. XLSX e PPTX são ZIP com XML e são lidos aqui mesmo, sem dependência nova.
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crate::descrever::Enxergar;
 use crate::marcar::{vaga, Figura};
+use zylos_pdf::modelo::Releitura;
+use zylos_pdf::ocr::{self, ErroOcr, Leitor};
 use zylos_word::figura;
 use zylos_word::xml::Elemento;
 
@@ -53,27 +54,29 @@ impl Lido {
 /// O texto de um documento, sem olhar dentro das figuras: delas ficam a legenda e o que o
 /// próprio arquivo diz. Para importar, use [`ler_documento`].
 pub fn ler(nome: &str, bytes: &[u8]) -> Result<String, String> {
-    ler_tudo(nome, bytes).map(Lido::texto)
+    ler_tudo(nome, bytes, &Leitor::novo("tesseract")).map(Lido::texto)
 }
 
 /// O texto de um documento para o índice (34.7): cada tabela, figura e equação num bloco
-/// marcado, com a legenda. As figuras passam pelo OCR local e, se houver, por `olhos`.
+/// marcado, com a legenda. As figuras passam pelo OCR local e, se houver, por `olhos`; a página
+/// escaneada difícil passa pelo modelo do computador, se ele estiver ligado (F114.4).
 pub async fn ler_documento(
     nome: &str,
     bytes: Vec<u8>,
     olhos: Option<&dyn Enxergar>,
 ) -> Result<String, String> {
     let n = nome.to_string();
-    let mut lido = tokio::task::spawn_blocking(move || ler_tudo(&n, &bytes))
-        .await
-        .map_err(|e| format!("{nome}: a leitura parou no meio: {e}"))??;
+    let mut lido =
+        tokio::task::spawn_blocking(move || ler_tudo(&n, &bytes, &Leitor::do_ambiente()))
+            .await
+            .map_err(|e| format!("{nome}: a leitura parou no meio: {e}"))??;
     if !lido.figuras.is_empty() {
         crate::descrever::descrever(&mut lido.figuras, "tesseract", olhos).await;
     }
     Ok(lido.texto())
 }
 
-fn ler_tudo(nome: &str, bytes: &[u8]) -> Result<Lido, String> {
+fn ler_tudo(nome: &str, bytes: &[u8], leitor: &Leitor) -> Result<Lido, String> {
     let puro = |texto: String| Lido {
         texto,
         ..Default::default()
@@ -85,7 +88,7 @@ fn ler_tudo(nome: &str, bytes: &[u8]) -> Result<Lido, String> {
             ..Default::default()
         }),
         "docx" => docx(bytes),
-        "pdf" => pdf(bytes),
+        "pdf" => pdf(bytes, leitor),
         "csv" => csv(nome, bytes).map(puro),
         "xlsx" => xlsx(bytes).map(puro),
         "pptx" => pptx(bytes),
@@ -746,41 +749,79 @@ fn juntar_textos(e: &Elemento, texto: &mut String) {
     }
 }
 
-/// O texto do PDF, com as páginas separadas por `\x0c`. Só imagem (escaneado) vai para o OCR; o
-/// resto passa pela leitura das posições, que acha títulos, tabelas e figuras.
-fn pdf(bytes: &[u8]) -> Result<Lido, String> {
+/// O texto do PDF, com as páginas separadas por `\x0c`. Cada página decide por si: a escaneada vai
+/// inteira para o OCR, e o resto passa pela leitura das posições, que acha títulos, tabelas e
+/// figuras.
+fn pdf(bytes: &[u8], leitor: &Leitor) -> Result<Lido, String> {
     let pdf = zylos_pdf::Pdf::abrir(bytes.to_vec()).map_err(|e| format!("PDF: {e}"))?;
-    let mut paginas = Vec::with_capacity(pdf.paginas());
-    for i in 0..pdf.paginas() {
-        paginas.push(pdf.pagina(i));
-    }
-    let texto_de = |p: &Result<zylos_pdf::Pagina, String>| match p {
-        Ok(p) => p.corrido(),
-        // Sem isto, a página some do texto e ninguém fica sabendo.
-        Err(e) => format!("[a página não pôde ser lida: {e}]"),
-    };
-    let letras: usize = paginas
+    let paginas: Vec<_> = (0..pdf.paginas()).map(|i| pdf.pagina(i)).collect();
+    let mut corrido: Vec<String> = paginas
         .iter()
-        .flatten()
-        .map(|p| p.corrido().chars().filter(|c| !c.is_whitespace()).count())
-        .sum();
-    let corrido: Vec<String> = paginas.iter().map(texto_de).collect();
-    let corrido = corrido.join("\n\x0c");
-    if letras < MIN_TEXTO_PDF {
-        let lido = pdf_por_ocr(&pdf, "tesseract").map_err(|e| match corrido.trim() {
-            "" => e,
-            t => format!("{e} (o PDF só tem {t:?})"),
-        })?;
-        return Ok(Lido {
-            texto: lido,
-            ..Default::default()
+        .map(|p| match p {
+            Ok(p) => p.corrido(),
+            // Sem isto, a página some do texto e ninguém fica sabendo.
+            Err(e) => format!("[a página não pôde ser lida: {e}]"),
+        })
+        .collect();
+    let letras = |p: &zylos_pdf::Pagina| p.corrido().chars().filter(|c| !c.is_whitespace()).count();
+    let so_imagem = paginas.iter().flatten().map(letras).sum::<usize>() < MIN_TEXTO_PDF;
+    let mut paginas: Vec<_> = paginas.into_iter().map(|p| p.unwrap_or_default()).collect();
+    // Da página escaneada vai só a imagem, sem o carimbo por cima e sem perder nitidez.
+    let pedidos: Vec<(usize, bool)> = (0..paginas.len())
+        .map(|i| (i, ocr::escaneada(&pdf, i, &paginas[i])))
+        .filter(|&(_, escaneada)| escaneada || so_imagem)
+        .collect();
+    let prazo = Instant::now() + PRAZO_DO_MODELO;
+    let mut lidas = ocr::ler_paginas(leitor, &pdf, &pedidos, None);
+    let mut relidas = Vec::new();
+    for (pedido, lida) in pedidos.iter().zip(&mut lidas) {
+        let Some(Ok(l)) = lida.as_mut().filter(|_| leitor.tem_modelo()) else {
+            continue;
+        };
+        if !l.incerta() {
+            continue;
+        }
+        match leitor.reler(&pdf, *pedido, l.firmes, prazo) {
+            // O modelo também troca número de vez em quando: o aviso de conferir continua.
+            Releitura::Lida(texto) => {
+                l.texto = texto;
+                relidas.push(pedido.0);
+            }
+            Releitura::Fica(e) | Releitura::Depois(e) => {
+                tracing::warn!("página {} sem o modelo de leitura: {e}", pedido.0 + 1);
+            }
+        }
+    }
+    if so_imagem && !lidas.iter().any(|l| matches!(l, Some(Ok(_)))) {
+        return Err(match corrido.join("\n").trim() {
+            "" => SEM_OCR.to_string(),
+            t => format!("{SEM_OCR} (o PDF só tem {t:?})"),
         });
     }
-    let paginas: Vec<_> = paginas
-        .into_iter()
-        .map(|p| crate::pdf_xml::de(&p.unwrap_or_default()))
-        .collect();
-    let (texto, achadas) = crate::pdf_pagina::compor(&corrido, &paginas);
+    for (&(i, so_imagens), lida) in pedidos.iter().zip(lidas) {
+        let do_ocr = match lida {
+            Some(Ok(l)) if l.legivel() || so_imagem || relidas.contains(&i) => {
+                let duvida = if l.incerta() { INCERTA } else { "" };
+                format!("{MARCA_OCR}{duvida}\n\n{}", l.texto)
+            }
+            // Foto ou desenho: segue como figura.
+            Some(Ok(_)) => continue,
+            Some(Err(ErroOcr::Falhou(e))) => format!("[a página em imagem não pôde ser lida: {e}]"),
+            Some(Err(ErroOcr::SemPrograma)) | None => {
+                "[página em imagem, não lida: instale o tesseract para ler por OCR]".to_string()
+            }
+        };
+        let texto = &mut corrido[i];
+        // O texto do arquivo nesta página é só o carimbo; no OCR da folha inteira ele já vem junto.
+        *texto = match texto.trim() {
+            t if !t.is_empty() && so_imagens => format!("{t}\n\n{do_ocr}"),
+            _ => do_ocr,
+        };
+        // Já lida, a folha não vira figura.
+        paginas[i] = zylos_pdf::Pagina::default();
+    }
+    let paginas: Vec<_> = paginas.iter().map(crate::pdf_xml::de).collect();
+    let (texto, achadas) = crate::pdf_pagina::compor(&corrido.join("\n\x0c"), &paginas);
     let figuras = achadas.into_iter().map(|(pagina, caixa)| Figura {
         mime: "image/png".into(),
         // Imagem que não abre ainda vale pela legenda.
@@ -790,73 +831,23 @@ fn pdf(bytes: &[u8]) -> Result<Lido, String> {
     Ok(Lido {
         texto,
         figuras: figuras.collect(),
-        marcar: true,
+        marcar: !so_imagem,
     })
 }
 
-/// Pasta de trabalho que se apaga sozinha.
-struct Temporaria(PathBuf);
-
-impl Temporaria {
-    fn nova(para: &str) -> Result<Self, String> {
-        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let agora = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let nome = format!("zylos-{para}-{}-{agora}-{n}", std::process::id());
-        let pasta = std::env::temp_dir().join(nome);
-        std::fs::create_dir_all(&pasta).map_err(|e| format!("pasta temporária: {e}"))?;
-        Ok(Temporaria(pasta))
-    }
-}
-
-impl Drop for Temporaria {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Menos que isto de letras no PDF inteiro = PDF de imagem, que vai para o OCR.
+/// Menos que isto de letras no PDF inteiro = PDF de imagem, em que toda página vai para o OCR.
 const MIN_TEXTO_PDF: usize = 20;
 
-/// Marca no começo do texto que veio do OCR (pode ter erros de leitura).
+/// Marca antes do texto de cada página que veio do OCR (pode ter erros de leitura).
 pub const MARCA_OCR: &str = "[texto via OCR]";
 
-/// O texto de um PDF escaneado: cada página vira imagem e o `tesseract` a lê (português e inglês;
-/// sem esses idiomas instalados, o padrão dele).
-fn pdf_por_ocr(pdf: &zylos_pdf::Pdf, tesseract: &str) -> Result<String, String> {
-    use std::process::{Command, Stdio};
-    let sem_ocr = || "PDF sem texto (escaneado): instale o tesseract para ler por OCR".to_string();
-    let pasta = Temporaria::nova("ocr")?;
-    let img = pasta.0.join("pagina.png");
-    let mut partes = Vec::new();
-    for i in 0..pdf.paginas() {
-        // 300 pontos por polegada, a medida em que o tesseract lê melhor.
-        let png = pdf.png(i, 300.0 / 72.0, None);
-        let png = png.map_err(|e| format!("PDF (OCR): {e}"))?;
-        std::fs::write(&img, png).map_err(|e| format!("PDF (OCR): {e}"))?;
-        let ler = |idiomas: Option<&str>| {
-            let mut c = Command::new(tesseract);
-            c.arg(&img).arg("stdout");
-            if let Some(l) = idiomas {
-                c.args(["-l", l]);
-            }
-            // Com várias linhas de execução, duas leituras ao mesmo tempo travam uma à outra.
-            c.env("OMP_THREAD_LIMIT", "1");
-            c.stderr(Stdio::null()).output()
-        };
-        let mut saida = ler(Some("por+eng")).map_err(|_| sem_ocr())?;
-        if !saida.status.success() {
-            saida = ler(None).map_err(|_| sem_ocr())?;
-        }
-        if !saida.status.success() {
-            return Err("PDF (OCR): o tesseract falhou numa página".to_string());
-        }
-        partes.push(String::from_utf8_lossy(&saida.stdout).trim().to_string());
-    }
-    Ok(format!("{MARCA_OCR}\n\n{}", partes.join("\x0c")))
-}
+/// Ao lado da marca, na página que saiu com muita palavra duvidosa.
+const INCERTA: &str = " [leitura incerta: confira os valores no original]";
+
+/// Até quando vale começar mais uma página no modelo: a importação inteira tem 10 minutos.
+const PRAZO_DO_MODELO: Duration = Duration::from_secs(480);
+
+const SEM_OCR: &str = "PDF sem texto (escaneado): instale o tesseract para ler por OCR";
 
 #[cfg(test)]
 mod tests {
@@ -1080,7 +1071,7 @@ mod tests {
     /// Grava um script executável por um processo filho. Aberto para escrita aqui, ele poderia ser
     /// herdado pelo fork de outro teste, e rodá-lo daria "Text file busy" (ETXTBSY).
     #[cfg(unix)]
-    fn programa_falso(pasta: &std::path::Path, nome: &str, corpo: &str) -> PathBuf {
+    fn programa_falso(pasta: &std::path::Path, nome: &str, corpo: &str) -> std::path::PathBuf {
         let p = pasta.join(nome);
         let gravou = std::process::Command::new("sh")
             .args([
@@ -1108,7 +1099,18 @@ trailer <</Root 1 0 R>>"
             .to_vec()
     }
 
-    /// OCR com um programa de mentira (script): o texto sai marcado e na ordem das páginas.
+    /// Um tesseract de mentira: lê `curta` na página pequena e `longa` na outra.
+    #[cfg(unix)]
+    fn tesseract_falso(pasta: &std::path::Path, curta: &str, longa: &str) -> Leitor {
+        let linha = |t: &str| format!("5\\t1\\t1\\t1\\t1\\t1\\t0\\t0\\t9\\t9\\t96\\t{t}\\n");
+        let corpo = format!(
+            "if [ $(wc -c) -lt 7000000 ]; then printf '{}'; else printf '{}'; fi",
+            linha(curta),
+            linha(longa)
+        );
+        Leitor::novo(programa_falso(pasta, "tesseract", &corpo).to_string_lossy())
+    }
+
     #[cfg(unix)]
     #[cfg_attr(
         miri,
@@ -1117,21 +1119,79 @@ trailer <</Root 1 0 R>>"
     #[test]
     fn pdf_escaneado_passa_pelo_ocr() {
         let d = tempfile::tempdir().unwrap();
-        let script = |nome: &str, corpo: &str| {
-            let p = programa_falso(d.path(), nome, corpo);
-            p.to_string_lossy().into_owned()
-        };
-        // tesseract <img> stdout [-l idiomas]: a imagem da primeira página é a menor.
-        let tes = script(
-            "tesseract",
-            "[ $(wc -c < \"$1\") -lt 3000 ] && echo 'pagina um' || echo 'pagina dois'",
-        );
-        let pdf = zylos_pdf::Pdf::abrir(escaneado()).unwrap();
+        let leitor = tesseract_falso(d.path(), "pagina um", "pagina dois");
+        let lido = pdf(&escaneado(), &leitor).unwrap();
         assert_eq!(
-            pdf_por_ocr(&pdf, &tes).unwrap(),
-            format!("{MARCA_OCR}\n\npagina um\x0cpagina dois")
+            lido.texto(),
+            format!("{MARCA_OCR}\n\npagina um\n\x0c{MARCA_OCR}\n\npagina dois")
         );
-        let erro = pdf_por_ocr(&pdf, "/nao/existe/tesseract").unwrap_err();
-        assert!(erro.contains("tesseract"), "{erro}");
+        let erro = pdf(&escaneado(), &Leitor::novo("/nao/existe/tesseract"));
+        assert!(erro.err().unwrap().contains("tesseract"));
+    }
+
+    /// A folha escaneada com carimbo do tribunal por cima, entre páginas de texto.
+    #[cfg(unix)]
+    fn misto(carimbo: &str) -> Vec<u8> {
+        let mut pdf = "%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n\
+             2 0 obj <</Type /Pages /Kids [3 0 R 4 0 R] /Count 2>> endobj\n\
+             3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 5 0 R \
+             /Resources <</Font <</F1 7 0 R>>>>>> endobj\n\
+             4 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 6 0 R \
+             /Resources <</Font <</F1 7 0 R>> /XObject <</I 8 0 R>>>>>> endobj\n\
+             7 0 obj <</Type /Font /Subtype /Type1 /BaseFont /Helvetica>> endobj\n"
+            .to_string()
+            .into_bytes();
+        let conteudos = [
+            "BT /F1 12 Tf 50 700 Td (Esta pagina tem texto de verdade.) Tj ET".to_string(),
+            format!("q 600 0 0 800 0 0 cm /I Do Q BT /F1 3 Tf 20 10 Td ({carimbo}) Tj ET"),
+        ];
+        for (i, c) in conteudos.iter().enumerate() {
+            let n = c.len();
+            let objeto = format!(
+                "{} 0 obj <</Length {n}>> stream\n{c}\nendstream endobj\n",
+                i + 5
+            );
+            pdf.extend(objeto.as_bytes());
+        }
+        pdf.extend(
+            b"8 0 obj <</Type /XObject /Subtype /Image /Width 300 /Height 400 \
+              /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 120000>> stream\n",
+        );
+        pdf.extend((0..120_000).map(|i| {
+            if i / 300 % 20 < 6 && i % 9 < 5 {
+                0
+            } else {
+                255u8
+            }
+        }));
+        pdf.extend(b"\nendstream endobj\ntrailer <</Root 1 0 R>>");
+        pdf
+    }
+
+    #[cfg(unix)]
+    #[cfg_attr(
+        miri,
+        ignore = "o Miri não abre processos; no CI normal este teste roda"
+    )]
+    #[test]
+    fn pagina_escaneada_nao_some_atras_do_carimbo() {
+        let d = tempfile::tempdir().unwrap();
+        let declaracao = "Declaro que paguei. ".repeat(100);
+        let leitor = tesseract_falso(d.path(), "", declaracao.trim());
+        // Com 200 letras ou mais de carimbo, a página sumia; com menos, era cortada.
+        for carimbo in [
+            "Assinado eletronicamente".to_string(),
+            "Carimbo ".repeat(40),
+        ] {
+            let lido = pdf(&misto(&carimbo), &leitor).unwrap();
+            assert!(lido.figuras.is_empty());
+            let texto = lido.texto();
+            assert!(texto.contains("texto de verdade"), "{texto}");
+            assert!(texto.contains(carimbo.trim()), "{texto}");
+            assert_eq!(texto.matches("paguei").count(), 100);
+            assert_eq!(texto.matches(MARCA_OCR).count(), 1);
+        }
+        let sem = pdf(&misto("x"), &Leitor::novo("/nao/existe/tesseract")).unwrap();
+        assert!(sem.texto().contains("não lida: instale o tesseract"));
     }
 }

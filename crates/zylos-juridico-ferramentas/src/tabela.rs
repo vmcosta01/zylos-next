@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_ferramentas::arquivos::{raiz, resolver};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use zylos_juridico::cobertura::{por_ler, sem_leitura};
 use zylos_juridico::hashes::sha256_hex;
 use zylos_juridico::tabela_autos::{
     documentos, texto_da_pagina, Celula, Documento, Preenchimento, Tabela,
@@ -26,6 +27,9 @@ const MAX_CELULAS: usize = 100;
 const TETO_LEITURA: usize = 40_000;
 /// O Excel recusa célula com mais de 32.767 caracteres.
 const TETO_CELULA: usize = 32_000;
+
+/// Quanto cada chamada lê das páginas em imagem; o resto fica para a próxima.
+const LEITURA: Duration = Duration::from_secs(480);
 
 /// O texto de cada página de um PDF.
 type Leitor = fn(&Path) -> anyhow::Result<Vec<String>>;
@@ -47,7 +51,7 @@ pub struct TabelaAutos {
 
 impl TabelaAutos {
     pub fn nova() -> Self {
-        Self::com_leitor(crate::pdf::paginas)
+        Self::com_leitor(|p| crate::pdf::paginas_lidas(p, LEITURA))
     }
 
     /// Com outro leitor de páginas, para testar sem PDF de verdade.
@@ -193,6 +197,13 @@ impl Pasta {
             }
             hashes.insert(arquivo.clone(), resumo);
             let paginas = (self.leitor)(&caminho).map_err(erro)?;
+            let faltam = paginas.iter().filter(|p| por_ler(p)).count();
+            if faltam > 0 {
+                return Err(erro(format!(
+                    "faltam {faltam} páginas em imagem de {arquivo}: chame criar de novo, com os \
+                     mesmos dados, para o programa continuar a leitura"
+                )));
+            }
             let achados = documentos(arquivo, &paginas);
             avisos.push_str(&paginas_de_fora(arquivo, paginas.len(), &achados));
             todos.extend(achados);
@@ -236,7 +247,7 @@ impl Pasta {
             if tamanho > TETO_LEITURA && !entregues.is_empty() {
                 break;
             }
-            let texto = if texto.trim().is_empty() {
+            let texto = if sem_leitura(texto) {
                 "(sem texto: imagem ou digitalização)"
             } else {
                 texto

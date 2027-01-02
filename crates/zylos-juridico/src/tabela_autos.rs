@@ -7,6 +7,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use crate::autos::pecas;
+use crate::cobertura::sem_leitura;
 use crate::normas::sem_acento;
 
 pub const MAX_DOCUMENTOS: usize = 300;
@@ -77,7 +78,7 @@ pub fn documentos(arquivo: &str, paginas: &[String]) -> Vec<Documento> {
         pagina_inicio,
         pagina_fim,
         sem_texto: (pagina_inicio..=pagina_fim)
-            .filter(|&n| texto_da_pagina(paginas, n).trim().is_empty())
+            .filter(|&n| sem_leitura(texto_da_pagina(paginas, n)))
             .collect(),
         lidas: BTreeSet::new(),
     };

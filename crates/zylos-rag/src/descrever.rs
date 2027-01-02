@@ -33,6 +33,11 @@ const MAXIMO_OCR: usize = 60;
 const MINIMO_BYTES: usize = 1024;
 const MAXIMO_BYTES: usize = 8 * 1024 * 1024;
 const MAXIMO_LIDO: usize = 1500;
+/// A foto de uma página inteira colada no documento: a partir deste tamanho vale conferir, com
+/// tantas letras firmes é ela mesmo, e o texto vai até este tanto.
+const FOTO_BYTES: usize = 60_000;
+const FOTO_LETRAS: usize = 400;
+const FOTO_LIDO: usize = 12_000;
 const MAXIMO_DITO: usize = 1200;
 /// De 0 a 100; abaixo disto o tesseract costuma ter lido um desenho como letra.
 const CERTEZA: f32 = 60.0;
@@ -62,7 +67,10 @@ pub async fn descrever(figuras: &mut [Figura], tesseract: &str, bot: Option<&dyn
     let programa = tesseract.to_string();
     let lidos = tokio::task::spawn_blocking(move || {
         // Sem o tesseract, a primeira falha já encerra.
-        let ler = |(i, b): (usize, Vec<u8>)| Some((i, texto_na_imagem(&programa, b)?));
+        let ler = |(i, b): (usize, Vec<u8>)| {
+            let lido = foto_de_pagina(&programa, &b).or_else(|| texto_na_imagem(&programa, b));
+            Some((i, lido?))
+        };
         para_ler.into_iter().map_while(ler).collect::<Vec<_>>()
     });
     for (i, lido) in lidos.await.unwrap_or_default() {
@@ -110,6 +118,15 @@ async fn perguntar(figuras: &mut [Figura], unicas: &[usize], bot: &dyn Enxergar)
         falhas += 1;
         tracing::warn!(erro, "o bot não descreveu a figura");
     }
+}
+
+/// O texto da foto de uma página inteira, limpa se precisar; `None` se a imagem não é isso.
+fn foto_de_pagina(tesseract: &str, bytes: &[u8]) -> Option<String> {
+    if bytes.len() < FOTO_BYTES {
+        return None;
+    }
+    let lida = zylos_pdf::ocr::Leitor::novo(tesseract).ler(bytes).ok()?;
+    (lida.legivel() && lida.firmes >= FOTO_LETRAS).then(|| cortar(&lida.texto, FOTO_LIDO))
 }
 
 /// Uma palavra que o OCR achou, e onde.

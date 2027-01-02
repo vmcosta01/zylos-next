@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::cobertura::lida_da_imagem;
 use crate::tabela_autos::{posicao, texto_da_pagina, Celula, Documento, Tabela};
 
 const ESTILO: &str = "\
@@ -58,7 +59,7 @@ pub fn html(t: &Tabela, paginas: &BTreeMap<String, Vec<String>>) -> String {
     if pendentes > 0 {
         s.push_str(&format!("<p>{pendentes} resposta(s) a conferir</p>\n"));
     }
-    s.push_str(&tabela(t));
+    s.push_str(&tabela(t, paginas));
     s.push_str(&paginas_citadas(t, paginas));
     s.push_str("</body>\n</html>\n");
     s
@@ -77,13 +78,14 @@ fn id_da_resposta(d: &Documento, coluna: usize) -> String {
     format!("r-{}-{}", d.id, coluna + 1)
 }
 
-fn tabela(t: &Tabela) -> String {
+fn tabela(t: &Tabela, paginas: &BTreeMap<String, Vec<String>>) -> String {
     let mut s = String::from("<div class=\"rolagem\">\n<table>\n<thead><tr><th>Documento</th>");
     for p in &t.perguntas {
         s.push_str(&format!("<th>{}</th>", escapar(p)));
     }
     s.push_str("</tr></thead>\n<tbody>\n");
     for (d, linha) in t.documentos.iter().zip(&t.celulas) {
+        let paginas = paginas.get(&d.arquivo).map_or(&[][..], Vec::as_slice);
         s.push_str(&format!(
             "<tr><th>{}<br><small>págs. {} a {}</small></th>",
             escapar(&d.titulo),
@@ -91,7 +93,7 @@ fn tabela(t: &Tabela) -> String {
             d.pagina_fim
         ));
         for (coluna, c) in linha.iter().enumerate() {
-            s.push_str(&celula(d, coluna, c));
+            s.push_str(&celula(d, coluna, c, paginas));
         }
         s.push_str("</tr>\n");
     }
@@ -99,13 +101,20 @@ fn tabela(t: &Tabela) -> String {
     s
 }
 
-fn celula(d: &Documento, coluna: usize, c: &Celula) -> String {
+fn celula(d: &Documento, coluna: usize, c: &Celula, paginas: &[String]) -> String {
     let texto = escapar(&texto_da_celula(d, c));
     match c {
-        Celula::Preenchida { pagina, .. } => format!(
-            "<td><a href=\"#{}\">{texto}</a><br><small>pág. {pagina}</small></td>",
-            id_da_resposta(d, coluna)
-        ),
+        Celula::Preenchida { pagina, .. } => {
+            let da_imagem = if lida_da_imagem(texto_da_pagina(paginas, *pagina)) {
+                ", lida da imagem: confira"
+            } else {
+                ""
+            };
+            format!(
+                "<td><a href=\"#{}\">{texto}</a><br><small>pág. {pagina}{da_imagem}</small></td>",
+                id_da_resposta(d, coluna)
+            )
+        }
         Celula::NaoConsta => format!("<td class=\"nao-consta\">{texto}</td>"),
         Celula::Pendente => format!("<td class=\"pendente\">{texto}</td>"),
     }
