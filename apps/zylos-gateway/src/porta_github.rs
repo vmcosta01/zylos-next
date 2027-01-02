@@ -689,7 +689,7 @@ mod testes {
         async fn arquivos(&self, _: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
             unimplemented!()
         }
-        async fn autores_commits(&self, _: u64) -> Result<Vec<String>, ErroForja> {
+        async fn autores_commits(&self, _: u64) -> Result<Vec<(String, String)>, ErroForja> {
             unimplemented!()
         }
         async fn checks(&self, _: &str) -> Result<Vec<Check>, ErroForja> {

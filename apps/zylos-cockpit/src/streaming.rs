@@ -64,10 +64,15 @@ impl GatewayNotice {
                 "Nova aprovação pendente: {summary}",
                 "New pending approval: {summary}"
             ),
-            Self::ApprovalResolved { status } => crate::tf!(
-                "Aprovação resolvida ({status})",
-                "Approval resolved ({status})"
-            ),
+            Self::ApprovalResolved { status } => match status.as_str() {
+                "approved" => crate::t!("Pedido aprovado", "Request approved").into(),
+                "refused" => crate::t!("Pedido recusado", "Request refused").into(),
+                "expired" => crate::t!("O pedido expirou", "The request expired").into(),
+                _ => crate::tf!(
+                    "Aprovação resolvida ({status})",
+                    "Approval resolved ({status})"
+                ),
+            },
             Self::ApprovalTimeout { summary } => crate::tf!(
                 "Aprovação expirou: {summary}",
                 "Approval expired: {summary}"

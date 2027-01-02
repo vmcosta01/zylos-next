@@ -54,9 +54,10 @@ use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
     InitializeProcThreadAttributeList, OpenProcess, ResumeThread, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT,
+    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 use crate::saida::{ler_ate_o_fim_com, AoVivo, MAX_GUARDADA};
@@ -737,6 +738,11 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let pasta = largo(l.pasta.as_os_str());
     // SAFETY: `PROCESS_INFORMATION` é só de handles e ids; zero é válido e a API preenche tudo.
     let mut pi: PROCESS_INFORMATION = unsafe { zeroed() };
+    let console = if l.sem_console {
+        DETACHED_PROCESS
+    } else {
+        CREATE_NO_WINDOW
+    };
     // SAFETY: `app`, `linha`, `amb` e `pasta` são `Vec<u16>` terminados em nulo que vivem neste escopo; a herança de handles vem da lista de atributos.
     let ok: BOOL = unsafe {
         CreateProcessW(
@@ -745,10 +751,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
             null(),
             null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT
-                | CREATE_SUSPENDED
-                | CREATE_UNICODE_ENVIRONMENT
-                | CREATE_NO_WINDOW,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | console,
             amb.as_ptr() as *const c_void,
             pasta.as_ptr(),
             &si.StartupInfo,

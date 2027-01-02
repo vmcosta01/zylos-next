@@ -297,8 +297,26 @@ fn nome_tipo(tipo: PrimitiveType) -> &'static str {
     }
 }
 
-/// Os campos aceitos no ponto do esquema em que o erro aconteceu.
-fn campos_aceitos(esquema: &Value, erro: &ValidationError) -> Option<String> {
+/// O campo que falta é obrigatório, mas o esquema diz quanto ele vale sem ele? Assim o modelo é
+/// levado a escrever o campo, e quem já chamava sem ele continua sendo aceito (300: no llama.cpp,
+/// o campo opcional fora da ordem do esquema não pode mais ser escrito).
+pub fn falta_com_padrao(esquema: &Value, erro: &ValidationError) -> bool {
+    let ValidationErrorKind::Required { property } = &erro.kind else {
+        return false;
+    };
+    property
+        .as_str()
+        .and_then(|nome| {
+            ponto_do_erro(esquema, erro)?
+                .get("properties")?
+                .get(nome)?
+                .get("default")
+        })
+        .is_some()
+}
+
+/// A parte do esquema em que o erro aconteceu.
+fn ponto_do_erro<'e>(esquema: &'e Value, erro: &ValidationError) -> Option<&'e Value> {
     let mut ponto = esquema;
     for parte in erro.instance_path.iter() {
         ponto = match parte {
@@ -306,6 +324,12 @@ fn campos_aceitos(esquema: &Value, erro: &ValidationError) -> Option<String> {
             _ => ponto.get("items")?,
         };
     }
+    Some(ponto)
+}
+
+/// Os campos aceitos no ponto do esquema em que o erro aconteceu.
+fn campos_aceitos(esquema: &Value, erro: &ValidationError) -> Option<String> {
+    let ponto = ponto_do_erro(esquema, erro)?;
     let obrigatorios = ponto.get("required").and_then(Value::as_array);
     let nomes: Vec<String> = ponto
         .get("properties")?

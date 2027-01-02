@@ -1,4 +1,4 @@
-Atualizado em 2026-12-01 · base 69c6add; F16 e 13.7 atualizados em 82a7f56
+Atualizado em 2027-01-01 · base aed44e66
 
 # APP_FLOW — Zylos-Next (cockpit web + app desktop)
 
@@ -9,7 +9,7 @@ marcado **(planejado)**.
 
 **Por que reescrito.** A versão de 2026-11-05 descrevia telas que o código não tem: React, react-flow, react-virtuoso,
 modal "Create Agent", rota `/api/v1/dashboard/stream` e "Skills Registry Browser". O cockpit é Leptos/WASM, navega por
-estado (sem rotas de URL) e tem 43 abas (`apps/zylos-cockpit/src/tabs.rs`, `Tab::ALL`).
+estado (sem rotas de URL) e tem 49 abas (`apps/zylos-cockpit/src/tabs.rs`, `Tab::ALL`).
 
 **Documentos de design que valem.** A proposta de telas em uso é a
 [APP_FLOW_v2.1](./docs/cockpit-v2-redesign/APP_FLOW_v2.1.md): Chat, Inbox e Activity como abas principais, aprovação
@@ -35,15 +35,15 @@ nenhum bot (`components/assistente_inicial.rs`, chave `zylos.assistente.feito` n
 
 ## 2. Mapa de navegação
 
-- **Cabeçalho** (`components/translucent_header.rs`): Chat, Inbox (com contador de pendentes) e Activity; no celular,
-  barra inferior com as mesmas três.
-- **Barra lateral** (`components/collapsible_sidebar.rs`): 6 grupos recolhíveis, com o estado guardado no
-  `localStorage` (`zylos-sidebar-group-*`). CORE (4 abas), ORQUESTRAÇÃO (12), SEGURANÇA (5), COMUNICAÇÃO (5),
-  FERRAMENTAS (7), CONFIGURAÇÃO (8). Inbox e Activity ficam só no cabeçalho. Rail de Spaces com atalho para Memória,
-  Metas e DAG.
+- **Barra lateral** (`components/collapsible_sidebar.rs`): "Nova conversa", "Buscar", os atalhos Chat, Caixa de
+  entrada, Projetos, Agentes e Evolução, as conversas por agente e as 7 áreas de `tabs::Area`, que abrem ali mesmo:
+  Conversar (6 abas), Agentes (7), Trabalho (11), Conhecimento (11), Qualidade (4), Governança (5) e Sistema (5).
+  O que foi aberto ou recolhido fica no `localStorage`. As abas experimentais só aparecem no "Modo avançado".
+- **Cabeçalho** (`components/translucent_header.rs`): situação do gateway, tema e entrada na conta. Na tela estreita, a
+  barra de baixo tem Chat, Caixa de entrada, Atividade e o celular, e a lateral abre por um botão.
 - **Paleta** `Ctrl/Cmd+K` (`components/command_palette.rs`).
 - **Atalhos** (`src/tabs.rs::shortcut_for`, com testes): `Ctrl+K` paleta; `Ctrl+1..9` aba N de `Tab::ALL`;
-  `Ctrl+Shift+A` aprovações (vale até digitando); `Ctrl+,` preferências; e só no desktop `Ctrl+N` (chat com foco no campo)
+  `Ctrl+Shift+A` aprovações (vale até digitando); `Ctrl+,` preferências; `Ctrl+/` todos os atalhos; e só no desktop `Ctrl+N` (chat com foco no campo)
   e `F5` (recarregar). Com o foco num campo de texto, `Ctrl+K` e `Ctrl+1..9` não disparam.
 - **Sem rotas de URL.** As rotas `/chat/:space/:thread`, `/inbox` etc. da v2.1 §2 **não existem**: o cockpit troca de
   aba por sinal (v2.1 §14 já registrava "Não feito").
@@ -106,7 +106,7 @@ Uma só fila no gateway: `GET /api/v1/aprovacoes?estado=pendente`, `POST /api/v1
 (`InboxApprovals`) e **inline no Chat** (`InlineApprovals`). O painel do Sentinela e a Triagem também decidem pela rota
 única (`sentinel_panel.rs`, `task_triage_panel.rs`).
 
-- **Entrada:** aba Aprovações (grupo SEGURANÇA), `Ctrl+Shift+A`, notificação ou bandeja do desktop, link
+- **Entrada:** aba Aprovações (área Trabalho), `Ctrl+Shift+A`, notificação ou bandeja do desktop, link
   `zylos://aprovacao/<id>`.
 - **Ações:** Recusar (com motivo opcional), Permitir uma vez, Sempre permitir (com confirmação inline; desabilitado para
   risco alto: "Indisponível para risco alto"), revogar regra.
@@ -122,8 +122,7 @@ Uma só fila no gateway: `GET /api/v1/aprovacoes?estado=pendente`, `POST /api/v1
 | Validation | **GAP**: o motivo da recusa é opcional e não é validado |
 | Disabled | "Sempre permitir" desabilitado para risco alto; cartão em `Resolving` enquanto decide; "Aprovar os N" desabilitado durante o envio |
 
-- **(planejado)** 15.8 "Aprovação fora do cockpit" ⬜. Aceite do F15 ainda aberto: contador de pendentes igual no
-  cockpit, CLI e desktop (TRACKRECORD).
+- **Fora do cockpit** (15.8): a mesma fila se decide pela CLI e, com a conta vinculada por código, pelo Telegram.
 
 ### 3.4 Inbox — `components/inbox_panel.rs::InboxPanel`
 
@@ -225,6 +224,111 @@ do SSE. Error: `role="alert"`. Loading, Empty e Disabled: **[VERIFICAR]**.
 
 ---
 
+### 3.12 Caderno — `components/caderno_panel.rs::PainelCaderno`
+
+- **Entrada:** aba Caderno na barra lateral. No celular, só aparece `CadernoNoCelular`, com `Anotar` e o aviso "As páginas e a caixa de entrada ficam no caderno do PC."
+- **Ações:** "Nova nota" cria nota com título "Nota de DD-MM-AAAA HHhMM"; "Mostrar mais" carrega mais 50 notas; busca com espera de 300 ms; filtro por etiqueta com `aria-pressed`; cliente com lista de sugestões. Na nota aberta: renomear, mover de caderno, etiquetas, "Fixar no topo" ou "Desafixar", "Apagar" com "Desfazer", "Voltar às notas", "Ver no mapa", "Voltar a este texto" em "Textos anteriores", "Ler" e "Escrever", "Ligar a outra nota", "Anexar arquivo", botões "Título", "Negrito", "Lista" e "Tarefa". Ctrl+B ou Cmd+B aplica negrito. Digitação guarda rascunho no navegador e envia ao servidor 800 ms depois da última tecla; falha tenta de novo a cada 5 s. Ao abrir, rascunhos de outras notas são enviados ao servidor. Ao importar espaços, aviso "N notas dos Espaços vieram para o caderno."
+- **Respostas:** lista de notas com título, cliente, caderno, trecho e "📌 " nas fixadas; aviso de apagamento "«{}» foi apagada." com "Desfazer"; aviso de juntar ou separar com "Desfazer" e "Fechar"; aviso de conflito "Esta nota mudou em outro lugar. O que você escreveu ficou nesta cópia." com "Ver a outra"; estado de gravação "Salvo", "Salvando…" ou a mensagem de falha. Erros de gravação: "Sem conexão com o zylos. O texto está guardado neste aparelho." ou "{erro} O texto está guardado neste aparelho." Erro de apagar: "Não deu para apagar. Abra a nota de novo e tente outra vez." Erro de arquivo: "Não deu para ler o arquivo." e "O arquivo não está mais no caderno." Sem nota aberta: "Escolha uma nota ou comece uma nova."
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | **GAP** |
+| Empty | "Nenhuma nota ainda. Clique em Nova nota e comece a escrever." ou "Nada encontrado."; sem nota aberta, "Escolha uma nota ou comece uma nova." |
+| Error | Aviso com botão "Fechar" para erros de lista e de ações; "Não deu para apagar. Abra a nota de novo e tente outra vez." para apagar; "Não deu para ler o arquivo." para arquivo |
+| Success | Lista de notas com busca, etiquetas e "Mostrar mais"; editor com título, campos, botões de formatação, leitura, anexos, ligações "Cita:" e "Citada em:", "Ver no mapa" e "Textos anteriores" |
+| Validation | **GAP** |
+| Disabled | **GAP** |
+
+### 3.13 Painel do dia — `components/painel_dia.rs::PainelDia`
+
+- **Entrada:** tela do painel do dia. O cabeçalho mostra "Painel do dia" e a data de hoje do gateway.
+- **Ações:** "Atualizar agora" consulta o Diário. Cada item tem botões por bloco: "Concluir", "Desfazer a conferência", "Marcar como vista" e "Reabrir". Em sugerido e chegou, "Conferi, gravar este prazo" com o campo "Vence em", menos nos cancelados. "Guardar a certidão" ou "Baixar a certidão" quando `pode_certidao`. "Não avisar deste processo" nos parados. "Escrever rascunho para o cliente" com a escolha "Escolha o bot". "Guardar" na configuração da OAB.
+- **Respostas:** mostra "Fontes consultadas" e os blocos "Prazos conferidos", "Prazos sugeridos, ainda não conferidos", "Já vencidos quando chegaram, para conferir se o ato foi cumprido", "Chegou", "Processos parados" e "Concluídos". Item sugerido tem o selo "Sugestão, confira". Aviso ao cliente mostra "Rascunho de aviso ao cliente" com "Copiar". A configuração mostra "OAB consultada no Diário".
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | **GAP** |
+| Empty | "Nada a fazer hoje. Todas as fontes responderam." quando `nada_a_fazer`. "A lista está vazia, mas nem todas as fontes responderam hoje. Não dá para dizer que não há nada a fazer." quando as listas estão vazias. |
+| Error | Falha em `role="alert"` na classe `error-banner`. |
+| Success | Blocos em ordem fixa: conferidos, sugeridos, vencidos, chegou, parados e concluídos. "Fontes consultadas" com "última consulta boa: …" ou "nenhuma consulta boa ainda". "Processos não consultados pelo número: {n}" com "não consultado: {motivo}". |
+| Validation | **GAP** |
+| Disabled | "Atualizar agora" desabilitado durante ação ou atualização. Botões de ação desabilitados durante ação. "Escrever rascunho para o cliente" desabilitado sem bot escolhido. "Conferi, gravar este prazo" desabilitado sem data. |
+
+### 3.14 Protocolos — `components/protocolos_panel.rs::PainelProtocolos`
+
+- **Entrada:** aba Protocolos. A lista carrega ao abrir a aba.
+- **Ações:** "Atualizar" recarrega a lista e os limites. "Novo protocolo" abre o formulário de criação. Clicar num item abre o protocolo. No protocolo aberto: juntar arquivo, subir, descer e retirar arquivos; "Conferi"; "Já assinei e enviei no PJe"; "Está lá" e "Protocolar de novo" quando não confirmado; enviar recibo em PDF; "Confirmar limites" na seção de limites.
+- **Respostas:** lista com número, representado, situação e prazo. O detalhe mostra arquivos, conferência, roteiro, protocolado e histórico. A seção "Limites do tribunal" mostra os campos de tamanho em MB.
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | "Carregando limites…" na seção de limites; o restante não tem indicador próprio |
+| Empty | **GAP** |
+| Error | Erro da lista e do detalhe aparece em `error-banner`; erro de validação do formulário também aparece em `error-banner`; erro de download aparece em `error-banner` |
+| Success | Lista atualizada e detalhe aberto com os dados do gateway |
+| Validation | "Informe o número do processo."; "Informe quem é representado."; "Petição: informe um tamanho em MB entre 0 e 100."; "Anexo: informe um tamanho em MB entre 0 e 100."; "Áudio: informe um tamanho em MB entre 0 e 100."; "Vídeo: informe um tamanho em MB entre 0 e 100." |
+| Disabled | Botões e campos ficam desabilitados enquanto `ocupado` é verdadeiro; "Está lá" também fica desabilitado com observação vazia; "Conferi" fica desabilitado quando há achado que impede e o motivo está vazio |
+
+### 3.15 Aviso de não confirmado — `components/protocolos_aviso.rs::AvisoNaoConfirmado`
+
+- **Entrada:** aviso global, fora da aba. Aparece quando há petição com situação "nao_confirmado".
+- **Ações:** "Abrir Protocolos" pede a abertura da aba Protocolos.
+- **Respostas:** lista número e representado, com texto de prazo quando houver. O aviso some quando a lista fica vazia.
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | **GAP** |
+| Empty | O aviso não aparece |
+| Error | Falha de rede deixa o aviso como estava; erro 403 esconde o aviso |
+| Success | "Envio não confirmado no PJe. Confira no processo se a petição está lá." com a lista de pendentes |
+| Validation | Não se aplica |
+| Disabled | **GAP** |
+
+### 3.16 Evolução — `components/evolucao_panel.rs::PainelEvolucao`
+
+- **Entrada:** aba Evolução na barra lateral.
+- **Ações:** "Atualizar" recarrega resumo, propostas, histórico e vetos. "Aprovar" e "Rejeitar" decidem cada proposta pendente. "Desfazer" desfaz uma mudança que o zylos fez sozinho, ou todas as de hoje. "Pode propor de novo" retira uma ideia recusada. "Recusar uma ideia" grava uma nova ideia recusada. A tela também mostra "Qualidade das mudanças" e "Edição sem estragar o resto" quando o resumo traz notas ou medidas.
+- **Respostas:** resumo do dia com gasto e teto, propostas pendentes, ideias recusadas, histórico do conhecimento e avisos de ação.
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | 1 `skeleton-card` enquanto o resumo carrega |
+| Empty | "Nenhuma proposta pendente.", "Nenhuma ideia recusada.", "Nada ainda." |
+| Error | "Tentar novamente" no resumo; aviso `muted` com a falha de proposta, veto ou desfazer |
+| Success | Resumo do dia, propostas pendentes, ideias recusadas, histórico e notas de qualidade |
+| Validation | Não se aplica |
+| Disabled | "Desfazer tudo que mudou sozinho hoje" desabilitado quando não há mudanças sozinhas hoje |
+
+### 3.17 Tokens e cofre — `components/tokens_panel.rs::PainelTokens`
+
+- **Entrada:** aba Tokens na barra lateral.
+- **Ações:** "Criar token" com nome, validade em dias e "Só leitura". "Revogar" invalida um token. "Guardar" grava uma chave no cofre. "Apagar" remove uma chave. "Vincular Telegram" gera um código. "Desvincular" remove um vínculo.
+- **Respostas:** lista de tokens com nome, dono, escopos e validade, lista de chaves do cofre só com nomes, código de vínculo e avisos de ação.
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | **GAP** |
+| Empty | **GAP** |
+| Error | Aviso `erro` com a falha de tokens, cofre ou vínculos |
+| Success | Tokens, chaves do cofre, código de vínculo e vínculos listados |
+| Validation | "Dê um nome ao token (por exemplo, cli do notebook)." e "Nome (como OPENAI_API_KEY) e valor." |
+| Disabled | **GAP** |
+
+### 3.18 Grafos (viagem no tempo) — `components/grafos_panel.rs::PainelGrafos`
+
+- **Entrada:** lista de grafos em `/api/v1/grafos`; botão "Atualizar".
+- **Ações:** abrir um grafo; "Novo grafo" com nome e JSON; "Criar"; "Rodar" com entrada em JSON e thread opcional; "Responder e seguir"; "Seguir daqui sem mudar"; "Salvar a edição e seguir"; "Cancelar" enquanto roda; escolher um checkpoint na "Linha do tempo (checkpoints)" para ver o estado e editar.
+- **Respostas:** mostra o grafo com o número de nós; lista as threads, com "⏸" quando há interrupção; mostra o estado atual, o passo e os próximos; os checkpoints aparecem em árvore, com "ramo" quando a profundidade é maior que zero.
+
+| Estado | O que o código faz |
+|---|---|
+| Loading | **GAP** |
+| Empty | **GAP** |
+| Error | Texto `error-banner` com a falha; "JSON do grafo inválido: …", "JSON inválido: …", "nada mudou", "o estado é um objeto JSON", "entrada: JSON inválido: …", "entrada: um objeto com os campos do estado", "o servidor não devolveu o checkpoint" |
+| Success | Lista de grafos, threads, estado atual e linha do tempo de checkpoints |
+| Validation | Não se aplica |
+| Disabled | **GAP** |
+
 ## 4. Telas próprias do app desktop (F19)
 
 | Tela | Código | Estados |
@@ -236,53 +340,54 @@ do SSE. Error: `role="alert"`. Loading, Empty e Disabled: **[VERIFICAR]**.
 | **Barra do modo assistido** (19.G2) | `apps/zylos-cockpit/barra.html` (sem script) | "O agente está controlando seu computador. Esc para parar" + botão "Parar". Aparece enquanto houve ação nos últimos 20 s. Esc global para todas as sessões e cancela a execução |
 | **Controle do computador** (19.G) | `src-tauri/src/computador/{regras,maquina}.rs`; seção nas Preferências | Desligado de fábrica (`regras.rs`: `ligado: false`); apps permitidos por bot; títulos bloqueados (senhas, bancos, Pix); nada de digitar em telas de login. Ferramentas `computador.*` pedem aprovação por padrão (TRACKRECORD 19.G1 a 19.G3) |
 
-## 5. Demais abas: matriz de estados (inventário parcial)
+## 5. Demais abas: matriz de estados
 
-Fonte: marcadores encontrados no código de cada componente em 2026-12-01 (classes `skeleton`, `empty-state`,
-`error-banner` e `role="alert"`, atributo `disabled`, textos "Carregando" e "Nenhum"). Achar um marcador **não prova**
-que o estado aparece certo na tela: a prova por aba é o teste de navegador do F23.4 **(planejado)**. "—" = **GAP**
-(nenhum marcador). Validation só conta em abas com formulário.
+Fonte: marcadores no código do componente principal de cada aba em 2027-01-01 (`skeleton` ou "Carregando";
+`empty-state`, "Nenhum" ou "Nada"; `error-banner` ou `role="alert"`; `disabled`). "—" quer dizer que nenhum marcador foi
+achado, e não que o estado falta com certeza: o componente pode usar outro que o tem. Achar um marcador também **não
+prova** que o estado aparece certo na tela. O que é provado: o teste de navegador (F23.4) abre todas as abas no CI, sem
+erro no console nem requisição com falha, e confere a acessibilidade. As rotas que cada aba chama estão em
+[docs/cockpit-abas.md](./docs/cockpit-abas.md), gerado pelo mesmo teste.
 
-| Aba (`Tab`) | Componente | Loading | Empty | Error | Disabled | Observação |
-|---|---|---|---|---|---|---|
-| Agents | `agents_panel.rs` | ✓ | ✓ | ✓ | — | |
-| Tasks | `tasks_dag.rs` | ✓ | ✓ | ✓ | ✓ | |
-| Memory | `memory_timeline.rs` | ✓ | ✓ | ✓ | ✓ | por Space (`SpaceScopedHost`) |
-| Goals | `goals_panel.rs` | ✓ | ✓ | ✓ | — | |
-| Personalities | `personalities_panel.rs` | ✓ | ✓ | ✓ | — | casca conhecida: "requer endpoint dedicado (Sprint 6.2.7)" (linha 74; F23.2 planejado) |
-| SwarmDag | `swarm_dag_panel.rs` | ✓ | ✓ | ✓ | — | |
-| Sentinel | `sentinel_panel.rs` | ✓ | ✓ | ✓ | — | decide pela rota única (F15.4) |
-| EvidenceLedger | `evidence_ledger_panel.rs` | ✓ | ✓ | ✓ | — | 14.8 🟡: falta a conferência visual |
-| Skills | `benchmarks.rs::BenchmarkPanel` | — | ✓ | — | ✓ | casca conhecida: a aba "Skills" mostra benchmarks (F23.2 planejado) |
-| Logs | ver §3.11 | | | | | |
-| Soar | `soar_dashboard.rs` | — | ✓ | ✓ | — | dados inventados segundo o PLANO-100 §F23.1; SOAR real é o F21 ⬜ |
-| Security | `security_panel.rs` | ✓ | — | — | — | |
-| Awareness | `agent_awareness_panel.rs` | ✓ | ✓ | — | — | |
-| SkillEvolution | `skill_evolution_panel.rs` | ✓ | ✓ | — | — | |
-| EmployeeGovernance | `employee_governance_panel.rs` | ✓ | — | — | — | |
-| TaskTriage | `task_triage_panel.rs` | ✓ | ✓ | ✓ | — | lê `/aprovacoes?estado=pendente` |
-| Threads | `thread_manager.rs` | ✓ | ✓ | ✓ | — | por Space |
-| Subagents | `subagent_status_cards.rs` | ✓ | ✓ | ✓ | — | |
-| Files | `file_manager.rs` | ✓ | ✓ | ✓ | — | |
-| Voice | `voice_panel.rs` | — | ✓ | ✓ | ✓ | |
-| Reactions | `emoji_reactions.rs` | — | — | ✓ | — | experimental (F23.3 planejado) |
-| Avatars | `agent_avatars.rs` | ✓ | ✓ | ✓ | — | usa `--role-*`, que não estão definidos (ver DESIGN_SYSTEM §6) |
-| Skins | `skin_themes.rs` | — | — | — | — | nenhum marcador |
-| Fleet | `fleet_auditor.rs` | ✓ | ✓ | ✓ | — | |
-| Federation | `federation_dashboard.rs` | ✓ | ✓ | ✓ | — | |
-| Channels | `channel_panel.rs` | ✓ | ✓ | ✓ | — | |
-| PhoneRelay | `phone_relay_panel.rs` + `vnc_canvas.rs` | ✓ | ✓ | ✓ | — | |
-| Integrations | `integrations_panel.rs` | — | — | — | ✓ | |
-| SwarmTopology | `swarm_topology_panel.rs` | ✓ | — | — | — | |
-| SkillEditor | `skill_editor_panel.rs` | ✓ | ✓ | — | — | tem formulário: validação [VERIFICAR] |
-| Analytics | `analytics_panel.rs` | ✓ | ✓ | ✓ | — | |
-| Collab | `collab_panel.rs` | — | ✓ | — | — | experimental |
-| Avaliacoes | `avaliacoes_panel.rs` | — | ✓ | ✓ | — | |
-| Rastreios | `rastreios_panel.rs` | — | ✓ | ✓ | — | |
-| Fluxos | `fluxos_panel.rs` | — | ✓ | ✓ | ✓ | cores fora dos tokens (DESIGN_SYSTEM §6) |
-| Empresas | `empresas_panel.rs` | — | ✓ | ✓ | ✓ | |
+| Aba (`Tab`) | Componente | Loading | Empty | Error | Disabled |
+|---|---|---|---|---|---|
+| Agentes (`Agents`) | `agents_panel.rs` | ✓ | ✓ | ✓ | — |
+| Tarefas (`Tasks`) | `tasks_dag.rs` | ✓ | ✓ | ✓ | — |
+| Memória (`Memory`) | `memory_timeline.rs` + `memoria_bots.rs` | ✓ | ✓ | ✓ | ✓ |
+| Metas (`Goals`) | `goals_panel.rs` + `plano_forte.rs` + `conselho.rs` | ✓ | ✓ | ✓ | ✓ |
+| Personalidades (`Personalities`) | `personalities_panel.rs` | ✓ | ✓ | ✓ | — |
+| DAG do Swarm (`SwarmDag`) | `swarm_dag_panel.rs` | ✓ | ✓ | ✓ | — |
+| Sentinela (`Sentinel`) | `sentinel_panel.rs` + `fila_rastro.rs` | ✓ | ✓ | ✓ | — |
+| Livro de Evidências (`EvidenceLedger`) | `evidence_ledger_panel.rs` | ✓ | ✓ | ✓ | — |
+| Skills (`Skills`) | `skills_panel.rs` | ✓ | ✓ | ✓ | — |
+| SOAR (`Soar`) | `soar_dashboard.rs` | ✓ | ✓ | — | — |
+| Segurança (`Security`) | `security_panel.rs` | ✓ | — | — | — |
+| Consciência (`Awareness`) | `agent_awareness_panel.rs` | ✓ | ✓ | — | — |
+| Evolução de Skills (`SkillEvolution`) | `skill_evolution_panel.rs` | ✓ | — | — | — |
+| Governança (`EmployeeGovernance`) | `employee_governance_panel.rs` | ✓ | — | — | — |
+| Triagem (`TaskTriage`) | `task_triage_panel.rs` | ✓ | ✓ | — | — |
+| Threads (`Threads`) | `thread_manager.rs` | ✓ | ✓ | ✓ | — |
+| Subagentes (`Subagents`) | `subagent_status_cards.rs` + `terminais.rs` | ✓ | ✓ | ✓ | ✓ |
+| Arquivos (`Files`) | `file_manager.rs` | ✓ | ✓ | ✓ | — |
+| Voz (`Voice`) | `voice_panel.rs` | — | ✓ | ✓ | ✓ |
+| Reações (`Reactions`) | `channel_panel.rs` | ✓ | ✓ | ✓ | — |
+| Avatares (`Avatars`) | `agent_avatars.rs` | ✓ | ✓ | ✓ | — |
+| Temas (`Skins`) | `skin_themes.rs` | — | — | — | — |
+| Frota (`Fleet`) | `fleet_auditor.rs` | ✓ | ✓ | ✓ | — |
+| Federação (`Federation`) | `federation_dashboard.rs` | — | ✓ | ✓ | — |
+| Canais (`Channels`) | `channel_panel.rs` | ✓ | ✓ | ✓ | — |
+| Celular (`PhoneRelay`) | `phone_relay_panel.rs` | ✓ | ✓ | ✓ | ✓ |
+| Integrações (`Integrations`) | `conectores_painel.rs` + `integrations_panel.rs` + `composio_painel.rs` + `openapi_panel.rs` | — | ✓ | ✓ | ✓ |
+| Topologia Swarm (`SwarmTopology`) | `swarm_topology_panel.rs` | ✓ | — | — | — |
+| Editor de Skills (`SkillEditor`) | `skill_editor_panel.rs` | ✓ | — | — | — |
+| Analytics (`Analytics`) | `analytics_panel.rs` | ✓ | ✓ | ✓ | — |
+| Colaboração (`Collab`) | `collab_panel.rs` | — | — | — | — |
+| Avaliações (`Avaliacoes`) | `avaliacoes_panel.rs` | — | — | ✓ | — |
+| Rastreamentos (`Rastreios`) | `rastreios_panel.rs` | — | — | ✓ | — |
+| Fluxos (`Fluxos`) | `fluxos_panel.rs` | — | — | ✓ | ✓ |
+| Projetos (`Empresas`) | `projetos_panel.rs` | — | ✓ | ✓ | ✓ |
 
-Success, em todas: o painel com dados. Validation: **GAP** em todas, salvo as já citadas.
+Success, em todas: o painel com dados. Validation não foi conferida aba por aba **[VERIFICAR]**.
 
 ## 6. Jornadas principais (o que funciona hoje)
 
@@ -302,17 +407,17 @@ Success, em todas: o painel com dados. Validation: **GAP** em todas, salvo as j�
 |---|---|
 | Health falha | Banner com tentar de novo; a área principal fica bloqueada (§3.1) |
 | SSE cai | Reconexão em `streaming.rs` (até 10 tentativas); o painel do desktop reconecta de 1 a 10 s e trata 45 s de silêncio como conexão morta (`src-tauri/src/eventos.rs`, 19.B2) |
-| Gateway embutido cai (desktop) | Reinício 1/2/4/8/30 s e aviso depois de 3 quedas (19.A3 🟡); E2E mata o gateway no meio de uma execução e confere a retomada (19.F4) |
+| Gateway embutido cai (desktop) | Reinício 1/2/4/8/30 s e aviso depois de 3 quedas (19.A3); E2E mata o gateway no meio de uma execução e confere a retomada (19.F4) |
 | Versão nova não sobe (desktop) | Volta a cópia dos bancos (`backups/antes-de-<versão>-*`) e a tela de erro diz qual versão rodou (19.E2) |
 | Erro técnico (stack WASM/JS) | `ui_error::report` mostra uma frase curta; o detalhe vai para o console |
-| Sessão expirada / login | **GAP**: 401/403 mostram "Acesso negado. Faça login."; não há tela de login no fluxo principal (`auth_login.rs` existe, uso [VERIFICAR]) |
+| Sessão expirada / login | 401/403 mostram "Acesso negado. Faça login."; o botão de entrar fica no cabeçalho (`auth_login.rs::AuthHeaderButton`) e não aparece no celular |
 
 ## 8. Acessibilidade (o que existe)
 
 Skip-link "Pular para o conteúdo"; `role="main"`; `aria-live` no status do cabeçalho; `role="tablist"` e
 `aria-selected` nas abas; `aria-label` nos botões do cartão de aprovação; `:focus-visible` global;
-`prefers-reduced-motion`, `prefers-reduced-transparency` e `prefers-contrast` no CSS. Auditoria com axe-core por aba:
-F23.6 **(planejado)**. Detalhes em [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) §7.
+`prefers-reduced-motion`, `prefers-reduced-transparency` e `prefers-contrast` no CSS. O axe-core roda em cada aba no CI
+(F23.6) e cada violação reprova. Detalhes em [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) §7.
 
 ## Referências
 

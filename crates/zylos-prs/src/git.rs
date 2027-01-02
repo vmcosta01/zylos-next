@@ -641,6 +641,38 @@ impl GitLocal {
         }
     }
 
+    /// Envia o HEAD da worktree para `ramo`. Antes, anota os commits que só existem aqui: são os
+    /// que esta fila fez, e é por essa lista que ela reconhece os próprios PRs (defeito 349).
+    fn enviar(&self, ramo: &str) -> Result<(), ErroGit> {
+        let remotos = format!("--remotes={}", self.remoto);
+        let novos = self.wt(&["rev-list", "HEAD", "--not", &remotos])?;
+        let arquivo = self.arquivo_dos_feitos()?;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&arquivo)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, novos.as_bytes()))
+            .map_err(|e| ErroGit::Io(format!("anotar em {}", arquivo.display()), e))?;
+        let destino = format!("HEAD:refs/heads/{ramo}");
+        self.wt(&["push", "--quiet", &self.remoto, &destino])?;
+        Ok(())
+    }
+
+    /// Fica dentro do `.git` do clone: nenhum PR consegue escrever ali.
+    fn arquivo_dos_feitos(&self) -> Result<PathBuf, ErroGit> {
+        let git = self.git(&["rev-parse", "--git-common-dir"])?;
+        Ok(self.repo.join(git.trim()).join("zylos-commits-da-fila"))
+    }
+
+    /// Os commits que esta fila fez.
+    pub fn commits_feitos(&self) -> std::collections::BTreeSet<String> {
+        self.arquivo_dos_feitos()
+            .ok()
+            .and_then(|a| std::fs::read_to_string(a).ok())
+            .map(|t| t.lines().map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
     /// Commit atual de um ramo remoto.
     pub fn sha_remoto(&self, ramo: &str) -> Result<String, ErroGit> {
         Ok(self
@@ -678,8 +710,7 @@ impl GitLocal {
         match self.juntar(&principal, &msg)? {
             Err(arquivos) => Ok(Atualizacao::Conflito { arquivos }),
             Ok(resolvidos) => {
-                let destino = format!("HEAD:refs/heads/{}", pr.ramo);
-                self.wt(&["push", "--quiet", &self.remoto, &destino])?;
+                self.enviar(&pr.ramo)?;
                 let sha = self.wt(&["rev-parse", "HEAD"])?.trim().to_string();
                 Ok(Atualizacao::Atualizado { sha, resolvidos })
             }
@@ -709,8 +740,7 @@ impl GitLocal {
             ramo.push('-');
             ramo.extend(sha.chars().take(12));
         }
-        let destino = format!("HEAD:refs/heads/{ramo}");
-        self.wt(&["push", "--quiet", &self.remoto, &destino])?;
+        self.enviar(&ramo)?;
         Ok(ramo)
     }
 
@@ -890,8 +920,7 @@ impl GitLocal {
             self.wt(&["rm", "-q", "--ignore-unmatch", "--", caminho])?;
         }
         self.wt(&["commit", "-q", "-m", mensagem])?;
-        let destino = format!("HEAD:refs/heads/{ramo}");
-        self.wt(&["push", "--quiet", &self.remoto, &destino])?;
+        self.enviar(ramo)?;
         Ok(self.wt(&["rev-parse", "HEAD"])?.trim().to_string())
     }
 
@@ -1960,6 +1989,10 @@ mod testes_publicar {
             &["cat-file", "-e", &format!("{ramo}:docs/trackrecord.d/7.md")],
         );
         assert_ne!(c, 0, "o registro copiado sai do ramo");
+        // Defeito 349: a fila reconhece o commit que fez, e só ele.
+        let (_, sha) = g(&bare, &["rev-parse", &ramo]);
+        let feitos: Vec<_> = gl.commits_feitos().into_iter().collect();
+        assert_eq!(feitos, [sha.trim()]);
     }
 
     #[test]

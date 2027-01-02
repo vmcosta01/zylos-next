@@ -32,6 +32,7 @@ use axum::{Json, Router};
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use zylos_agente::{Decisao, EstadoExecucao};
+use zylos_egress::tela;
 use zylos_ferramentas::retomada::{com_linha_de_retomada, Resolvedor};
 use zylos_pensar::conversa::{Mensagem, Parte};
 
@@ -211,7 +212,7 @@ fn resumo_chamadas(e: &zylos_agente::Execucao) -> String {
         .iter()
         .map(|c| {
             let a = c.argumentos.to_string();
-            let a: String = a.chars().take(300).collect();
+            let a: String = tela::escapar_json(&a).chars().take(300).collect();
             format!("• {} {a}", c.nome)
         })
         .collect::<Vec<_>>()
@@ -562,8 +563,11 @@ async fn receber_com_chave(
                 e.pedido.as_ref().map(|p| p.id.clone()),
             ));
             vec![Resposta::Pergunta {
-                texto: pergunta,
-                opcoes,
+                texto: tela::marcar(&pergunta).into_owned(),
+                opcoes: opcoes
+                    .iter()
+                    .map(|o| tela::marcar(o).into_owned())
+                    .collect(),
             }]
         }
         // Com resumo parcial (B6), ele já começa dizendo por que não terminou.
@@ -805,7 +809,9 @@ async fn post_webhook(
     }
     let chave = chave_do_webhook(canal, &bot, conversa);
     let canal = canal_do_webhook(canal);
+    let aberta = crate::mensagens_abertas::abrir(&canal, conversa);
     let r = receber_com_chave(&st, &canal, conversa, &bot, quem, msg, &chave).await;
+    crate::mensagens_abertas::fechar(&aberta);
     Json(json!({"respostas": r})).into_response()
 }
 
@@ -1108,7 +1114,14 @@ const BOTAO_LIDA: &str = "lida:";
 
 /// Manda as respostas; a última, se for texto e houver resultado anotado desta conversa,
 /// leva o botão "✓ Lida" e conta como entregue (ou fica para o entregador).
-async fn enviar_respostas(cli: &reqwest::Client, tg: &Telegram, chat: i64, respostas: &[Resposta]) {
+/// `true` se a resposta chegou, ou se o entregador das não lidas ficou de mandar de novo.
+async fn enviar_respostas(
+    cli: &reqwest::Client,
+    tg: &Telegram,
+    chat: i64,
+    respostas: &[Resposta],
+) -> bool {
+    let mut ok = true;
     let n = respostas.len();
     let ultima_texto = matches!(respostas.last(), Some(Resposta::Texto { .. }));
     let lida = ultima_texto
@@ -1117,10 +1130,12 @@ async fn enviar_respostas(cli: &reqwest::Client, tg: &Telegram, chat: i64, respo
     for (i, r) in respostas.iter().enumerate() {
         let id = lida.as_deref().filter(|_| i + 1 == n);
         let chegou = enviar_com(cli, tg, chat, r, id).await;
-        if let Some(id) = id {
-            crate::nao_lidas::entrega(id, chegou);
+        match id {
+            Some(id) => crate::nao_lidas::entrega(id, chegou),
+            None => ok &= chegou,
         }
     }
+    ok
 }
 
 /// F61.3: de minuto em minuto, manda de novo ao Telegram os resultados que não chegaram.
@@ -1361,6 +1376,7 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                         }
                     }
                     let conversa = chat.to_string();
+                    let aberta = crate::mensagens_abertas::abrir("telegram", &conversa);
                     let respostas = match botao {
                         Some((aprovar, id)) => {
                             receber_botao(&st, "telegram", &conversa, &tg.bot, &quem, aprovar, &id)
@@ -1368,7 +1384,9 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                         }
                         None => receber(&st, "telegram", &conversa, &tg.bot, &quem, &texto).await,
                     };
-                    enviar_respostas(&cli, &tg, chat, &respostas).await;
+                    if enviar_respostas(&cli, &tg, chat, &respostas).await {
+                        crate::mensagens_abertas::fechar(&aberta);
+                    }
                 });
             }
         }

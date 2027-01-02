@@ -8,8 +8,10 @@ name: Noturno (modelo real)
 # (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
 # Sem segredo, o job avisa e termina verde.
 # Modelos: os 4 de GET /v1/models da GhostCLI em 2026-12-24 (Hy4, DeepSeek, GLM e MiMo dão 404);
-# o Sonnet roda também no modo por texto. O GPT vai pelo apelido gpt-6-astra (a GhostCLI
-# atende com o gpt-6.3-astra): o id novo começa com "claude" e o zylos o contaria como Anthropic.
+# o Sonnet roda também no modo por texto. Os cinco não cabem numa madrugada: uma noite é do
+# Sonnet, do Opus e do Sonnet por texto, a outra do Astra e do Fable (job `modelos`).
+# O GPT vai pelo apelido gpt-6-astra (a GhostCLI atende com o gpt-6.3-astra): o id novo começa
+# com "claude" e o zylos o contaria como Anthropic.
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
 # Segurança (repositório público com runner próprio): o workflow só roda por agenda ou à mão, e
 # PRs de fora precisam de aprovação para rodar qualquer workflow (configuração do repositório).
@@ -63,6 +65,33 @@ jobs:
             echo "Faltam $((falta / 60)) min para as 23h de Brasília."
             sleep "$falta"
           fi
+
+  modelos:
+    # Runner do GitHub, sem código nem segredos: diz os modelos desta noite. Em 01/01/2027 só dois
+    # dos cinco terminaram até as 7h. À mão rodam os cinco.
+    name: Modelos desta noite
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    outputs:
+      lista: ${{ steps.lista.outputs.lista }}
+    steps:
+      - id: lista
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          a='{"modelo":"claude-sonnet-5-5"},{"modelo":"claude-opus-5-6"},{"modelo":"claude-sonnet-5-5","texto":true}'
+          b='{"modelo":"gpt-6-astra"},{"modelo":"claude-fable-5.2"}'
+          # A noite vai do meio-dia ao meio-dia de Brasília (15h UTC): sair atrasada, já depois da
+          # meia-noite, não troca a vez.
+          noite=$(( ($(date -u +%s) - 15 * 3600) / 86400 ))
+          if [ "$EVENTO" != schedule ]; then lista="$a,$b"
+          elif [ $((noite % 2)) -eq 0 ]; then lista="$a"
+          else lista="$b"
+          fi
+          echo "lista=[$lista]" >> "$GITHUB_OUTPUT"
+          echo "Modelos desta noite: $lista" >> "$GITHUB_STEP_SUMMARY"
 
   deriva:
     # F33 (33.16): auditor noturno de deriva entre documento e código. Não usa chave nem o PC:
@@ -395,9 +424,9 @@ jobs:
     # Um job do PC por vez (needs + max-parallel: 1): o outro executor fica livre para o `delegar`.
     # Em série, os modelos que começarem depois das 7h de Brasília não rodam e ficam
     # vermelhos, com "não testado" (passo "Tem chave e modelo, e é de madrugada?").
-    name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    needs: [sandbox-nativo]
-    if: ${{ !cancelled() && (github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal') }}
+    name: Ao vivo (${{ matrix.provedor }} ${{ matrix.quem.modelo }}${{ matrix.quem.texto && ' por texto' || '' }})
+    needs: [modelos, sandbox-nativo]
+    if: ${{ !cancelled() && needs.modelos.result == 'success' && (github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal') }}
     runs-on: [self-hosted, Windows, zylos-noturno]
     permissions:
       contents: read
@@ -412,32 +441,19 @@ jobs:
         # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
         # espaço e não entende caminho entre aspas.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    # 180: em 25/12 foram 40 min de compilação e 60 de exemplos, com sete deles cortados cedo.
-    timeout-minutes: 180
+    # 240: em 01/01/2027 o primeiro modelo gastou 2 h compilando depois de um lote, e os exemplos
+    # levam de 1h40 a 3 h.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include:
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-sonnet-5-5
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: gpt-6-astra
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-opus-5-6
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-fable-5.2
-          - provedor: ghostcli
-            variavel_chave: GHOSTCLI_API_KEY
-            modelo: claude-sonnet-5-5
-            texto: true
+        provedor: [ghostcli]
+        variavel_chave: [GHOSTCLI_API_KEY]
+        quem: ${{ fromJSON(needs.modelos.outputs.lista) }}
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
-      MODELO: ${{ matrix.modelo }}
+      MODELO: ${{ matrix.quem.modelo }}
       # Com símbolos completos, cada ligação usa uns 5 GB de RAM, e duas juntas deixaram o PC com
       # 0,5 GB livre: uma por vez, só com os números de linha.
       CARGO_BUILD_JOBS: "1"
@@ -456,7 +472,7 @@ jobs:
             echo "rodar=nao" >> "$GITHUB_OUTPUT"
           elif [ "$EVENTO" = schedule ] && [ "$hora" -ge 7 ] && [ "$hora" -lt 23 ]; then
             echo "::error::Não testado: começou às ${hora}h de Brasília, fora da madrugada (23h às 7h)."
-            echo "**Não testado** ($MODELO${{ matrix.texto && ' por texto' || '' }}): começou às ${hora}h de Brasília, fora da madrugada." >> "$GITHUB_STEP_SUMMARY"
+            echo "**Não testado** ($MODELO${{ matrix.quem.texto && ' por texto' || '' }}): começou às ${hora}h de Brasília, fora da madrugada." >> "$GITHUB_STEP_SUMMARY"
             echo "rodar=nao" >> "$GITHUB_OUTPUT"
             exit 1
           else
@@ -520,7 +536,7 @@ jobs:
           bot="$ZYLOS_BOTS_DIR/noturno"
           rm -rf "$ZYLOS_BOTS_DIR" "$HERMES_HOME" && mkdir -p "$bot" "$HERMES_HOME"
           printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$bot/bot.toml"
-          if [ "${{ matrix.texto }}" = "true" ]; then
+          if [ "${{ matrix.quem.texto }}" = "true" ]; then
             echo 'suporta_ferramentas = false' >> "$bot/bot.toml"
           fi
           echo "Você responde em português, curto, e usa as ferramentas quando elas existem." > "$bot/ALMA.md"
@@ -542,6 +558,7 @@ jobs:
         env:
           ZYLOS_BOT: noturno
           ZYLOS_BENCH_TAREFAS: "6"
+          ARTEFATO: noturno-${{ matrix.quem.modelo }}${{ matrix.quem.texto && '-texto' || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
@@ -573,12 +590,12 @@ jobs:
           if [ "${{ github.event_name }}" = schedule ] && [ "$(date -u +%u)" != 7 ]; then
             motivo="rodada completa (sem base)"
             # Noite sem a chave também termina verde (até 26/12/2026, a pulada pela hora
-            # também): só vale como base a que
-            # guardou o resultado de todos os modelos.
+            # também), e os modelos se revezam: só vale como base a noite verde que guardou o
+            # resultado deste modelo.
             base=""
             while read -r noite sha; do
-              guardados="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$noite/artifacts?per_page=100" --jq '[.artifacts[] | select(.name | startswith("noturno-"))] | length' 2>/dev/null || true)"
-              if [ "$guardados" = "${{ strategy.job-total }}" ]; then base="$sha"; break; fi
+              guardou="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$noite/artifacts?per_page=100" --jq '.artifacts[].name' 2>/dev/null || true)"
+              if grep -qxF "$ARTEFATO" <<< "$guardou"; then base="$sha"; break; fi
             done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/noturno.yml/runs?branch=master&event=schedule&status=success&per_page=20" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2>/dev/null || true)
             if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
               motivo="rodada completa (cargo xtask casos falhou)"
@@ -665,7 +682,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.pronto.outputs.rodar == 'sim'
         with:
-          name: noturno-${{ strategy.job-index }}-${{ matrix.provedor }}
+          name: noturno-${{ matrix.quem.modelo }}${{ matrix.quem.texto && '-texto' || '' }}
           path: |
             noturno.log
             resumo.txt
@@ -675,7 +692,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          corpo="$(printf '%s · %s · %s\n\n' "$(date -u +%F)" "${{ matrix.provedor }}/$MODELO${{ matrix.texto && ' (por texto)' || '' }}" "${{ job.status }}"; cat resumo.txt 2>/dev/null; printf '\n%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+          corpo="$(printf '%s · %s · %s\n\n' "$(date -u +%F)" "${{ matrix.provedor }}/$MODELO${{ matrix.quem.texto && ' (por texto)' || '' }}" "${{ job.status }}"; cat resumo.txt 2>/dev/null; printf '\n%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
           n="$(gh issue list --state open --search 'in:title "Saúde noturna"' --json number --jq '.[0].number')"
           if [ -z "$n" ]; then
             # A busca demora a enxergar um issue recém-criado: o número vem da URL que o create devolve.
