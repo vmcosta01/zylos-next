@@ -28,6 +28,10 @@ on:
 permissions:
   contents: read
 
+# Uma por vez: o PC tem dois executores, e o outro fica para o `delegar`.
+concurrency:
+  group: bench-pesquisa
+
 jobs:
   pesquisa:
     if: github.repository == 'vmcosta01/zylos-next'
@@ -40,6 +44,8 @@ jobs:
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       NO_PROXY: 127.0.0.1,localhost
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
       - name: Tem chave?
         id: pronto
@@ -54,6 +60,9 @@ jobs:
         if: steps.pronto.outputs.rodar == 'sim'
         with:
           persist-credentials: false
+        # HOME numa pasta sem .gitconfig: senão o log público mostra o caminho do usuário do PC.
+        env:
+          HOME: ${{ runner.temp }}
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         # As provas da F104 usam o Python do PC, como o noturno.
         if: steps.pronto.outputs.rodar == 'sim' && inputs.prova == 'pesquisa'
@@ -123,6 +132,7 @@ jobs:
           esac
           [ -n "$PARTE" ] && args+=("$PARTE")
           cargo build -q -p zylos-e2e --example "$exemplo" || cargo build -q -j 1 -p zylos-e2e --example "$exemplo"
+          echo "compilado em $SECONDS s"
           mkdir -p saida
           "$CARGO_TARGET_DIR/debug/examples/$exemplo" "${args[@]}" 2>&1 | tee "saida/$PROVA.md"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
