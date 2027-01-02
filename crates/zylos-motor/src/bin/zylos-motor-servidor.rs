@@ -93,7 +93,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa_folga_mb: 512,
         placa_max_mb: None,
         placa_especialistas_mb: 0,
-        placa_teto_graus: 85.0,
+        placa_teto_graus: 80.0,
         cortar: None,
         confianca: None,
         sem_prebusca: false,
@@ -394,7 +394,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-teto-graus 85] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-teto-graus 80] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {

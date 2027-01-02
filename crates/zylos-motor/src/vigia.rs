@@ -139,8 +139,10 @@ pub struct Regras {
 impl Default for Regras {
     fn default() -> Self {
         Self {
-            teto_graus: 85.0,
-            volta_graus: 75.0,
+            // Abaixo dos 85 °C das travas de fora, para o motor agir antes delas
+            // (defeito 361: a trava do teste no PC parou a rodada a 85 °C).
+            teto_graus: 80.0,
+            volta_graus: 70.0,
             teto_watts: None,
             minimo_livre_mb: 256,
             falhas_para_pausar: 3,
@@ -351,6 +353,15 @@ impl Drop for Vigia {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// As contas dos testes foram feitas com teto 85 e volta 75.
+    fn regras_85() -> Regras {
+        Regras {
+            teto_graus: 85.0,
+            volta_graus: 75.0,
+            ..Regras::default()
+        }
+    }
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
@@ -417,7 +428,7 @@ mod testes {
 
     #[test]
     fn juiz_teto_e_volta() {
-        let regras = Regras::default();
+        let regras = regras_85();
         let mut juiz = Juiz::novo();
         assert_eq!(
             juiz.decidir(Ok(leitura(84.0, None, 1024)), &regras),
@@ -453,7 +464,7 @@ mod testes {
 
     #[test]
     fn juiz_entre_volta_e_teto_zera_boas() {
-        let regras = Regras::default();
+        let regras = regras_85();
         let mut juiz = Juiz::novo();
         assert!(matches!(
             juiz.decidir(Ok(leitura(85.0, None, 1024)), &regras),
@@ -483,7 +494,7 @@ mod testes {
 
     #[test]
     fn juiz_falhas_pausam_e_boas_retomam() {
-        let regras = Regras::default();
+        let regras = regras_85();
         let mut juiz = Juiz::novo();
         assert_eq!(
             juiz.decidir(Err("sem placa".to_string()), &regras),
@@ -514,7 +525,7 @@ mod testes {
 
     #[test]
     fn juiz_memoria_baixa_solta_para_sempre() {
-        let regras = Regras::default();
+        let regras = regras_85();
         let mut juiz = Juiz::novo();
         assert_eq!(
             juiz.decidir(Ok(leitura(71.0, None, 100)), &regras),
@@ -535,7 +546,7 @@ mod testes {
     fn juiz_teto_de_watts_pausa() {
         let regras = Regras {
             teto_watts: Some(60.0),
-            ..Regras::default()
+            ..regras_85()
         };
         let mut juiz = Juiz::novo();
         assert_eq!(
@@ -549,7 +560,7 @@ mod testes {
     fn juiz_watts_acima_do_teto_na_volta_zera_boas() {
         let regras = Regras {
             teto_watts: Some(60.0),
-            ..Regras::default()
+            ..regras_85()
         };
         let mut juiz = Juiz::novo();
         assert!(matches!(
@@ -590,7 +601,7 @@ mod testes {
         let acoes_linha = Arc::clone(&acoes);
         let mut vigia = Vigia::iniciar(
             leitor,
-            Regras::default(),
+            regras_85(),
             Duration::from_millis(1),
             Box::new(move |acao: &Acao| {
                 if let Ok(mut guarda) = acoes_linha.lock() {
