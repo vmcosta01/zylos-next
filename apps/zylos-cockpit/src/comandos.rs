@@ -6,6 +6,10 @@
 
 use crate::tabs::Tab;
 
+/// O tutorial, com fotos, escrito para quem abre o zylos pela primeira vez.
+pub const TUTORIAL: &str =
+    "https://github.com/vmcosta01/zylos-next/blob/master/docs/tutorial/README.md";
+
 /// O que um comando faz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Acao {
@@ -19,6 +23,8 @@ pub enum Acao {
     Buscar,
     /// Abre o painel de atalhos (Ctrl+/).
     Atalhos,
+    /// Abre o tutorial, fora do cockpit.
+    Tutorial,
     /// Pedido ao bot: põe o comando na caixa, para completar e enviar.
     Escrever,
 }
@@ -77,6 +83,12 @@ pub const COMANDOS: &[Comando] = &[
         "Mostra os atalhos de teclado",
         "Shows the keyboard shortcuts",
         Acao::Atalhos,
+    ),
+    c(
+        "tutorial",
+        "Abre o tutorial do zylos",
+        "Opens the zylos tutorial (in Portuguese)",
+        Acao::Tutorial,
     ),
     c(
         "aprovacoes",

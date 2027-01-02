@@ -154,7 +154,7 @@ pub(crate) fn nao_achou(nome: &str) -> Erro {
     erro(
         StatusCode::NOT_FOUND,
         "empresa-inexistente",
-        format!("não há a empresa {nome}"),
+        format!("não há o projeto {nome}"),
     )
 }
 
@@ -291,7 +291,7 @@ pub async fn planejar(
         erro(
             StatusCode::UNPROCESSABLE_ENTITY,
             "sem-chefe",
-            "a empresa não tem um cargo no topo",
+            "o projeto não tem um cargo no topo",
         )
     })?;
     {
@@ -485,7 +485,7 @@ pub(crate) fn invalida(p: Vec<String>) -> Response {
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(json!({
             "type": "https://zylos.dev/problemas/empresa-invalida",
-            "title": "Empresa inválida",
+            "title": "Projeto inválido",
             "status": 422,
             "problemas": p,
         })),
@@ -497,7 +497,7 @@ fn resumo(loja: &Loja, e: &Empresa) -> Value {
     let q = loja.quadro(&e.nome);
     let g = loja.gastos(&e.nome);
     json!({
-        "nome": e.nome, "missao": e.missao, "cargos": e.cargos.len(),
+        "nome": e.nome, "titulo": e.titulo, "missao": e.missao, "cargos": e.cargos.len(),
         "orcamento_mensal_usd": e.orcamento_mensal_usd,
         "gasto_no_mes": g.total(&mes(), None),
         "tarefas": q.contagem(),
@@ -526,14 +526,14 @@ pub(crate) async fn gravar_empresa(
         return resposta_erro(erro(
             StatusCode::CONFLICT,
             "empresa-existe",
-            format!("já existe a empresa {}", e.nome),
+            format!("já existe o projeto {}", e.nome),
         ));
     }
     if !criar && !existe {
         return resposta_erro(nao_achou(&e.nome));
     }
     if !criar && !quem.pode_alterar(&quem.tenant, &dono_da_empresa(&loja, &e.nome)) {
-        return sem_permissao("mudar uma empresa de outra pessoa");
+        return sem_permissao("mudar um projeto de outra pessoa");
     }
     // O dono vai antes do empresa.toml: sem ele a empresa seria lida como do tenant local
     // (dono_da_empresa), e sem o empresa.toml ela ainda não existe.
@@ -568,7 +568,7 @@ async fn post_empresa(
     Json(corpo): Json<Value>,
 ) -> Response {
     if !quem.pode_executar() {
-        return sem_permissao("criar empresas");
+        return sem_permissao("criar projetos");
     }
     match ler_empresa(corpo) {
         Ok(e) => gravar_empresa(&st, &quem, e, true).await,
@@ -615,7 +615,7 @@ async fn delete_empresa(
         return resposta_erro(nao_achou(&nome));
     }
     if !quem.pode_alterar(&quem.tenant, &dono_da_empresa(&loja, &nome)) {
-        return sem_permissao("apagar uma empresa de outra pessoa");
+        return sem_permissao("apagar um projeto de outra pessoa");
     }
     if loja.apagar(&nome) {
         StatusCode::NO_CONTENT.into_response()
@@ -688,7 +688,7 @@ async fn post_meta(
     Json(p): Json<PedidoMeta>,
 ) -> Response {
     if !quem.pode_executar() {
-        return sem_permissao("dar metas às empresas");
+        return sem_permissao("dar metas aos projetos");
     }
     if p.texto.trim().is_empty() {
         return resposta_erro(erro(
@@ -721,7 +721,7 @@ async fn post_tarefa(
     Json(t): Json<TarefaNova>,
 ) -> Response {
     if !quem.pode_executar() {
-        return sem_permissao("pôr tarefas nas empresas");
+        return sem_permissao("pôr tarefas nos projetos");
     }
     let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
@@ -842,7 +842,7 @@ async fn post_pulso(
     corpo: Option<Json<PedidoPulso>>,
 ) -> Response {
     if !quem.pode_executar() {
-        return sem_permissao("pulsar as empresas");
+        return sem_permissao("pulsar os projetos");
     }
     let p = corpo.map(|c| c.0).unwrap_or_default();
     let mut feitas: Vec<Tarefa> = Vec::new();
@@ -1027,7 +1027,7 @@ async fn post_contratar(
         return resposta_erro(nao_achou(&nome));
     };
     if !quem.pode_alterar(&quem.tenant, &dono_da_empresa(&loja, &nome)) {
-        return sem_permissao("mudar uma empresa de outra pessoa");
+        return sem_permissao("mudar um projeto de outra pessoa");
     }
     let Some(persona) = personas::buscar(&p.persona) else {
         return persona_inexistente(&p.persona);

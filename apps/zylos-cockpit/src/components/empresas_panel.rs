@@ -204,9 +204,9 @@ pub fn PainelEmpresas() -> impl IntoView {
                         .map(|a| a.iter().map(txt).collect::<Vec<_>>())
                         .unwrap_or_default();
                     aviso.set(Some(if faltam.is_empty() {
-                        crate::t!("Empresa criada.", "Company created.").into()
+                        crate::t!("Projeto criado.", "Project created.").into()
                     } else {
-                        crate::tf!("Empresa criada. Faltam os bots: {} (instale do catálogo abaixo).", "Company created. Missing bots: {} (install them from the catalog below).",
+                        crate::tf!("Projeto criado. Faltam os bots: {} (instale do catálogo abaixo).", "Project created. Missing bots: {} (install them from the catalog below).",
                             faltam.join(", ")
                         )
                     }));
@@ -236,7 +236,7 @@ pub fn PainelEmpresas() -> impl IntoView {
                     let (_, uso) = uso_orcamento(e["gasto_no_mes"].as_f64().unwrap_or(0.0), e["orcamento_mensal_usd"].as_f64());
                     view! {
                         <button class="run-item" on:click=move |_| abrir(nome.clone())>
-                            <strong>{txt(&e["nome"])}</strong>
+                            <strong>{super::projetos_panel::titulo_do_projeto(&e)}</strong>
                             <span class="muted">{crate::tf!("{} cargos · {uso}", "{} roles · {uso}", e["cargos"])}</span>
                         </button>
                     }
@@ -271,7 +271,7 @@ pub fn PainelEmpresas() -> impl IntoView {
                                 move || aberta.get().is_some().then(|| {
                                     let id = id.clone();
                                     view! {
-                                        <button class="btn btn-sm btn-primary" title={crate::t!("Cria o bot (se faltar) e o cargo na empresa aberta", "Creates the bot (if missing) and the role in the open company")}
+                                        <button class="btn btn-sm btn-primary" title={crate::t!("Cria o bot (se faltar) e o cargo no projeto aberto", "Creates the bot (if missing) and the role in the open project")}
                                             on:click=move |_| {
                                                 // Sem modelo, o bot segue o modelo padrão da instalação.
                                                 let m = modelo.get_untracked();

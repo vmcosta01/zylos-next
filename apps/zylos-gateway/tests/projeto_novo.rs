@@ -67,6 +67,11 @@ async fn cria_o_projeto_e_instala_a_equipe() {
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/acao-de-cobranca", None).await;
     assert_eq!(v["coordenador"], "gerente-projetos");
     assert_eq!(v["projeto"]["missao"], "Receber o que devem");
+    let (_, lista) = pedir(&app, Method::GET, "/api/v1/projetos", None).await;
+    assert!(
+        lista.to_string().contains("Ação de Cobrança"),
+        "a lista leva o nome como a pessoa escreveu: {lista}"
+    );
     let cargos = v["projeto"]["cargos"].as_array().unwrap();
     assert_eq!(cargos.len(), 2);
     assert_eq!(cargos[0]["id"], "coordenador");

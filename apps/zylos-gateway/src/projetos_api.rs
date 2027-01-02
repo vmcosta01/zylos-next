@@ -260,6 +260,7 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
         let cs = conversas(&st, &loja, &e.nome).await;
         v.push(json!({
             "nome": e.nome,
+            "titulo": e.titulo,
             "missao": e.missao,
             "coordenador": e.chefe_geral().map(|c| c.bot.clone()),
             "conversas": contagem(&cs),

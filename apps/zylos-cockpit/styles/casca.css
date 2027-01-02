@@ -33,9 +33,14 @@ html, body { background: var(--paper); }
 /* O desenho do fluxo precisa da janela toda para dar para ler. */
 .shell-main .dashboard-content:has(.tab-panel-fluxos) { max-width: none; padding-inline: var(--space-4); }
 .shell-main .tab-panel-chat { height: 100%; }
+/* Fora do chat, a rolagem começa abaixo do status e do login: eles não cobrem botão nenhum. */
+.shell-main:not(:has(.tab-panel-chat)) { border-top: 3.75rem solid var(--paper); }
+.shell-main:not(:has(.tab-panel-chat)) .dashboard-content { padding-top: var(--space-2); }
+.shell-main:not(:has(.tab-panel-chat)) .aviso-peticoes { margin-top: var(--space-2); }
 
 /* ── Cabeçalho: só status, versão e login, discretos no canto ── */
 .translucent-header {
+  gap: var(--space-3);
   position: absolute;
   top: var(--space-3);
   right: var(--space-4);

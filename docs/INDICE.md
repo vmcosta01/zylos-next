@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1355 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1369 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 101 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 60 |
 | Manifesto | 52 | manifesto 1, regras do agente 2, skill 49 |
-| Referência (fora das famílias) | 913 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 927 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -38,7 +38,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (110)
-- [Outros documentos](#outros-documentos) (42)
+- [Outros documentos](#outros-documentos) (56)
 
 ## Manifesto e regras do agente
 
@@ -1482,5 +1482,19 @@ Arquivos que ainda não têm seção própria.
 - [84.7: teste curto de ensino do Qwen4](motor-local/treino-84-7.md) · `docs/motor-local/treino-84-7.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [742.md](trackrecord.d/742.md) · `docs/trackrecord.d/742.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [1. Comece aqui](tutorial/01-comece-aqui.md) · `docs/tutorial/01-comece-aqui.md`
+- [2. Projetos, comparados com os do Claude](tutorial/02-projetos.md) · `docs/tutorial/02-projetos.md`
+- [3. Chat](tutorial/03-chat.md) · `docs/tutorial/03-chat.md`
+- [4. Conversar](tutorial/04-conversar.md) · `docs/tutorial/04-conversar.md`
+- [5. Agentes](tutorial/05-agentes.md) · `docs/tutorial/05-agentes.md`
+- [6. Trabalho](tutorial/06-trabalho.md) · `docs/tutorial/06-trabalho.md`
+- [7. Conhecimento](tutorial/07-conhecimento.md) · `docs/tutorial/07-conhecimento.md`
+- [8. Qualidade e governança](tutorial/08-qualidade-e-governanca.md) · `docs/tutorial/08-qualidade-e-governanca.md`
+- [9. Preferências e sistema](tutorial/09-preferencias-e-sistema.md) · `docs/tutorial/09-preferencias-e-sistema.md`
+- [10. Fora do painel](tutorial/10-fora-do-painel.md) · `docs/tutorial/10-fora-do-painel.md`
+- [11. O que dá para pedir aos bots](tutorial/11-o-que-pedir.md) · `docs/tutorial/11-o-que-pedir.md`
+- [12. Problemas comuns e segurança](tutorial/12-problemas-comuns.md) · `docs/tutorial/12-problemas-comuns.md`
+- [Tutorial do zylos](tutorial/README.md) · `docs/tutorial/README.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`
