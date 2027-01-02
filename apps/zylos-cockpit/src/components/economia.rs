@@ -121,7 +121,7 @@ pub fn Economia(execucao_id: String) -> impl IntoView {
             <h4>{crate::t!("Economia por ferramenta", "Savings per tool")}</h4>
             {move || dados.get().and_then(Result::ok).as_ref().and_then(divisao).map(|(texto, aviso)| view! {
                 <p class="divisao">{texto}</p>
-                {aviso.map(|a| view! { <p class="erro" role="status">{a}</p> })}
+                {aviso.map(|a| view! { <p role="status">{format!("⚠ {a}")}</p> })}
             })}
             {move || match dados.get() {
                 None => view! { <p class="muted" aria-busy="true">{crate::t!("Lendo...", "Loading...")}</p> }.into_any(),
