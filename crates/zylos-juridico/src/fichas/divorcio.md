@@ -15,7 +15,7 @@ nomes: divorcio | peticao de divorcio | divorcio em cartorio | escritura de divo
 - art. 226, § 6º, da Constituição: o divórcio dissolve o casamento, sem separação nem prazo antes
 - art. 1.579 do Código Civil: o divórcio não muda os direitos e deveres com os filhos
 - art. 1.581 do Código Civil: divórcio pode sair antes da partilha
-- art. 1.582 do Código Civil: só os cônjuges pedem
+- art. 1.582 do Código Civil: só os cônjuges pedem; se um deles for incapaz, podem pedir o curador, o ascendente ou o irmão
 - art. 693 do CPC: As normas deste Capítulo aplicam-se aos processos contenciosos de divórcio, separação, reconhecimento e extinção de união estável, guarda, visitação e filiação
 - art. 694 do CPC: Nas ações de família, todos os esforços serão empreendidos para a solução consensual da controvérsia, devendo o juiz dispor do auxílio de profissionais de outras áreas de conhecimento para a mediação e conciliação
 - art. 695 do CPC: Recebida a petição inicial e, se for o caso, tomadas as providências referentes à tutela provisória, o juiz ordenará a citação do réu para comparecer à audiência de mediação e conciliação, observado o disposto no art. 694
