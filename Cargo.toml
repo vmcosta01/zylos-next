@@ -286,6 +286,10 @@ opt-level = 3
 # O reconhecedor de fala: sem otimizar, leva mais tempo que o próprio áudio.
 [profile.dev.package.tinyasr]
 opt-level = 3
+# O decodificador de som da sala desloca bits além do tamanho em alguns quadros: na versão
+# instalada a conta só dá a volta, e na de testes derrubava a escuta da sala inteira.
+[profile.dev.package.opus-decoder]
+overflow-checks = false
 
 # O sandbox compila os plugins wasm ao carregar: sem otimizar o compilador, cada peça grande da
 # F94 (Word, slides) leva minutos nos testes.

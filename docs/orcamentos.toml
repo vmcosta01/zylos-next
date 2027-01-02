@@ -43,3 +43,31 @@ descricao = "memória residente do daemon (sem o gateway filho) com o gateway de
 alvo = 30.0
 margem = 0.3
 descricao = "memória do daemon com um fluxo de eventos aberto no gateway dele"
+
+# 101.1: teste de carga com o modelo de mentira, que sozinho leva uns 0,1 s por conversa.
+# Limites escolhidos em 2027-01-01, antes da primeira rodada. Margem zero: o alvo é o limite.
+
+[metricas.carga_1_p95_ms]
+alvo = 1000.0
+margem = 0.0
+descricao = "uma conversa sozinha, do envio à resposta pronta"
+
+[metricas.carga_10_p95_ms]
+alvo = 2000.0
+margem = 0.0
+descricao = "10 conversas ao mesmo tempo: 95 de cada 100 respondem até aqui"
+
+[metricas.carga_50_p95_ms]
+alvo = 5000.0
+margem = 0.0
+descricao = "50 conversas ao mesmo tempo: 95 de cada 100 respondem até aqui"
+
+[metricas.carga_50_memoria_mb]
+alvo = 400.0
+margem = 0.0
+descricao = "maior memória do gateway durante as 50 conversas"
+
+[metricas.carga_falhas]
+alvo = 0.5
+margem = 0.0
+descricao = "conversas perdidas, repetidas ou com resposta errada, nas três levas: uma só já reprova"

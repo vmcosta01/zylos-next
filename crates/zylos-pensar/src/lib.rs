@@ -11,6 +11,7 @@ pub mod bots;
 pub mod cache;
 pub mod chaves;
 pub mod ciclo_local;
+mod conferir_chaves;
 pub mod config_inteira;
 pub mod conversa;
 mod corpo;
@@ -40,6 +41,7 @@ pub mod sse;
 pub mod supervisao;
 pub mod texto;
 
+pub use conferir_chaves::conferir_chaves;
 /// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
 pub use reqwest;
 
@@ -583,22 +585,7 @@ pub async fn testar_chave(
         }
         Err(e) => return Err(e),
     };
-    Ok(
-        match linguas::listar_modelos(cliente, provedor, &chave, cfg.tempo_limite).await {
-            Ok(_) => TesteChave::Aceita { provedor: nome },
-            Err(ErroProvedor::Recusou { status, trecho, .. }) if matches!(status, 401 | 403) => {
-                TesteChave::Recusada {
-                    provedor: nome,
-                    status,
-                    trecho,
-                }
-            }
-            Err(e) => TesteChave::NaoConferida {
-                provedor: nome,
-                motivo: erro_do_provedor(e).to_string(),
-            },
-        },
-    )
+    Ok(conferir_chaves::testar_com(cliente, provedor, &chave, cfg.tempo_limite).await)
 }
 
 /// Erro do provedor na forma que o resto do zylos mostra.

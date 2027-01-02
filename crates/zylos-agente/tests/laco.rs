@@ -3581,6 +3581,33 @@ async fn continuacao_que_recomeca_a_linha_cortada_emenda_sem_repetir() {
     assert!(e.resposta.unwrap().contains("2025\n\n- Relatório"));
 }
 
+/// 302: o modelo escreveu o parágrafo de novo, com outras palavras no meio, em vez de continuar.
+#[tokio::test]
+async fn resposta_que_recomeca_do_inicio_fica_no_lugar_da_cortada() {
+    let emendada = |antes: &'static str, depois: &'static str| async move {
+        let c = Roteiro::com(vec![cortada(antes), texto(depois)]);
+        let a = Agente::novo(c, Registro::com_embutidas());
+        let e = a.executar(pedido("x"), CancellationToken::new()).await;
+        e.resposta.unwrap()
+    };
+    let inteira =
+        "Usucapião é a forma de adquirir a propriedade pela posse longa, mansa e contínua.";
+    let r = emendada(
+        "Usucapião é a forma de adquirir a propriedade pelo uso,",
+        inteira,
+    )
+    .await;
+    assert_eq!(r, inteira);
+
+    // Dois itens de lista parecidos não são a mesma resposta.
+    let r = emendada(
+        "- Intimação da parte autora para se manifestar: 05/03",
+        "- Intimação da parte autora para se manifestar: 06/04 e 07/05",
+    )
+    .await;
+    assert!(r.contains("05/03") && r.contains("06/04"), "{r}");
+}
+
 /// 164: relatório que sai em dois pedaços é conferido inteiro, e o que volta para corrigir não
 /// deixa o pedaço velho grudado na resposta nova.
 #[tokio::test]

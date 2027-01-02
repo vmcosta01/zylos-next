@@ -244,7 +244,7 @@ fn esquema_do_lote() -> Value {
             "type": "object", "properties": campos, "required": obrigatorios, "additionalProperties": false
         }})
     };
-    json!({
+    let mut esquema = json!({
         "type": "object",
         "description": "com a ação ingerir: o que saiu de um documento. Exemplo: {\"fonte\": {\"id\": \"12345\", \"descricao\": \"Contestação, processo <número>\", \"data\": \"2026-03-10\"}, \"pessoas\": [{\"id\": \"re\", \"nome\": \"Empresa Exemplo\", \"papel\": \"ré\"}], \"declaracoes\": [{\"id\": \"12345-1\", \"pessoa_id\": \"re\", \"chave\": \"valor_do_contrato\", \"valor\": \"R$ 1.000,00\", \"trecho\": \"o contrato era de R$ 1.000,00\", \"pagina\": 7}]}",
         "properties": {
@@ -288,11 +288,23 @@ fn esquema_do_lote() -> Value {
                 "desde": texto("AAAA-MM-DD, como está nos autos; sem essa data, não registre em sabia_de"),
                 "trecho": texto("cópia literal que mostra isso e traz o nome da pessoa"),
             })),
+            "conclusoes": lista("o que você conclui das declarações; se uma delas for corrigida depois, a conclusão é marcada para rever; lista vazia quando não há", &["id", "texto", "apoios"], json!({
+                "id": texto("único no caso inteiro"),
+                "texto": texto("a conclusão, numa frase"),
+                "apoios": {"type": "array", "items": {"type": "string"}, "description": "os ids das declarações que a sustentam, deste lote ou já gravadas"},
+            })),
         },
-        "required": ["fonte"],
+        "required": ["fonte", "pessoas", "declaracoes", "conclusoes"],
         "additionalProperties": false
-    })
+    });
+    // 300: no llama.cpp, campo opcional fora da ordem não pode mais ser escrito. Por isso são
+    // pedidos ao modelo; com o padrão, o lote sem eles continua aceito.
+    for campo in ["pessoas", "declaracoes", "conclusoes"] {
+        esquema["properties"][campo]["default"] = json!([]);
+    }
+    esquema
 }
+
 /// `juridico.caso`.
 pub struct Caso;
 #[async_trait]
@@ -360,7 +372,7 @@ json!({
                     texto = format!("ATENÇÃO: {} declaração(ões) recusada(s); corrija e mande de novo.\n{texto}", resultado.recusadas.len());
                 }
                 if lote.fonte.data().is_empty() {
-                    texto = format!("A fonte {} entrou sem data.\n{texto}", lote.fonte.id);
+                    texto = format!("O lote da fonte {} veio sem data.\n{texto}", lote.fonte.id);
                 }
                 Ok(Saida::texto(texto))
             }

@@ -48,6 +48,7 @@ pub fn SentinelPanel() -> impl IntoView {
 
     view! {
         <div class="sentinel-panel">
+            <crate::components::relatorio_diario::RelatorioDiario />
             <SentinelAnomalyCharts />
             {move || match &*state.read() {
                 SentinelState::Loading => view! {

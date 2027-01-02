@@ -848,10 +848,7 @@ async fn eventos_no_meio_da_execucao_comecam_com_os_blocos_em_dia() {
     let v: Value = serde_json::from_str(primeiro.trim()).unwrap();
     assert_eq!(v["situacao"], "rodando", "{v}");
     assert_eq!(v["nos"]["inicio"]["estado"], "ok", "{v}");
-    assert!(
-        ["rodando", "esperando"].contains(&v["nos"]["aprovar"]["estado"].as_str().unwrap_or("")),
-        "{v}"
-    );
+    assert_eq!(v["nos"]["aprovar"]["estado"], "esperando_pessoa", "{v}");
 }
 
 /// Defeito 238: cancelar um fluxo parado num passo humano deixava o pedido aberto na caixa.

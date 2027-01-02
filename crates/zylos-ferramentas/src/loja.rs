@@ -28,7 +28,8 @@ pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
             perfil: Perfil::novo(
                 "loja.conferir",
                 "Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que \
-                 loja.publicar pede. Recusa atalhos e arquivos que não deviam sair, como chaves.",
+                 loja.publicar pede. Recusa atalhos, arquivos que não deviam sair, como chaves, e \
+                 pasta sem jogo que abra.",
                 json!({
                     "type": "object",
                     "properties": { "pasta": pasta.clone() },
@@ -139,11 +140,81 @@ fn conferir(pasta: &Path, copia: Option<&Path>) -> Result<Conferida, ErroFerrame
     if arquivos == 0 {
         return Err(invalido("a pasta está vazia"));
     }
+    if let Some(falta) = nao_abre(pasta) {
+        return Err(invalido(falta));
+    }
     Ok(Conferida {
         resumo: hex::encode(h.finalize()),
         arquivos,
         bytes,
     })
+}
+
+/// Pacote que quem baixa não consegue abrir: página do Godot sem um dos arquivos dela, ou nada
+/// que se abra.
+fn nao_abre(pasta: &Path) -> Option<String> {
+    let nomes: Vec<String> = std::fs::read_dir(pasta)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    let tem = |n: &str| nomes.iter().any(|x| x == n);
+    for pagina in nomes.iter().filter(|n| n.ends_with(".html")) {
+        let texto = std::fs::read_to_string(pasta.join(pagina)).unwrap_or_default();
+        if !texto.contains("GODOT_CONFIG") {
+            continue;
+        }
+        let nome = pagina.trim_end_matches(".html");
+        for fim in [".js", ".wasm", ".pck"] {
+            if !tem(&format!("{nome}{fim}")) {
+                return Some(format!("falta {nome}{fim} ao lado de {pagina}"));
+            }
+        }
+    }
+    // O programa pode estar numa subpasta: as duas lojas deixam escolher o que abrir.
+    let abre = |e: walkdir::DirEntry| {
+        let nome = e.file_name().to_string_lossy().to_lowercase();
+        [
+            ".exe",
+            ".msi",
+            ".x86_64",
+            ".arm64",
+            ".appimage",
+            ".sh",
+            ".app",
+            ".dmg",
+            ".apk",
+            ".zip",
+            ".love",
+            ".jar",
+        ]
+        .iter()
+        .any(|fim| nome.ends_with(fim))
+            || executavel(e.path())
+    };
+    let mut itens = walkdir::WalkDir::new(pasta)
+        .min_depth(1)
+        .into_iter()
+        .flatten();
+    (!tem("index.html") && !itens.any(abre)).then(|| {
+        "não há jogo para abrir na pasta: ponha nela o executável ou, no jogo de navegador, a \
+         página com o nome index.html"
+            .to_string()
+    })
+}
+
+#[cfg(unix)]
+fn executavel(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    p.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// O Windows não guarda a marca de executável: vale o arquivo sem extensão.
+#[cfg(not(unix))]
+fn executavel(p: &Path) -> bool {
+    p.is_file() && p.extension().is_none()
 }
 
 struct Conferir {
@@ -185,8 +256,15 @@ fn separar_destino<'a>(loja: &str, destino: &'a str) -> Option<(&'a str, &'a str
     certo.then_some((antes, depois))
 }
 
-/// O pedido de montagem da Steam. Sem `SetLive`: quem põe no ar é a pessoa, no painel.
-fn montagem(app: &str, deposito: &str, versao: &str, copia: &Path, saida: &Path) -> String {
+/// O pedido de montagem da Steam. Sem `SetLive`: quem põe no ar é a pessoa, no painel. No
+/// ensaio, a Steam monta e confere, sem receber nada.
+fn montagem(
+    (app, deposito): (&str, &str),
+    versao: &str,
+    copia: &Path,
+    saida: &Path,
+    ensaio: bool,
+) -> String {
     let texto = |p: &Path| {
         p.to_string_lossy()
             .replace('\\', "\\\\")
@@ -197,6 +275,7 @@ fn montagem(app: &str, deposito: &str, versao: &str, copia: &Path, saida: &Path)
 {{
   "AppID" "{app}"
   "Desc" "{versao}"
+  "Preview" "{}"
   "ContentRoot" "{}"
   "BuildOutput" "{}"
   "Depots"
@@ -208,6 +287,7 @@ fn montagem(app: &str, deposito: &str, versao: &str, copia: &Path, saida: &Path)
   }}
 }}
 "#,
+        u8::from(ensaio),
         texto(copia),
         texto(saida)
     )
@@ -280,37 +360,43 @@ impl Ferramenta for Publicar {
         let temporaria = tempfile::tempdir().map_err(falhou)?;
         let copia = temporaria.path().join("jogo");
 
-        let (mut comando, segredo) = if loja == "itch" {
-            let segredo = chave(
-                ctx,
-                "ITCH_CHAVE",
-                "a chave se cria em https://itch.io/user/settings/api-keys",
-            )?;
-            let mut c = programa("butler", "https://itch.io/docs/butler/installing.html")?;
-            c.arg("push")
-                .arg(&copia)
-                .args([destino, "--userversion", versao])
-                .env("BUTLER_API_KEY", &segredo);
-            (c, segredo)
+        let segredo = if loja == "itch" {
+            let onde = "a chave se cria em https://itch.io/user/settings/api-keys";
+            chave(ctx, "ITCH_CHAVE", onde)?
         } else {
-            let usuario = chave(ctx, "STEAM_USUARIO", "é o nome da conta de publicação")?;
+            chave(ctx, "STEAM_USUARIO", "é o nome da conta de publicação")?
+        };
+        let comando = |ensaio: bool| -> Result<Command, ErroFerramenta> {
+            if loja == "itch" {
+                let mut c = programa("butler", "https://itch.io/docs/butler/installing.html")?;
+                c.arg("push")
+                    .arg(&copia)
+                    .args([destino, "--userversion", versao]);
+                match ensaio {
+                    true => c.arg("--dry-run"),
+                    false => c.env("BUTLER_API_KEY", &segredo),
+                };
+                return Ok(c);
+            }
             let vdf = temporaria.path().join("app_build.vdf");
             let saida = temporaria.path().join("saida");
-            std::fs::write(&vdf, montagem(antes, depois, versao, &copia, &saida))
-                .map_err(falhou)?;
+            let texto = montagem((antes, depois), versao, &copia, &saida, ensaio);
+            std::fs::write(&vdf, texto).map_err(falhou)?;
             let mut c = programa(
                 "steamcmd",
                 "https://partner.steamgames.com/doc/sdk/uploading",
             )?;
-            c.args(["+login", &usuario, "+run_app_build"])
+            c.args(["+login", &segredo, "+run_app_build"])
                 .arg(&vdf)
                 .arg("+quit");
-            (c, usuario)
+            Ok(c)
         };
+        let mut ensaio = comando(true)?;
 
+        let para = copia.clone();
         let conferida = tokio::task::spawn_blocking(move || {
-            std::fs::create_dir(&copia).map_err(falhou)?;
-            conferir(&pasta, Some(&copia))
+            std::fs::create_dir(&para).map_err(falhou)?;
+            conferir(&pasta, Some(&para))
         })
         .await
         .map_err(falhou)??;
@@ -343,25 +429,40 @@ impl Ferramenta for Publicar {
                 .and_then(|()| std::fs::write(caminho, format!("{r:#}")))
                 .map_err(|e| ErroFerramenta::falhou(format!("não consegui gravar o recibo: {e}")))
         };
-        // Antes de começar: se a execução for interrompida no meio, o recibo diz que começou.
-        recibo("começou a enviar", "")?;
-        let r = comando.output().await.map_err(falhou)?;
-        let saida = [r.stdout, r.stderr]
-            .map(|s| String::from_utf8_lossy(&s).replace(&segredo, "***"))
-            .join("\n");
-        let ultimas = ultimas_linhas(&saida);
-        if !deu_certo(loja, r.status, &saida) {
-            recibo("falhou", &ultimas)?;
+        let tentar = |r: std::process::Output| {
+            let saida = [r.stdout, r.stderr]
+                .map(|s| String::from_utf8_lossy(&s).replace(&segredo, "***"))
+                .join("\n");
             let dica = if loja == "steam" && pede_login(&saida) {
                 "Falta o login: a pessoa abre o steamcmd uma vez, à mão, e entra com `login` e o \
                  nome da conta; ele lembra. "
             } else {
                 ""
             };
+            match deu_certo(loja, r.status, &saida) {
+                true => Ok(ultimas_linhas(&saida)),
+                false => Err((dica, ultimas_linhas(&saida))),
+            }
+        };
+        // O ensaio da própria loja acha o problema antes de sair qualquer arquivo.
+        if let Err((dica, ultimas)) = tentar(ensaio.output().await.map_err(falhou)?) {
+            recibo("falhou no ensaio", &ultimas)?;
             return Err(ErroFerramenta::falhou(format!(
-                "a loja não confirmou o envio. {dica}Confira na loja antes de repetir.\n{ultimas}"
+                "nada foi enviado: o ensaio do envio falhou. {dica}\n{ultimas}"
             )));
         }
+        // Antes de começar: se a execução for interrompida no meio, o recibo diz que começou.
+        recibo("começou a enviar", "")?;
+        let ultimas = match tentar(comando(false)?.output().await.map_err(falhou)?) {
+            Ok(ultimas) => ultimas,
+            Err((dica, ultimas)) => {
+                recibo("falhou", &ultimas)?;
+                return Err(ErroFerramenta::falhou(format!(
+                    "a loja não confirmou o envio. {dica}Confira na loja antes de \
+                     repetir.\n{ultimas}"
+                )));
+            }
+        };
         recibo("enviado", &ultimas)?;
         Ok(Saida::texto(format!(
             "Versão {versao} enviada para {destino}. Recibo em {nome}."

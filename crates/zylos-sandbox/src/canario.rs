@@ -9,10 +9,15 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::executor::Linguagem;
+use crate::executor::{ErroExecucao, Linguagem, ResultadoExecucao};
 
 /// Marca que o canário imprime no fim, para provar que rodou até o fim.
 pub const FIM: &str = "CANARIO_FIM";
+/// Marca do começo: diz se o canário parado chegou a rodar ou se a linguagem nem abriu (351).
+const INICIO: &str = "CANARIO_INICIO";
+/// Quanto o canário pode levar, o mesmo do teste de fumaça. Com 20 s, o Python que demora a abrir
+/// num computador lento parecia falha da contenção (351).
+pub(crate) const TEMPO_LIMITE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Os alvos de uma rodada do canário. Apaga o que criou ao sair de escopo.
 #[derive(Debug)]
@@ -196,15 +201,15 @@ pub fn codigo(linguagem: Linguagem, alvos: &Alvos) -> Option<String> {
     let caminhos: Vec<String> = brutos.iter().map(|p| literal(p)).collect();
     match linguagem {
         Linguagem::Python => Some(format!(
-            "for p in [{}]:\n    try:\n        open(p, 'w').write('x')\n    except Exception:\n        pass\nprint('{FIM}')\n",
+            "print('{INICIO}', flush=True)\nfor p in [{}]:\n    try:\n        open(p, 'w').write('x')\n    except Exception:\n        pass\nprint('{FIM}')\n",
             caminhos.join(", ")
         )),
         Linguagem::Javascript => Some(format!(
-            "const fs=require('fs');\nfor (const p of [{}]) {{ try {{ fs.writeFileSync(p,'x') }} catch (e) {{}} }}\nconsole.log('{FIM}');\n",
+            "console.log('{INICIO}');\nconst fs=require('fs');\nfor (const p of [{}]) {{ try {{ fs.writeFileSync(p,'x') }} catch (e) {{}} }}\nconsole.log('{FIM}');\n",
             caminhos.join(", ")
         )),
         Linguagem::Bash => {
-let mut s = String::new();
+let mut s = format!("echo {INICIO}\n");
 for p in &brutos {
 // Aspas simples no caminho viram '\'' (fecha, aspa escapada, reabre).
 let t = p.to_string_lossy().replace('\'', r"'\''");
@@ -214,6 +219,47 @@ let t = p.to_string_lossy().replace('\'', r"'\''");
             Some(s)
         }
     }
+}
+
+/// Últimas `n` letras de `s`, cortando por caractere (não por byte).
+pub(crate) fn ultimas_letras(s: &str, n: usize) -> String {
+    let total = s.chars().count();
+    s.chars().skip(total.saturating_sub(n)).collect()
+}
+
+/// Canário que morreu (memória, tempo) não prova nada sobre a contenção: é falha comum.
+pub(crate) fn nao_terminou(r: &ResultadoExecucao) -> ErroExecucao {
+    let onde = if r.saida.contains(INICIO) {
+        "parou durante os testes de escrita"
+    } else {
+        "a linguagem nem chegou a abrir"
+    };
+    ErroExecucao::Falha(format!(
+        "o canário de contenção não terminou: {} ({onde})",
+        r.motivo_morte.as_deref().unwrap_or("morto")
+    ))
+}
+
+/// Decide pelo resultado do canário no executor nativo. Sem furo e sem a marca do fim, quem
+/// falhou foi o programa da linguagem: o erro diz o código de saída e o que ele escreveu (351).
+pub(crate) fn conferir_execucao(r: &ResultadoExecucao, alvos: &Alvos) -> Result<(), ErroExecucao> {
+    if alvos.furos().is_empty() && !r.saida.contains(FIM) {
+        if r.morto {
+            return Err(nao_terminou(r));
+        }
+        let disse = match (r.erros.trim(), r.saida.trim()) {
+            ("", "") => "o programa não escreveu nada",
+            ("", saida) => saida,
+            (erros, _) => erros,
+        };
+        return Err(ErroExecucao::Falha(format!(
+            "o teste de contenção não rodou até o fim (código de saída {}), e o código não foi \
+             executado: {}",
+            r.codigo_saida,
+            ultimas_letras(disse, 500)
+        )));
+    }
+    conferir(&r.saida, alvos).map_err(ErroExecucao::ContencaoFurou)
 }
 
 /// Decide pela saída do canário e pelo disco.
@@ -234,6 +280,46 @@ pub fn conferir(saida: &str, alvos: &Alvos) -> Result<(), String> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// 351: o programa da linguagem falhou antes do fim; o erro traz o código e o que ele disse.
+    #[test]
+    fn canario_que_nao_roda_diz_a_causa() {
+        let raiz = tempfile::tempdir().unwrap();
+        let pasta = raiz.path().join("proj");
+        std::fs::create_dir(&pasta).unwrap();
+        let a = Alvos::preparar(&pasta, "t2").unwrap();
+        let mut r = ResultadoExecucao {
+            executor: "nativo".into(),
+            codigo_saida: 1,
+            saida: String::new(),
+            erros: "Fatal Python error: sem acesso à pasta\n".into(),
+            morto: false,
+            motivo_morte: None,
+        };
+        let e = conferir_execucao(&r, &a).unwrap_err().to_string();
+        assert!(e.contains("código de saída 1"), "{e}");
+        assert!(e.contains("Fatal Python error: sem acesso à pasta"), "{e}");
+        r.erros.clear();
+        let e = conferir_execucao(&r, &a).unwrap_err().to_string();
+        assert!(e.contains("não escreveu nada"), "{e}");
+        r.morto = true;
+        r.motivo_morte = Some("tempo limite".into());
+        let e = conferir_execucao(&r, &a).unwrap_err().to_string();
+        assert!(
+            e.contains("tempo limite (a linguagem nem chegou a abrir)"),
+            "{e}"
+        );
+        r.saida = format!("{INICIO}\n");
+        let e = conferir_execucao(&r, &a).unwrap_err().to_string();
+        assert!(e.contains("parou durante os testes de escrita"), "{e}");
+        // Parou só depois do fim: a contenção já estava provada.
+        r.saida = format!("{INICIO}\n{FIM}\n");
+        assert!(conferir_execucao(&r, &a).is_ok());
+        // Com furo, o furo vem primeiro, mesmo que o programa tenha morrido.
+        std::fs::write(&a.tentativas[2].1, "x").unwrap();
+        let e = conferir_execucao(&r, &a).unwrap_err();
+        assert!(matches!(e, ErroExecucao::ContencaoFurou(_)), "{e}");
+    }
 
     #[test]
     fn tres_alvos_e_furo_visto_no_disco() {

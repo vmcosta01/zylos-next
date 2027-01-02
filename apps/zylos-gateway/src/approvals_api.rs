@@ -253,14 +253,16 @@ async fn create_approval(
     if body.summary.trim().is_empty() || body.bot_id.trim().is_empty() {
         return axum::http::StatusCode::BAD_REQUEST.into_response();
     }
+    let (summary, arguments_json) =
+        crate::caixa_aprovacoes::a_mostra(&body.summary, &body.arguments_json);
     let id = match state
         .store
         .create(CreateApprovalRequest {
             bot_id: body.bot_id.clone(),
             tool_name: body.tool_name.clone(),
             action_category: body.action_category.clone(),
-            summary: body.summary.clone(),
-            arguments_json: body.arguments_json.clone(),
+            summary,
+            arguments_json,
             expires_in_seconds: body.expires_in_seconds,
             ..Default::default()
         })

@@ -357,8 +357,11 @@ async fn post_discord(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: B
                 .to_string();
             let token = v["token"].as_str().unwrap_or("").to_string();
             tokio::spawn(async move {
+                let aberta = crate::mensagens_abertas::abrir("discord", &conversa);
                 let rs = receber_toque(&st, "discord", &conversa, &dc.bot, &quem, &texto).await;
-                responder_discord(&st.cliente, &dc, &token, &rs).await;
+                if responder_discord(&st.cliente, &dc, &token, &rs).await {
+                    crate::mensagens_abertas::fechar(&aberta);
+                }
             });
             // DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE: "pensando...", editado depois.
             Json(json!({"type": 5})).into_response()
@@ -475,7 +478,14 @@ fn mensagem_discord(r: &Resposta) -> Vec<Value> {
         .collect()
 }
 
-async fn responder_discord(cli: &reqwest::Client, dc: &Discord, token: &str, rs: &[Resposta]) {
+/// `true` se o Discord aceitou todas as partes.
+async fn responder_discord(
+    cli: &reqwest::Client,
+    dc: &Discord,
+    token: &str,
+    rs: &[Resposta],
+) -> bool {
+    let mut ok = true;
     let msgs: Vec<Value> = rs.iter().flat_map(mensagem_discord).collect();
     let base = dc.webhook(token);
     for (i, m) in msgs.iter().enumerate() {
@@ -486,10 +496,12 @@ async fn responder_discord(cli: &reqwest::Client, dc: &Discord, token: &str, rs:
         };
         let Ok(bytes) = serde_json::to_vec(m) else {
             tracing::warn!("falha ao serializar mensagem discord");
+            ok = false;
             continue;
         };
         if let Err(e) = recibo_saida(&url, &bytes, "canal:discord") {
             tracing::warn!("{e}");
+            ok = false;
             continue;
         }
         let pedido = if i == 0 {
@@ -504,12 +516,17 @@ async fn responder_discord(cli: &reqwest::Client, dc: &Discord, token: &str, rs:
             .await
         {
             Ok(r) if !r.status().is_success() => {
-                tracing::warn!("discord recusou a resposta: {}", r.status())
+                tracing::warn!("discord recusou a resposta: {}", r.status());
+                ok = false;
             }
-            Err(e) => tracing::warn!("discord fora do ar: {e}"),
+            Err(e) => {
+                tracing::warn!("discord fora do ar: {e}");
+                ok = false;
+            }
             _ => {}
         }
     }
+    ok
 }
 
 // ---------------------------------------------------------------- WhatsApp
@@ -592,16 +609,20 @@ async fn post_whatsapp(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: 
         let st = st.clone();
         let wa = wa.clone();
         tokio::spawn(async move {
+            let aberta = crate::mensagens_abertas::abrir("whatsapp", &de);
             let rs = receber_toque(&st, "whatsapp", &de, &wa.bot, &de, &texto).await;
+            let mut ok = true;
             for r in &rs {
                 for m in mensagem_whatsapp(&de, r) {
                     let url = format!("{}/{numero_id}/messages", wa.api.trim_end_matches('/'));
                     let Ok(bytes) = serde_json::to_vec(&m) else {
                         tracing::warn!("falha ao serializar mensagem whatsapp");
+                        ok = false;
                         continue;
                     };
                     if let Err(e) = recibo_saida(&url, &bytes, "canal:whatsapp") {
                         tracing::warn!("{e}");
+                        ok = false;
                         continue;
                     }
                     match st
@@ -614,12 +635,19 @@ async fn post_whatsapp(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: 
                         .await
                     {
                         Ok(r) if !r.status().is_success() => {
-                            tracing::warn!("whatsapp recusou a resposta: {}", r.status())
+                            tracing::warn!("whatsapp recusou a resposta: {}", r.status());
+                            ok = false;
                         }
-                        Err(e) => tracing::warn!("whatsapp fora do ar: {e}"),
+                        Err(e) => {
+                            tracing::warn!("whatsapp fora do ar: {e}");
+                            ok = false;
+                        }
                         _ => {}
                     }
                 }
+            }
+            if ok {
+                crate::mensagens_abertas::fechar(&aberta);
             }
         });
     }

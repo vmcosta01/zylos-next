@@ -170,8 +170,8 @@ impl Forja for ForjaLocal {
             })
             .collect())
     }
-    async fn autores_commits(&self, _numero: u64) -> Result<Vec<String>, ErroForja> {
-        Ok(vec!["zylos-bot".into()])
+    async fn autores_commits(&self, _numero: u64) -> Result<Vec<(String, String)>, ErroForja> {
+        Ok(vec![("c1".into(), "zylos-bot".into())])
     }
     async fn checks(&self, _sha: &str) -> Result<Vec<Check>, ErroForja> {
         Ok(vec![Check {

@@ -126,4 +126,9 @@ pub trait BancoLocal: Send {
     fn ler(&self, tabela: &str, depois: Option<&str>, max: usize) -> Resultado<Pagina>;
     /// SHA-256 do que foi copiado: muda quando o banco muda.
     fn impressao(&self) -> &str;
+    /// A impressão sai do conteúdo inteiro? Com `false` (servidor, pasta de dBase), a mesma
+    /// impressão não prova que as linhas são as mesmas: quem compara tem de olhar as linhas.
+    fn impressao_cobre_o_conteudo(&self) -> bool {
+        true
+    }
 }

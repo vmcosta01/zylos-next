@@ -72,6 +72,34 @@ fn citacao_atravessa_linha_pagina_e_corte() {
     ));
 }
 
+/// 297: o Qwen4 citou a sentença como "decret[ou] o despejo".
+#[test]
+fn citacao_ajustada_entre_colchetes() {
+    let ps = [peca(
+        "id-11111111",
+        &["Julgo procedente o pedido para decretar o despejo da ré. Ela deve pagar as custas."],
+    )];
+    let usou = |r: &str| conferir(&ps, &[], r)[0] == Estado::Usada;
+    for certa in [
+        "\"decret[ou] o despejo\"",
+        "\"[D]ecretar o despejo da ré\"",
+        "\"[a ré] deve pagar as custas\"",
+        "\"decret[ou] o despejo [...] pagar as custas\"",
+        "\"**decret[ou]** o despejo\"",
+    ] {
+        assert!(usou(certa), "{certa}");
+    }
+    for errada in [
+        "\"neg[ou] o despejo\"",
+        "\"decret[ou] a prisão\"",
+        "\"pagar as custas [...] decret[ou] o despejo\"",
+        // Fora dos colchetes não sobra citação.
+        "\"[o juiz mandou] o despejo\"",
+    ] {
+        assert!(!usou(errada), "{errada}");
+    }
+}
+
 #[test]
 fn nome_da_peca_entre_aspas_nao_e_uso() {
     let mut p = peca(
