@@ -317,3 +317,12 @@ Risco: o pacote não diz o nome do comando de terminal para `mcp.github`. É fer
 | 92.1 | Busca de código pelo sentido da pergunta, com resumo de cada arquivo | 🟡 `crates/zylos-grafo-codigo/src/sentido.rs`, `crates/zylos-ferramentas/src/busca_sentido.rs` (`codigo.empacotar_contexto`, `codigo.resumir`) |
 | 92.4 | Explicação do projeto em páginas, só com frase que tem trecho no código | 🟡 `crates/zylos-ferramentas/src/explicar.rs` (`codigo.explicar`), `crates/zylos-grafo-codigo/src/explicacao.rs` |
 | 92.5 | Quem usa cada função sem confundir nomes iguais, pelo tipo de quem recebe a chamada | `crates/zylos-grafo-codigo/src/tipos.rs` |
+
+## Ver também
+
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](rb-zylos-aprovacao-unica.md)
+- [Runbook: controle do mouse, teclado e tela do PC (zylos)](rb-zylos-controle-computador.md)
+- [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](rb-zylos-executores-codigo.md)
+- [Runbook: HTTP, OpenAPI, Composio, Google Workspace, bancos, canais (Telegram, Discord, WhatsApp), adaptadores (zylos)](rb-zylos-integracoes.md)
+- [Runbook: memória, fatos, perfil, notas, sincronização (zylos)](rb-zylos-memoria-do-bot.md)
+- [Runbook: respostas que as ferramentas devolvem ao bot (zylos)](rb-zylos-respostas-ferramentas.md)

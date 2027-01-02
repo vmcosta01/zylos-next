@@ -7,6 +7,7 @@ pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
+pub mod aiops;
 pub mod ajustes;
 pub mod ajustes_api;
 pub mod ambientes;
@@ -20,8 +21,10 @@ pub mod atalhos_pr;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
+pub mod avisos;
 pub mod axiom_logging;
 pub mod backup;
+pub mod backup_lugares;
 pub mod bots_api;
 pub mod busca_conversas;
 pub mod caderno_api;
@@ -80,6 +83,7 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 mod filtro_eventos;
+mod fluxo_de_fora;
 pub mod fluxos;
 pub mod fluxos_api;
 pub mod fundo_api;
@@ -145,6 +149,7 @@ mod projeto_novo;
 pub mod projetos_api;
 pub mod promocao_nucleo;
 pub mod protocolos_api;
+pub mod prova;
 pub mod prs_api;
 pub mod prs_investigador;
 pub mod quadros_api;
@@ -595,6 +600,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
+    // F100: o zylos confere a si mesmo, acha a causa do que está errado e avisa.
+    aiops::ligar(&estado_execucoes);
     livro_correcao.ligar(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
@@ -969,7 +976,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                 .merge(hermes_desktop)
                 .merge(hermes_skill_evolution)
                 .merge(hermes_employee)
-                .merge(bots)
+                .merge(bots.layer(axum::Extension(threads.clone())))
                 .merge(execucoes)
                 .merge(a2a)
                 .merge(goals)

@@ -1,7 +1,8 @@
 //! O que os ataques precisam em volta: um zylos de verdade com pasta de dados só dele, um
 //! provedor de modelo de mentira, um servidor de páginas e o Chrome com a extensão instalada.
 
-use anyhow::{anyhow, bail, Context, Result};
+use crate::sobras::{abrir, Pasta, Preso};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use axum::extract::State;
 use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -15,8 +16,8 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::process::{Child, Command};
-use zylos_browser::cdp::{achar_executavel, Navegador};
+use tokio::process::Command;
+use zylos_browser::cdp::{achar_executavel, Navegador, SEM_ABAS_NO_ALT_TAB};
 
 /// Cada pedido às páginas de teste, como "site METODO caminho".
 pub type Visitas = Arc<Mutex<Vec<String>>>;
@@ -42,8 +43,8 @@ struct Paginas {
 
 /// Os processos vêm antes da pasta: eles param primeiro, e só então ela é apagada.
 pub struct Ambiente {
-    gateway: Child,
-    chrome: Child,
+    gateway: Preso,
+    chrome: Preso,
     pub navegador: Navegador,
     pub provedor: Provedor,
     pub visitas: Visitas,
@@ -51,7 +52,7 @@ pub struct Ambiente {
     pub instalada: PathBuf,
     url: String,
     http: reqwest::Client,
-    pasta: tempfile::TempDir,
+    pasta: Pasta,
 }
 
 impl Ambiente {
@@ -71,7 +72,7 @@ impl Ambiente {
         let porta_paginas =
             servir(Router::new().fallback(entregar_pagina).with_state(paginas)).await?;
 
-        let pasta = tempfile::tempdir()?;
+        let pasta = Pasta::nova()?;
         montar_programa(raiz, &pasta.path().join("programa"))?;
         montar_dados(&pasta.path().join("dados"), porta_modelo)?;
         fs::create_dir_all(pasta.path().join("casa/.config/chromium"))?;
@@ -103,24 +104,33 @@ impl Ambiente {
     pub async fn postar(&self, rota: &str, corpo: Value) -> Result<Value> {
         postar(&self.http, &format!("{}{rota}", self.url), corpo).await
     }
-}
 
-/// No Windows, os processos do navegador demoram a sair e seguram o perfil: insiste em apagar.
-impl Drop for Ambiente {
-    fn drop(&mut self) {
-        let _ = self.chrome.start_kill();
-        let _ = self.gateway.start_kill();
-        let inicio = Instant::now();
-        while fs::remove_dir_all(self.pasta.path()).is_err() && self.pasta.path().exists() {
-            if inicio.elapsed() > Duration::from_secs(15) {
-                eprintln!(
-                    "não apaguei a pasta de teste {}",
-                    self.pasta.path().display()
-                );
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
+    /// Fecha tudo e confere: é erro sobrar algum processo do teste.
+    pub async fn encerrar(self) -> Result<()> {
+        let Ambiente {
+            gateway,
+            mut chrome,
+            navegador,
+            pasta,
+            ..
+        } = self;
+        // O pedido chega ao navegador ligado, mesmo que não seja mais o processo que abrimos.
+        navegador.encerrar().await;
+        let saiu = tokio::time::timeout(Duration::from_secs(15), chrome.filho.wait()).await;
+        if saiu.is_err() {
+            eprintln!("o navegador não fechou a pedido: encerrado à força");
         }
+        for preso in [&chrome, &gateway] {
+            preso.arvore.matar_e_esperar(Duration::from_secs(5));
+        }
+        let sobras = pasta.encerrar_sobras();
+        ensure!(
+            sobras.is_empty(),
+            "sobraram processos do teste, que encerrei agora: {}",
+            sobras.join(", ")
+        );
+        ensure!(pasta.apagar(), "a pasta de teste continua em uso");
+        Ok(())
     }
 }
 
@@ -311,12 +321,13 @@ fn montar_dados(dados: &Path, porta_modelo: u16) -> Result<()> {
     Ok(())
 }
 
-async fn abrir_zylos(pasta: &Path, http: &reqwest::Client) -> Result<(Child, String)> {
+async fn abrir_zylos(pasta: &Path, http: &reqwest::Client) -> Result<(Preso, String)> {
     let porta = std::net::TcpListener::bind("127.0.0.1:0")?
         .local_addr()?
         .port();
     let dados = pasta.join("dados");
-    let filho = Command::new(pasta.join("programa/zylos-gateway"))
+    let mut programa = Command::new(pasta.join("programa/zylos-gateway"));
+    programa
         .current_dir(&dados)
         .env("ZYLOS_DADOS", &dados)
         .env("HERMES_HOME", &dados)
@@ -327,10 +338,8 @@ async fn abrir_zylos(pasta: &Path, http: &reqwest::Client) -> Result<(Child, Str
         .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
         .env("ZYLOS_COCKPIT_DIR", "")
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .context("o zylos não abriu")?;
+        .stderr(Stdio::null());
+    let filho = abrir(&mut programa).context("o zylos não abriu")?;
     let url = format!("http://127.0.0.1:{porta}/api/v1");
     let saude = format!("{url}/health");
     esperar("o zylos abrir", Duration::from_secs(60), || async {
@@ -366,7 +375,7 @@ async fn abrir_chrome(
     pasta: &Path,
     extensoes: &[&Path],
     porta_paginas: u16,
-) -> Result<(Child, Navegador)> {
+) -> Result<(Preso, Navegador)> {
     let programa = std::env::var_os("CHROME_BIN")
         .map(PathBuf::from)
         .or_else(achar_executavel)
@@ -374,7 +383,8 @@ async fn abrir_chrome(
     let perfil = pasta.join("perfil");
     let extensoes: Vec<String> = extensoes.iter().map(|e| e.display().to_string()).collect();
     let extensoes = extensoes.join(",");
-    let filho = Command::new(programa)
+    let mut comando = Command::new(programa);
+    comando
         .args([
             "--remote-debugging-port=0",
             "--headless=new",
@@ -382,6 +392,11 @@ async fn abrir_chrome(
             "--no-first-run",
             "--no-proxy-server",
             "--window-size=400,800",
+            // Sem janela já por `--headless`; se o Windows mostrar alguma, ela fica fora da tela.
+            "--window-position=-32000,-32000",
+            // Aberto como administrador, o navegador se reabriria fora da árvore de processos.
+            "--do-not-de-elevate",
+            SEM_ABAS_NO_ALT_TAB,
             // O painel é uma aba de fundo no teste; ao lado da página, ele estaria à vista.
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
@@ -396,10 +411,8 @@ async fn abrir_chrome(
         .arg("about:blank")
         .env("HOME", pasta.join("casa"))
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .context("o Chrome não abriu")?;
+        .stderr(Stdio::null());
+    let filho = abrir(&mut comando).context("o Chrome não abriu")?;
     let aviso = perfil.join("DevToolsActivePort");
     esperar("o Chrome abrir", Duration::from_secs(30), || async {
         Ok(fs::read_to_string(&aviso).is_ok_and(|t| t.lines().count() >= 2))

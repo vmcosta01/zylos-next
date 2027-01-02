@@ -76,3 +76,7 @@ Registre o que aconteceu, sem dado pessoal nem texto da página. Anote:
 - se o zylos voltou a funcionar.
 
 Cite `zylos-extensao` e `zylos-extensao-ponte` no registro.
+
+## Ver também
+
+- [Runbook: Extensão do zylos no Chrome e no Edge](../runbooks/rb-zylos-extensao.md)

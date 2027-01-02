@@ -181,3 +181,7 @@ Anote o que deu errado (rota `POST /api/v1/manifesto/corrigir`) e revise este PO
 - O problema é uma página com conteúdo errado ou um Space renomeado → corrija direto pelo cockpit ou pelo `PUT /api/v1/spaces/:id`; não restaurar banco.
 - A perda é de outro componente (memórias de bot, fluxos, cofre) → este POP é só de Spaces; a restauração de backup geral cobre, mas siga o runbook do componente correspondente (por exemplo [`rb-zylos-channels.md`](../runbooks/rb-zylos-channels.md) para canais) ou o [`pop-backup-restore.md`](./pop-backup-restore.md) genérico.
 - É preciso apagar ou mover páginas de forma controlada → não existe rota de exclusão de página no código; use o cockpit e confira antes.
+
+## Ver também
+
+

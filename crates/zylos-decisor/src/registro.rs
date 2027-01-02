@@ -56,6 +56,12 @@ impl GravadorJsonl {
 }
 
 impl Gravador for GravadorJsonl {
+    fn desfecho(&self, caso_id: &str, opcao_certa: &str, fonte: &str) {
+        if let Err(e) = anotar_desfecho(&self.pasta, caso_id, opcao_certa, fonte) {
+            eprintln!("decisor: falha ao anotar desfecho: {e}");
+        }
+    }
+
     fn gravar(&self, r: &Registro) {
         let _trava = match TRAVA.lock() {
             Ok(trava) => trava,
@@ -386,6 +392,20 @@ mod testes {
         assert_eq!(exemplo.opcao_certa, "a");
         assert_eq!(exemplo.fonte, "regra");
         assert!(exemplo.sombra.is_none());
+    }
+
+    #[test]
+    fn desfecho_do_gravador_vira_exemplo() {
+        let pasta = PastaTemporaria::nova();
+        let gravador = GravadorJsonl::novo(pasta.caminho(), std::sync::Arc::new(|e| e.to_string()));
+        gravador.gravar(&registro(caso("c1", "estado"), "a"));
+        gravador.desfecho("c1", "b", "pessoa");
+
+        let exemplos = juntar(pasta.caminho()).unwrap();
+        assert_eq!(exemplos.len(), 1);
+        assert_eq!(exemplos[0].caso.id, "c1");
+        assert_eq!(exemplos[0].opcao_certa, "b");
+        assert_eq!(exemplos[0].fonte, "pessoa");
     }
 
     #[test]

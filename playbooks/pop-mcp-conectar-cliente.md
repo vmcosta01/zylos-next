@@ -83,3 +83,7 @@ Peça ao cliente algo que use uma ferramenta que sai da máquina (por exemplo, m
 - Para o zylos **usar** um servidor MCP de fora: é `[[servidor]]` no mesmo `mcp.toml`, ver [`docs/agente.md`](../docs/agente.md).
 - Para expor o perfil Hermes: exige conta admin; ver runbook §1.
 - Para Claude Code ou Codex como **agentes** chamados pelos bots do zylos: F27B, outro procedimento.
+
+## Ver também
+
+

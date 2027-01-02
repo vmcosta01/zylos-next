@@ -92,3 +92,8 @@
   82.8 | Estratégia antes da peça | ✅
 
   Itens 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](../runbooks/rb-zylos-juridico.md)
+- [Runbook: dados pessoais e privacidade](../runbooks/rb-zylos-dados-pessoais.md)

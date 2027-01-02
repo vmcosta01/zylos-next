@@ -280,3 +280,11 @@ Itens 🟡 têm código pronto, mas ainda sem prova em uso real.
 | 79.13 | Recado entre projetos: envio e recebimento com a aprovação da pessoa, só o texto do cartão atravessa | `crates/zylos-empresa/src/recados.rs` |
 | 79.16 | Resumo da manhã no horário escolhido: agenda, e-mails que pedem resposta e o que os bots fizeram à noite | `apps/zylos-gateway/src/resumo_manha.rs` |
 | 79.17 | Previsão de tempo por histórico: faixa de duração a partir de execuções parecidas já terminadas | `crates/zylos-agente/src/previsao.rs` |
+
+## Ver também
+
+- [POP — Abrir projeto e acompanhar (Procedimento Operacional Padrão)](../playbooks/pop-projeto-acompanhar.md)
+- [POP — Criar um projeto e achar arquivos, agendadas e conversas arquivadas (Procedimento Operacional Padrão)](../playbooks/pop-projeto-tela.md)
+- [Runbook: delegar a Claude/Codex, ACP nas duas direções, A2A, coordenação de agentes no mesmo repositório (zylos)](rb-zylos-agentes-externos.md)
+- [Runbook: fluxos, gatilhos, rotinas, etapas com contrato, execução em leque (zylos)](rb-zylos-fluxos.md)
+- [Runbook: a porta do GitHub (rb-zylos-porta-github)](rb-zylos-porta-github.md)

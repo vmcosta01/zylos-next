@@ -148,3 +148,11 @@ criar ou mudar documento)
 - Última revisão: 2026-12-15. Próxima revisão obrigatória: 2027-03-15, ou antes se
 ocorrer incidente de aprovação errada (decisão recusada indevidamente ou ação externa
 executada sem pedido).
+
+## Ver também
+
+- [POP — Decidir um pedido de aprovação (Procedimento Operacional Padrão)](pop-approval-decide.md)
+- [POP — Exportar o Audit Log (Procedimento Operacional Padrão)](pop-audit-log-export.md)
+- [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md)
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../runbooks/rb-zylos-aprovacao-unica.md)
+- [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md)

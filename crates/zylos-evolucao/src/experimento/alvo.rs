@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use zylos_medicao::prova::{Regras, Sentido};
 
 /// Direção da nota: menor é melhor (tempo, bytes) ou maior é melhor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +15,26 @@ pub enum Direcao {
     Maior,
 }
 
+impl From<Direcao> for Sentido {
+    fn from(d: Direcao) -> Sentido {
+        match d {
+            Direcao::Menor => Sentido::Menor,
+            Direcao::Maior => Sentido::Maior,
+        }
+    }
+}
+
+/// Como a nota se comporta de uma execução para outra (F98.1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Medicao {
+    /// A nota tem ruído (tempo, memória): cada tentativa é provada em rodadas sorteadas.
+    #[default]
+    Repetida,
+    /// A mesma versão dá sempre a mesma nota (bytes, pontos): uma execução basta.
+    Exata,
+}
+
 /// O alvo do experimento: nome, objetivo, comando de medição e arquivos editáveis.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Alvo {
@@ -21,8 +42,15 @@ pub struct Alvo {
     pub nome: String,
     /// Frase para o propositor ("deixe X mais rápido").
     pub objetivo: String,
-    /// argv, SEM shell; `[0]` é o programa.
+    /// argv, SEM shell; `[0]` é o programa. `{compilados}` vira a pasta de compilação da cópia
+    /// medida (a mesma que o cargo recebe em `CARGO_TARGET_DIR`).
     pub comando: Vec<String>,
+    /// argv que compila antes de medir, fora da nota e do pico de memória. Opcional.
+    #[serde(default)]
+    pub preparar: Vec<String>,
+    /// Tempo limite do `preparar`, em segundos (padrão 1800, 1..=7200).
+    #[serde(default = "padrao_tempo_preparar")]
+    pub tempo_preparar_s: u64,
     /// Prefixo da nota; a nota é a última linha da saída que começa com ele.
     pub prefixo_nota: String,
     /// Menor é melhor ou maior é melhor.
@@ -46,6 +74,35 @@ pub struct Alvo {
     /// Quantas trocas de estratégia o laço pode pedir (F43.17). Padrão 2.
     #[serde(default = "padrao_trocas")]
     pub max_trocas: u32,
+    /// A nota tem ruído (padrão) ou é sempre a mesma.
+    #[serde(default)]
+    pub medicao: Medicao,
+    /// Rodadas antes da primeira decisão (padrão 7, o mínimo que prova algo).
+    #[serde(default = "padrao_rodadas_min")]
+    pub rodadas_minimas: u32,
+    /// Rodadas da única extensão (padrão 21).
+    #[serde(default = "padrao_rodadas_max")]
+    pub rodadas_maximas: u32,
+    /// Ganho mínimo, em %, que vale guardar (padrão 3).
+    #[serde(default = "padrao_ganho_min")]
+    pub ganho_minimo_pct: f64,
+    /// F98.2: as linhas da saída que começam com isto são o resultado, e têm de continuar
+    /// iguais às do original.
+    #[serde(default)]
+    pub prefixo_resultado: Option<String>,
+    /// Arquivos que o comando grava e que também são resultado (apagados antes de cada medida).
+    #[serde(default)]
+    pub arquivos_resultado: Vec<String>,
+    /// Bancos SQLite que o comando grava e que também são resultado.
+    #[serde(default)]
+    pub bancos_resultado: Vec<String>,
+    /// Folga dos números do resultado, além do que já varia sozinho: fração do maior número da
+    /// linha (0,001 = 0,1% dele).
+    #[serde(default)]
+    pub tolerancia_resultado: f64,
+    /// Por que este alvo não confere o resultado. Obrigatório quando nada é conferido.
+    #[serde(default)]
+    pub sem_conferencia: Option<String>,
     /// Caminhos relativos à raiz, com `/`; item terminando em `/` é pasta inteira.
     pub editaveis: Vec<String>,
     /// Arquivos que a medição lê (script, dados); não podem ser editados.
@@ -55,6 +112,22 @@ pub struct Alvo {
 
 fn padrao_tempo() -> u64 {
     300
+}
+
+fn padrao_tempo_preparar() -> u64 {
+    1800
+}
+
+fn padrao_rodadas_min() -> u32 {
+    Regras::default().minimo
+}
+
+fn padrao_rodadas_max() -> u32 {
+    Regras::default().maximo
+}
+
+fn padrao_ganho_min() -> f64 {
+    Regras::default().ganho_minimo * 100.0
 }
 
 fn padrao_tentativas() -> u32 {
@@ -139,6 +212,27 @@ impl Alvo {
         if self.max_trocas > 10 {
             return Err("max_trocas precisa estar entre 0 e 10".into());
         }
+        if self.preparar.iter().any(|p| p.is_empty()) {
+            return Err("preparar tem item vazio".into());
+        }
+        if !(1..=7200).contains(&self.tempo_preparar_s) {
+            return Err("tempo de preparar precisa estar entre 1 e 7200 segundos".into());
+        }
+        self.regras().validar()?;
+        if !(0.0..=0.5).contains(&self.tolerancia_resultado) {
+            return Err("tolerancia_resultado precisa estar entre 0 e 0,5".into());
+        }
+        if self.prefixo_resultado.as_deref() == Some("") {
+            return Err("prefixo do resultado não pode ficar vazio".into());
+        }
+        let motivo = self.sem_conferencia.as_deref().map(str::trim);
+        if self.confere_resultado() == motivo.is_some() || motivo == Some("") {
+            return Err(
+                "diga o que é o resultado (prefixo_resultado, arquivos_resultado ou \
+                 bancos_resultado) ou, em sem_conferencia, por que não há o que conferir"
+                    .into(),
+            );
+        }
         if self.editaveis.is_empty() {
             return Err("lista de editáveis não pode ficar vazia".into());
         }
@@ -164,6 +258,16 @@ impl Alvo {
             selados.push(s);
         }
 
+        for r in self.gravados() {
+            let r = normalizar(r)?;
+            let dentro = |p: &String| r == *p || (p.ends_with('/') && r.starts_with(p.as_str()));
+            if r.ends_with('/') || editaveis.iter().chain(&selados).any(dentro) {
+                return Err(format!(
+                    "{r} é resultado: tem de ser um arquivo fora dos editáveis e dos selados"
+                ));
+            }
+        }
+
         for e in &editaveis {
             for s in &selados {
                 // editável igual a um selado, ou dentro dele
@@ -183,6 +287,26 @@ impl Alvo {
             }
         }
         Ok(())
+    }
+
+    /// As regras da prova deste alvo.
+    pub fn regras(&self) -> Regras {
+        Regras {
+            minimo: self.rodadas_minimas,
+            maximo: self.rodadas_maximas,
+            ganho_minimo: self.ganho_minimo_pct / 100.0,
+            ..Regras::default()
+        }
+    }
+
+    /// Os arquivos de resultado que o comando grava, bancos inclusive.
+    pub fn gravados(&self) -> impl Iterator<Item = &String> {
+        self.arquivos_resultado.iter().chain(&self.bancos_resultado)
+    }
+
+    /// Há resultado a conferir?
+    pub fn confere_resultado(&self) -> bool {
+        self.prefixo_resultado.is_some() || self.gravados().next().is_some()
     }
 
     /// Confere que cada caminho tocado está na lista de editáveis, fora dos selados.
@@ -271,6 +395,7 @@ objetivo = "deixe o teste mais rápido"
 comando = ["cargo", "test"]
 prefixo_nota = "nota:"
 direcao = "menor"
+sem_conferencia = "os testes já conferem"
 editaveis = ["src/", "tests/foo.rs"]
 selados = ["bench/dado.txt"]
 "#;
@@ -400,6 +525,35 @@ selados = ["bench/dado.txt"]
                 "selado que é pasta",
                 Alvo {
                     selados: vec!["bench/".into()],
+                    ..alvo_base()
+                },
+            ),
+            (
+                "sem dizer o que é o resultado",
+                Alvo {
+                    sem_conferencia: None,
+                    ..alvo_base()
+                },
+            ),
+            (
+                "resultado e motivo para não conferir",
+                Alvo {
+                    prefixo_resultado: Some("r:".into()),
+                    ..alvo_base()
+                },
+            ),
+            (
+                "resultado dentro do que pode mudar",
+                Alvo {
+                    sem_conferencia: None,
+                    arquivos_resultado: vec!["src/saida.txt".into()],
+                    ..alvo_base()
+                },
+            ),
+            (
+                "rodadas de menos",
+                Alvo {
+                    rodadas_minimas: 3,
                     ..alvo_base()
                 },
             ),

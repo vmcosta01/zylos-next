@@ -54,3 +54,7 @@ Se não aparecer: confira se a pessoa já está na sala de espera.
 - 49.1: Liberar câmera e microfone só na rota da sala
 - 49.3: Convites fortes, de uso limitado, com validade
 - 49.4: Sinalização no gateway, página da sala, sala de espera e aprovação do dono
+
+## Ver também
+
+- [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](../runbooks/rb-zylos-sala-reuniao.md)

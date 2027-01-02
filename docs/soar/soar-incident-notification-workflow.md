@@ -157,3 +157,9 @@ O gateway já tem a dependência `sentry` (captura de erro com stack trace) e es
 ---
 
 *Documento conforme a skill `soar-orchestration`. Próxima revisão: após o primeiro incidente real processado por este workflow.*
+
+## Ver também
+
+- [SOAR — Auto-Remediação Gated do Sentinel](soar-sentinel-auto-remediation.md)
+- [PB-Sentinel-Rules-Authoring — Guia de Criação de Regras de Alerta YAML](../../playbooks/pb-sentinel-rules-authoring.md)
+- [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../../runbooks/rb-sentinel-threshold-tuning.md)

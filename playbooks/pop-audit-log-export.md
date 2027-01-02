@@ -108,3 +108,7 @@ Export é operação de leitura: nada no sistema é alterado. Rollback só se ap
 - Não existe ainda uma rota de export em CSV (`/audit/export` ou equivalente) no gateway. O único caminho é a listagem JSON de `GET /auditoria`.
 - Não existe ainda filtro por data, bot ou tipo de ação nessa rota; a filtragem é feita depois, no arquivo salvo, por quem lê.
 - Não existe ainda comando `zylos` dedicado a exportar auditoria (não há subcomando de auditoria na CLI).
+
+## Ver também
+
+- [SOAR: Detecção e Resposta a Anomalias no Audit Log](../docs/soar/soar-audit-anomaly.md)

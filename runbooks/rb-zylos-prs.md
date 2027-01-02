@@ -298,3 +298,9 @@ Espera-se: arquivo crítico mudado sem o manifesto mudar junto deixa o CI vermel
 | 78.8 | Revisor com menos alarme falso em `crates/zylos-prs`: exclusões fixas por tipo de arquivo | `crates/zylos-prs/src/exclusoes.rs`, `crates/zylos-prs/src/releitura.rs` |
 | 79.1 | Revisão conjunta do lote em `crates/zylos-prs`: antes do CI, junta os arquivos tocados por 2 ou mais PRs | `crates/zylos-prs/src/revisao_lote.rs` |
 | 79.2 | Prazo para CI que não começa, em `crates/zylos-prs`: CI falso que nunca inicia é cancelado, tentado uma vez e vira aviso, sem merge | `crates/zylos-prs/src/ci_parado.rs` |
+
+## Ver também
+
+- [Playbook: o que entra no lote, quando congelar](../playbooks/pb-fila-de-merge.md)
+- [Runbook: checagens automáticas do CI pelo `cargo xtask`](rb-zylos-checagens-ci.md)
+- [Runbook: Autoaprendizado e Evolução do zylos](rb-zylos-evolucao.md)

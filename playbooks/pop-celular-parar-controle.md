@@ -77,3 +77,7 @@ Notificações: neste sistema não há plantão nem canal corporativo; avise a v
 - O problema é o controle do COMPUTADOR (visão remota de tela de PC, não celular) → veja [`playbooks/pop-computer-control-emergency.md`](./pop-computer-control-emergency.md) e [`playbooks/pop-desktop-controle-computador-emergencia.md`](./pop-desktop-controle-computador-emergencia.md).
 - Você quer revogar um pareamento de DESKTOP (relay do Hermes), não do celular → veja [`playbooks/pop-relay-token-revoke.md`](./pop-relay-token-revoke.md).
 - Quer apenas impedir que o app veja dados, sem emergência → desligue "Permitir acesso do celular" no desktop; não precisa deste POP inteiro.
+
+## Ver também
+
+

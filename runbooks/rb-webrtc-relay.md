@@ -126,3 +126,9 @@ O `ComputerSessionManager` tem `cleanup_stale_sessions` (remove sessões encerra
 - Cockpit: `apps/zylos-cockpit/src/components/phone_relay_panel.rs`
 - Documentos do manifesto: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (índice via `cargo xtask indice`)
 - Playbook, POP e SOAR correspondentes: não existem ainda no repositório.
+
+## Ver também
+
+- [SOAR: Relay Latency Alert Response](../docs/soar/soar-relay-latency-alert.md)
+- [PB-010: Configuração do WebRTC Relay para Phone Relay](../playbooks/pb-webrtc-setup.md)
+- [POT-005: WebRTC Relay Quality Tuning](../playbooks/pot-relay-quality-tuning.md)

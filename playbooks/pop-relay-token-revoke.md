@@ -131,3 +131,8 @@ Não há comando de desfazer a revogação no código (não existe ainda). O rol
 | 1.0 | 2026-11-11 | Criação (relay server do desktop, depois apagado) |
 | 2.0 | 2026-12-15 | Reescrita sobre o relay atual do gateway (`relay_api.rs`); rotas do relay server antigo removidas |
 | 2.1 | 2026-12-15 | Playbook relacionado aponta para `playbooks/pb-incidente-seguranca.md` (que existe); referência a subcomando inexistente na CLI corrigida para as rotas `/tokens` |
+
+## Ver também
+
+- [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](pop-celular-parar-controle.md)
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](soar-guardrail-enforcement.md)

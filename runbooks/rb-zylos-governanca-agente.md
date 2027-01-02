@@ -350,3 +350,8 @@ conferência não acusa nada, porque não há como medir. Leitura pela metade po
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 68.15 | Documento enorme lido por programa, cobertura da resposta e abstenção em pergunta de fato. | `crates/zylos-agente/src/conferencia.rs` |
+
+## Ver também
+
+- [Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)](../playbooks/soar-guardrail-enforcement.md)
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](rb-zylos-servidor-mcp.md)

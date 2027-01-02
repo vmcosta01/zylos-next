@@ -201,3 +201,8 @@ Itens 🟡 têm código pronto, mas ainda sem prova em uso real: 46.2, 65.12, 67
 | 76.5 | Copiar arquivos sem nunca sobrescrever escondido: prepara ao lado, confere por sha256, publica sem nunca sobrescrever e continua de onde parou. | `crates/zylos-ferramentas/src/copiar.rs` |
 | 76.6 | Referência estável a botões da tela: cada elemento lido pela acessibilidade (UIA) tem token preso ao programa que o mostrou, clique pelo token no lugar atual, páginas com cursor assinado e print de um pedaço da tela com origem e escala. O valor dos campos não é lido, salvo o texto que o agente acabou de digitar, para conferir; ele não sai do app. | `apps/zylos-desktop/src-tauri/src/computador/uia.rs` e `apps/zylos-desktop/src-tauri/src/computador/elementos.rs` |
 | 76.10 | Limpeza e saúde honestas: resultado de limpeza agregado pelo pior caso, saúde dita por parte, e os erros saem sem caminhos nem valores. | `crates/zylos-sentinel/src/honesto.rs` |
+
+## Ver também
+
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)

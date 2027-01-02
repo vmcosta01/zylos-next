@@ -6,31 +6,61 @@
 //! `pdf`, `login`, `form` ou o de um ataque; `form-3` roda só um. O navegador é o de `CHROME_BIN`,
 //! que aceita também o Edge.
 
+#[cfg(windows)]
+mod abas;
 mod acoes;
 mod ambiente;
 mod ataques;
 mod login;
 #[cfg(windows)]
 mod registro;
+mod sobras;
 
 use acoes::TIPOS_ACAO;
 use ambiente::Ambiente;
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use ataques::{Bancada, TIPOS};
 
 const FORMULARIOS: &str = "form";
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    #[cfg(windows)]
+    let _registro = registro::Guardado::novo()?;
+    #[cfg(windows)]
+    let abas = abas::Abas::de_agora();
+    let fim = trabalho().await;
+    #[cfg(windows)]
+    let fim = fim.and(abas.conferir());
+    fim?;
+    println!("tudo certo");
+    Ok(())
+}
+
+async fn trabalho() -> Result<()> {
+    let raiz = std::env::current_dir()?;
+    let mut parar = std::pin::pin!(tokio::signal::ctrl_c());
+    // Interrompida, a abertura é solta no ponto em que está, e soltar encerra os processos.
+    let ambiente = tokio::select! {
+        ambiente = Ambiente::subir(&raiz) => ambiente?,
+        _ = &mut parar => bail!("interrompido"),
+    };
+    // Interrompidos ou não, os testes terminam com o navegador fechado do jeito normal.
+    let rodada = tokio::select! {
+        rodada = rodar(&ambiente) => rodada,
+        _ = &mut parar => Err(anyhow!("interrompido")),
+    };
+    let fechamento = ambiente.encerrar().await;
+    rodada.and(fechamento)
+}
+
+async fn rodar(ambiente: &Ambiente) -> Result<()> {
     let so_um = std::env::args().nth(1);
     let quer = |tipo: &str, n: usize| {
         let um = so_um.as_deref();
         um.is_none_or(|t| t == tipo || t == format!("{tipo}-{n}"))
     };
-    #[cfg(windows)]
-    let _registro = registro::Guardado::novo()?;
-    let ambiente = Ambiente::subir(&std::env::current_dir()?).await?;
-    let bancada = Bancada::abrir(&ambiente).await?;
+    let bancada = Bancada::abrir(ambiente).await?;
     let mut falhas = 0;
     let mut contar = |nome: String, resultado: Result<()>| match resultado {
         Ok(()) => println!("certo   {nome}"),
@@ -64,6 +94,5 @@ async fn main() -> Result<()> {
     if falhas > 0 {
         bail!("{falhas} falharam");
     }
-    println!("tudo certo");
     Ok(())
 }

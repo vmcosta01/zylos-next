@@ -64,3 +64,7 @@ A rodada 7 no emulador deu 50 de 60.
 - 53.11
 - 53.12
 - 53.13
+
+## Ver também
+
+- [Runbook: Celular Android pareado com o zylos](../runbooks/rb-zylos-celular.md)

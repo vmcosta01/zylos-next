@@ -156,6 +156,44 @@ async fn pegar(app: &Router, uri: &str) -> (StatusCode, Value) {
     (st, serde_json::from_str(&txt).unwrap())
 }
 
+/// C13: a persona nova fica em prova até o terceiro 👍; bot sem a marca nunca aparece assim.
+#[tokio::test]
+async fn persona_nova_fica_em_prova_ate_tres_aprovacoes() {
+    use zylos_gateway::correcoes_chat::NovaAvaliacao;
+    use zylos_gateway::{identidade::Identidade, prova, threads_api::ThreadsStore};
+    let (d, app) = roteador().await;
+    let threads = ThreadsStore::open(":memory:").unwrap();
+    let app = app.layer(axum::Extension(threads.clone()));
+    prova::comecar(&d.path().join("bots"), "vigia");
+    let eu = Identidade::local();
+    let conversa = threads.create(&eu, "Prazos", "vigia").unwrap().id;
+    for falta in (0..=3u32).rev() {
+        let (_, v) = pegar(&app, "/api/v1/bots").await;
+        for b in v["bots"].as_array().unwrap() {
+            let esperado = if b["nome"] == "vigia" && falta > 0 {
+                json!({"aprovacoes": 3 - falta, "faltam": falta})
+            } else {
+                Value::Null
+            };
+            assert_eq!(b["em_prova"], esperado, "{b}");
+        }
+        let n = 3 - falta as usize;
+        threads
+            .add_message(&eu, &conversa, "user", "e agora?")
+            .unwrap();
+        threads
+            .add_message(&eu, &conversa, "assistant", "assim")
+            .unwrap();
+        let nova = NovaAvaliacao {
+            posicao: 2 * n + 1,
+            resposta: "assim".into(),
+            gostou: Some(true),
+            corrigida: None,
+        };
+        threads.avaliar(&eu, &conversa, &nova).unwrap();
+    }
+}
+
 #[tokio::test]
 async fn lista_bots_sem_alma() {
     let (_d, app) = roteador().await;

@@ -24,8 +24,8 @@
 **Decisão:** reimplementar em Rust as ideias (árvore+OCR+visão, verificador, modos); Artemis pode ser ligado como servidor MCP externo opcional e entra no benchmark (script de concorrente, exceção (c)).
 **Por quê:** regra do Rust; Python no sistema não entra.
 
-## ADR-F29-7 · `crates/zylos-mobile` vai para o F24 (arquivar)
-**Decisão:** não reaproveitar o servidor MCP antigo; acrescentar à lista "Arquivar" do F24.
+## ADR-F29-7 · `zylos-mobile` vai para o F24 (arquivar)
+**Decisão:** não reaproveitar o servidor MCP antigo; acrescentar à lista "Arquivar" do F24 (feito em 2027-01-01: está em `arquivo/crates/zylos-mobile`).
 **Por quê:** órfão, as ferramentas dele (`send_message`, anexos) não servem ao app e o gateway já é servidor MCP (F27).
 
 ## ADR-F29-8 · Sem Firebase

@@ -187,6 +187,8 @@ pub struct AgentAvatarInfo {
     pub division: AgentDivision,
     pub status: String, // online, offline, busy, away
     pub current_task: Option<String>,
+    /// Prova da persona: (aprovações, total). `None` fora de prova.
+    pub em_prova: Option<(u32, u32)>,
 }
 
 /// Componente de avatar individual
@@ -205,6 +207,7 @@ pub fn AgentAvatar(
     let division_label = agent.division.label();
     let status = agent.status.clone();
     let task = agent.current_task.clone();
+    let em_prova = agent.em_prova;
 
     let status_class = match status.as_str() {
         "online" => "avatar-status-online",
@@ -221,6 +224,7 @@ pub fn AgentAvatar(
         size / 3
     );
 
+    let nome_na_prova = name.clone();
     view! {
         <div class="agent-avatar-wrapper" title=format!("{} ({})", name, division_label)>
             <div class="agent-avatar" style=style>
@@ -229,6 +233,11 @@ pub fn AgentAvatar(
             <div class=format!("agent-avatar-status {}", status_class)></div>
             {task.map(|t| view! {
                 <div class="agent-avatar-task">{t}</div>
+            })}
+            {em_prova.map(|(a, n)| view! {
+                <div class="agent-avatar-task" title=crate::tf!("Dê 👍 às boas respostas no chat; com {}, sai da prova.", "Give 👍 to good answers in the chat; with {}, the trial ends.", n)>
+                    {crate::tf!("{}: em prova, {} de {} aprovações", "{}: on trial, {} of {} approvals", nome_na_prova, a, n)}
+                </div>
             })}
         </div>
     }
@@ -315,6 +324,14 @@ struct BotLinha {
     problema: Option<String>,
     #[serde(default)]
     estado: Option<String>,
+    #[serde(default)]
+    em_prova: Option<ProvaLinha>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProvaLinha {
+    aprovacoes: u32,
+    faltam: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -346,6 +363,7 @@ fn agentes_reais(bots: BotsResp, swarm: Option<SwarmResp>) -> Vec<AgentAvatarInf
                 current_task: trabalhando.then(|| {
                     crate::t!("Respondendo uma pergunta", "Answering a question").to_string()
                 }),
+                em_prova: b.em_prova.map(|p| (p.aprovacoes, p.aprovacoes + p.faltam)),
             }
         })
         .collect();
@@ -363,6 +381,7 @@ fn agentes_reais(bots: BotsResp, swarm: Option<SwarmResp>) -> Vec<AgentAvatarInf
             .into(),
             current_task: ocupado
                 .then(|| crate::t!("Executando uma tarefa", "Running a task").to_string()),
+            em_prova: None,
         });
     }
     lista
@@ -391,7 +410,7 @@ mod tests {
     fn agentes_reais_vem_de_bots_e_swarm_sem_inventar_tarefa() {
         let bots: BotsResp = serde_json::from_str(
             r#"{"bots":[
-                {"nome":"vigia","provedor":"anthropic","nome_exibicao":"Vigia da Noite","problema":null,"estado":"trabalhando"},
+                {"nome":"vigia","provedor":"anthropic","nome_exibicao":"Vigia da Noite","problema":null,"estado":"trabalhando","em_prova":{"aprovacoes":1,"faltam":2}},
                 {"nome":"arq","provedor":"openai","problema":null,"estado":"ocioso"},
                 {"nome":"quebrado","provedor":null,"problema":"falta ALMA.md"}
             ]}"#,
@@ -409,8 +428,10 @@ mod tests {
             l[0].current_task.as_deref(),
             Some("Respondendo uma pergunta")
         );
+        assert_eq!(l[0].em_prova, Some((1, 3)));
         assert_eq!(l[1].status, "online");
         assert_eq!(l[1].current_task, None, "ocioso: nenhuma tarefa inventada");
+        assert_eq!(l[1].em_prova, None);
         assert_eq!(l[2].status, "busy");
         assert_eq!(l[3].current_task, None);
         // Sem swarm (rota indisponível): só os bots.
@@ -499,6 +520,7 @@ mod tests {
             division: AgentDivision::Engineering,
             status: "online".into(),
             current_task: Some("Testing".into()),
+            em_prova: None,
         };
         let json = serde_json::to_string(&agent).unwrap();
         assert!(json.contains("Test Agent"));

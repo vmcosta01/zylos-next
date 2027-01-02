@@ -22,7 +22,7 @@ use std::process::ExitCode;
 use zylos_evidence_ledger::{ler_jsonl, verificar_cadeia};
 
 const USO: &str =
-    "uso: zylos-verificar <evidencias.jsonl> --chave <chave pública hex> [--json] [--cabecas <arquivo.jsonl>]";
+    "uso: zylos-verificar <evidencias.jsonl> --chave <chave pública hex> [--json] [--cabecas <arquivo.jsonl>] [--recibos <arquivo.json>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -47,6 +47,7 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
     let mut chave = None;
     let mut json = false;
     let mut cabecas = None;
+    let mut recibos = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -57,6 +58,10 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
             "--cabecas" => {
                 i += 1;
                 cabecas = Some(args.get(i).ok_or(USO)?.trim().to_string());
+            }
+            "--recibos" => {
+                i += 1;
+                recibos = Some(args.get(i).ok_or(USO)?.trim().to_string());
             }
             "--json" => json = true,
             "-h" | "--help" => return Err(USO.into()),
@@ -83,7 +88,84 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
         }
         None => Vec::new(),
     };
-    let ok = invalidas.is_empty() && problemas_cabecas.is_empty();
+    // F39.58: fatos por digest nos recibos — refaz o digest de cada entrada de chamada de
+    // ferramenta e confere com o "fato" gravado no payload.
+    let mut fatos_conferidos: usize = 0;
+    let mut fatos_divergentes: Vec<String> = Vec::new();
+    for e in &entradas {
+        if e.evidence_type != "chamada_ferramenta" {
+            continue;
+        }
+        let Some(fato) = e.payload.get("fato").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let mut sem_fato = e.payload.clone();
+        if let serde_json::Value::Object(m) = &mut sem_fato {
+            m.remove("fato");
+        }
+        let f = zylos_evidence_ledger::fatos::Fato {
+            tipo: e.evidence_type.clone(),
+            conteudo: sem_fato,
+            certeza: None,
+        };
+        if zylos_evidence_ledger::fatos::digest(&f) == fato {
+            fatos_conferidos += 1;
+        } else {
+            fatos_divergentes.push(e.id.clone());
+        }
+    }
+    // F39.58: recibos de saída — cada recibo com fato precisa bater com uma entrada do
+    // livro de mesmo fato, id_chamada e ferramenta no payload.
+    let mut recibos_conferidos: usize = 0;
+    let mut recibos_sem_fato: usize = 0;
+    let mut problemas_recibos: Vec<String> = Vec::new();
+    if let Some(arquivo_recibos) = &recibos {
+        let texto = std::fs::read_to_string(arquivo_recibos)
+            .map_err(|e| format!("{arquivo_recibos}: {e}"))?;
+        let lista: serde_json::Value = serde_json::from_str(&texto)
+            .map_err(|e| format!("{arquivo_recibos}: JSON inválido: {e}"))?;
+        let itens = lista
+            .get("recibos")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| format!("{arquivo_recibos}: sem o campo \"recibos\""))?;
+        for item in itens {
+            let Some(fato) = item.get("fato").and_then(serde_json::Value::as_str) else {
+                recibos_sem_fato += 1;
+                continue;
+            };
+            let id_chamada = item
+                .get("id_chamada")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let ferramenta = item
+                .get("ferramenta")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let bate = entradas.iter().any(|e| {
+                e.evidence_type == "chamada_ferramenta"
+                    && e.payload.get("fato").and_then(serde_json::Value::as_str) == Some(fato)
+                    && e.payload
+                        .get("id_chamada")
+                        .and_then(serde_json::Value::as_str)
+                        == Some(id_chamada)
+                    && e.payload
+                        .get("ferramenta")
+                        .and_then(serde_json::Value::as_str)
+                        == Some(ferramenta)
+            });
+            if bate {
+                recibos_conferidos += 1;
+            } else {
+                problemas_recibos.push(format!(
+                    "recibo {id_chamada} cita um fato que não está no livro"
+                ));
+            }
+        }
+    }
+    let ok = invalidas.is_empty()
+        && problemas_cabecas.is_empty()
+        && fatos_divergentes.is_empty()
+        && problemas_recibos.is_empty();
     if json {
         let v = serde_json::json!({
             "valida": ok,
@@ -94,6 +176,15 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
                 "falhas": v.checks.iter().filter(|c| !c.passed).map(|c| &c.name).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "cabecas": problemas_cabecas,
+            "fatos": {
+                "conferidos": fatos_conferidos,
+                "divergentes": fatos_divergentes,
+            },
+            "recibos": {
+                "conferidos": recibos_conferidos,
+                "sem_fato": recibos_sem_fato,
+                "problemas": problemas_recibos,
+            },
         });
         return Ok((v.to_string(), ok));
     }
@@ -104,6 +195,14 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
             r.len(),
             &chave[..16]
         ));
+        if fatos_conferidos > 0 {
+            s.push_str(&format!(", {fatos_conferidos} fatos conferidos"));
+        }
+        if recibos.is_some() {
+            s.push_str(&format!(
+                ", {recibos_conferidos} recibos conferidos, {recibos_sem_fato} sem fato"
+            ));
+        }
     } else if !invalidas.is_empty() {
         s.push_str(&format!(
             "PROBLEMA: {} de {} entradas não conferem",
@@ -127,6 +226,12 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
     }
     for p in &problemas_cabecas {
         s.push_str(&format!("\nPROBLEMA nas cabeças: {p:?}"));
+    }
+    for id in &fatos_divergentes {
+        s.push_str(&format!("\nPROBLEMA: fato {id} não confere com o payload"));
+    }
+    for p in &problemas_recibos {
+        s.push_str(&format!("\nPROBLEMA: {p}"));
     }
     Ok((s, ok))
 }

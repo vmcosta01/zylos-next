@@ -90,3 +90,8 @@ Tirar o login: na lista, "Apagar". Isso apaga a pasta neste computador; para enc
 - Cookies que o site guarda separados por página de origem (particionados) não vão na cópia.
 - A cópia pela extensão ainda não foi usada no Windows, no Edge nem num site de verdade. No Windows, a janela e a entrega da cópia passaram nos testes com um site de mentira.
 - Se o navegador anterior não soltar a pasta em 10 segundos, o zylos tenta abrir assim mesmo e mostra o erro do navegador.
+
+## Ver também
+
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [Runbook: Extensão do zylos no Chrome e no Edge](rb-zylos-extensao.md)

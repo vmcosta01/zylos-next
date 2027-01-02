@@ -19113,6 +19113,7 @@ dependencies = [
  "futures",
  "hex",
  "proptest",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -19127,9 +19128,11 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-licoes",
+ "zylos-medicao",
  "zylos-memory-system",
  "zylos-panel",
  "zylos-pensar",
+ "zylos-processos",
  "zylos-regressao",
  "zylos-skills",
 ]
@@ -19212,9 +19215,12 @@ dependencies = [
  "axum 0.7.9",
  "reqwest 0.12.28",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "tokio",
+ "windows-sys 0.59.0",
  "zylos-browser",
+ "zylos-processos",
 ]
 
 [[package]]
@@ -19321,11 +19327,13 @@ dependencies = [
  "zylos-celular-canal",
  "zylos-egress",
  "zylos-estudos",
+ "zylos-evidence-ledger",
  "zylos-extensao-nucleo",
  "zylos-fatos",
  "zylos-grafo-codigo",
  "zylos-gravacao",
  "zylos-juridico",
+ "zylos-medicao",
  "zylos-memory-system",
  "zylos-migracoes",
  "zylos-pdf",
@@ -19745,6 +19753,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "zylos-processos",
 ]
 
 [[package]]
@@ -19824,28 +19834,6 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-juridico",
  "zylos-word",
-]
-
-[[package]]
-name = "zylos-mobile"
-version = "1.0.0"
-dependencies = [
- "async-stream",
- "chrono",
- "futures",
- "hex",
- "jsonwebtoken",
- "mime_guess",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "tokio-test",
- "tracing",
- "uuid",
- "zylos-live-comm",
 ]
 
 [[package]]
@@ -20303,6 +20291,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2 0.10.9",
+ "sysinfo",
  "tempfile",
  "tokio",
  "tracing",

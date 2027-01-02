@@ -196,3 +196,10 @@ Entrada: nenhuma. Saída esperada: a ajuda com as subopções. Use as que a ajud
 - Playbook pai do assunto: [playbooks/evidence-chain-of-custody.md](../playbooks/evidence-chain-of-custody.md).
 - Workflow SOAR relacionado: [arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml](../arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml).
 - Script de migração/restauração de bancos: `migrate-production.sh` (script do repositório).
+
+## Ver também
+
+- [Playbook: Resposta a Incidente de Segurança — Zylos-Next](../playbooks/pb-incidente-seguranca.md)
+- [POP — Exportar o Audit Log (Procedimento Operacional Padrão)](../playbooks/pop-audit-log-export.md)
+- [POP — Investigação de Alertas do Sentinel (Procedimento Operacional Padrão)](../playbooks/pop-sentinel-alert-investigation.md)
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](rb-zylos-governanca-agente.md)

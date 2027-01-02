@@ -123,3 +123,7 @@ websocat ws://localhost:3000/api/v1/ws/computer-view/cleanup-test
 - [IMPLEMENTATION_PLAN_DETAILED.md](../docs/IMPLEMENTATION_PLAN_DETAILED.md) §10.3
 - [pb-computer-view-setup.md](./pb-computer-view-setup.md) — setup do endpoint REST subjacente
 - [AXUM WebSocket docs](https://docs.rs/axum/latest/axum/extract/ws/index.html)
+
+## Ver também
+
+- [POT-005: WebRTC Relay Quality Tuning](pot-relay-quality-tuning.md)

@@ -1,6 +1,6 @@
 # HANDOFF F58 — Confiança verificável (anneal)
 
-> **Situação em 2026-12-25:** 15 itens no registro: 12 concluídos ✅, 3 com código pronto e sem prova em uso real 🟡.
+> **Situação em 2027-01-01:** 15 itens no registro: 15 concluídos ✅.
 
 **Plano:** [PLANO-100](../PLANO-100.md) · **Registro:** [TRACKRECORD](../TRACKRECORD.md)
 
@@ -34,16 +34,12 @@ O anneal é um verificador formal de Rust (MIR → Lean 4); usá-lo direto no zy
 
 ## 3. Blockers Conhecidos
 
-- 58.1 (🟡): código pronto, falta prova em uso real; evidência é apenas "ver log PR #279".
-- 58.8 (🟡): código pronto, falta prova em uso real; aceite esperado: noturno de mutação verde.
-- 58.12 (🟡): código pronto, falta prova em uso real; aceite esperado: noturno do Miri verde.
+- 58.5: o pedido de aprovação ainda mostra caracteres de direção (U+202E) que vierem nos argumentos da ferramenta; um nome de arquivo pode aparecer trocado. Achado na auditoria; o conserto está escrito e provado, e ainda não entrou.
 
 ## 4. Próximo Passo Esperado
 
-1. Confirmar a prova em uso real do item 58.1, hoje apenas com referência ao log do PR #279.
-2. Rodar o noturno de mutação e confirmar que fica verde, conforme o aceite do item 58.8.
-3. Rodar o noturno do Miri e confirmar que fica verde, conforme o aceite do item 58.12.
+Juntar o conserto do 58.5.
 
 ## 5. Perguntas Abertas
 
-Nenhuma no registro.
+Nenhuma. A auditoria isolada está em [`evals/audits/f58-audit.md`](../../evals/audits/f58-audit.md): aprovada com ressalvas.

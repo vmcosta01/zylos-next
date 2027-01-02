@@ -5,6 +5,7 @@ ZYLOS_ACP_BOT qual bot, modelo ou pessoa um recurso usa
 ZYLOS_ADB programa que o zylos chama
 ZYLOS_ADB_SERIAL escolha de jeito, com um padrão que já funciona
 ZYLOS_AGENTES_ACP pasta ou arquivo que o zylos usa
+ZYLOS_AIOPS já nasce ligada; a variável desliga ou ajusta
 ZYLOS_AMBIENTES já nasce ligada; a variável desliga ou ajusta
 ZYLOS_AMBIENTE_CONGELAR_S limite, tempo ou quantidade
 ZYLOS_AMBIENTE_DIAS limite, tempo ou quantidade
@@ -176,7 +177,6 @@ ZYLOS_MANIFESTO_DIR pasta ou arquivo que o zylos usa
 ZYLOS_MAPA_CODIGO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_MASCARAR_PROVEDOR já nasce ligada; a variável desliga ou ajusta
 ZYLOS_MAX_RELAY_SESSIONS limite, tempo ou quantidade
-ZYLOS_MCP_API_KEY segredo ou chave de outro recurso
 ZYLOS_MCP_APROVAR_NO_CLIENTE já nasce ligada; a variável desliga ou ajusta
 ZYLOS_MCP_FILE pasta ou arquivo que o zylos usa
 ZYLOS_MCP_OAUTH_DIR pasta ou arquivo que o zylos usa
@@ -288,6 +288,7 @@ ZYLOS_SMTP_DUBLE só em teste ou medição
 ZYLOS_SOAR_DIR pasta ou arquivo que o zylos usa
 ZYLOS_SOFFICE programa que o zylos chama
 ZYLOS_SPACES_DB pasta ou arquivo que o zylos usa
+ZYLOS_SUPERVISIONADO o zylos preenche para os próprios programas
 ZYLOS_SWARM_DB pasta ou arquivo que o zylos usa
 ZYLOS_TAKEOVER_DB pasta ou arquivo que o zylos usa
 ZYLOS_TELEGRAM_API endereço ou porta

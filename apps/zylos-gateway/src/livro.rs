@@ -18,6 +18,7 @@ use serde_json::json;
 use zylos_agente::governanca::{Evidencia, Livro, RegistroChamada};
 use zylos_evidence_ledger::{
     cabeca::{emitir, para_jsonl},
+    fatos::{digest as digest_fato, Fato},
     mensagem_rotacao, AppendRequest, EvidenceLedger, LedgerEntry, LedgerKeys, ROTACAO_CHAVE,
 };
 
@@ -331,7 +332,18 @@ impl Livro for LivroGateway {
                 f(&r);
             }
         }
-        let payload = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+        let mut payload = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+        // O digest do fato (F39.58): o mesmo fato que o recibo cita, para o verificador
+        // conferir o livro sem o gateway.
+        let fato = Fato {
+            tipo: CHAMADA_FERRAMENTA.into(),
+            conteudo: payload.clone(),
+            certeza: None,
+        };
+        let digest = digest_fato(&fato);
+        if let serde_json::Value::Object(mapa) = &mut payload {
+            mapa.insert("fato".into(), serde_json::Value::String(digest.clone()));
+        }
         let e = self
             .anexar(AppendRequest {
                 evidence_type: CHAMADA_FERRAMENTA.into(),
@@ -344,6 +356,7 @@ impl Livro for LivroGateway {
         Ok(Evidencia {
             id: e.id,
             hash: e.entry_hash,
+            fato: Some(digest),
         })
     }
 }

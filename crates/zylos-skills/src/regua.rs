@@ -62,7 +62,7 @@ impl Regua {
         };
         let mut motivos = Vec::new();
         if a.hash_avaliador != b.hash_avaliador {
-            motivos.push("o código que avalia mudou");
+            motivos.push("mudou o que avalia (casos, instruções do juiz ou amostras)");
         }
         if a.motor != b.motor {
             motivos.push("o motor (juiz) mudou");

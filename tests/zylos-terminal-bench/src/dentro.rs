@@ -116,6 +116,7 @@ async fn executar_aprovando(a: &Agente, p: PedidoExecucao) -> Execucao {
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         };
         a.retomar(&mut e, decisao, CancellationToken::new())
             .await

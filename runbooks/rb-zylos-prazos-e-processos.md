@@ -190,3 +190,10 @@ A guarda apaga só com `--sim` e deixa um registro mínimo que prova a exclusão
 | 91.7 | Rascunho de aviso ao cliente em linguagem simples, conferido com os dados do ato e sem envio | `aviso_cliente.rs` em `zylos-juridico`, `dia/aviso.rs` em `zylos-juridico-ferramentas` e `painel_dia_api.rs` no gateway |
 
 Os itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [POP — conferir prazo processual (Procedimento Operacional Padrão)](../playbooks/pop-prazo-conferir.md)
+- [RB-zylos-juridico: rotinas jurídicas (F64, F66, F82 e F86)](rb-zylos-juridico.md)
+- [RB-zylos-pje: ler processos do PJe pelo serviço oficial (85.1 e 85.2)](rb-zylos-pje.md)
+- [Runbook: risco de comandos, repositório hostil, segredos, recibos de saída, injeção (zylos)](rb-zylos-risco-e-vazamento.md)

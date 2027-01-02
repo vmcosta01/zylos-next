@@ -80,6 +80,7 @@ ambiente apps/zylos-gateway/src/auditoria.rs
 ambiente apps/zylos-gateway/src/auth_api.rs
 ambiente apps/zylos-gateway/src/axiom_logging.rs
 ambiente apps/zylos-gateway/src/backup.rs
+pasta apps/zylos-gateway/src/backup_lugares.rs
 ambiente apps/zylos-gateway/src/catalogo_operacoes.rs
 ambiente apps/zylos-gateway/src/celular/porta.rs
 ambiente apps/zylos-gateway/src/celular/tls.rs
@@ -234,7 +235,6 @@ pasta crates/zylos-juridico-ferramentas/src/processo.rs
 ambiente crates/zylos-juridico-ferramentas/src/protocolo/guarda.rs
 ambiente crates/zylos-mcp-servidor/src/lib.rs
 ambiente crates/zylos-medicao/src/portao.rs
-ambiente crates/zylos-mobile/src/mcp_server.rs
 ambiente crates/zylos-modelo-falso/src/main.rs
 ambiente crates/zylos-mods/src/gerente.rs
 pasta crates/zylos-pensar/src/chaves.rs

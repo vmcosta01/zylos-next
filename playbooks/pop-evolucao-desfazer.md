@@ -69,3 +69,7 @@ Use o número do commit de desfazer que apareceu no histórico.
 - 33.1 — Crate `zylos-evolucao` e repositório de conhecimento versionado, cada mudança um commit com evidência no livro de evidências. ✅
 - 33.7 — Aba Evolução no cockpit e resumo diário, com histórico e Desfazer. 🟡 Código pronto, ainda sem prova em uso real.
 - 33.8 — Orçamento diário de US$ 0,30 e níveis de autonomia. 🟡 Código pronto, ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: Autoaprendizado e Evolução do zylos](../runbooks/rb-zylos-evolucao.md)

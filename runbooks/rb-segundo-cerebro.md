@@ -17,3 +17,7 @@ Pacote: `crates/zylos-regua-cerebro`. Mede se o zylos acha e responde certo, com
 
 - Os valores ficam em `fatos.json` e aparecem nas fontes e perguntas como `{{id_do_fato}}`. Trocar o valor ali muda fonte e gabarito juntos.
 - Só dados inventados. Pergunta nova ou texto mudado pede nova medição: notas de versões diferentes do escritório não se comparam.
+
+## Ver também
+
+- [Runbook: páginas do segundo cérebro (F89.2 a F89.15)](rb-paginas-do-cerebro.md)

@@ -77,3 +77,7 @@ Clicar **"Reiniciar agora"** (ou apenas fechar o app: a versão nova entra ao sa
 - Gateway rodando como serviço do sistema (F20, ainda não existe) → não coberto
 - Backup/restauração dos bancos do gateway fora do desktop → [`pop-backup-restore.md`](./pop-backup-restore.md) (F18.4 ainda não entregue)
 - Mudar a pasta de dados de lugar → Preferências → "Mover dados…" ([runbook §3.3](../runbooks/rb-zylos-desktop-app.md))
+
+## Ver também
+
+

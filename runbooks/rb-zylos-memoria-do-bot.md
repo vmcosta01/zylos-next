@@ -267,3 +267,10 @@ A linha boa não espera a duvidosa, e o arquivo não muda até o sim. Uma linha 
 ### Medir
 
 `cargo run -p zylos-exemplos --example memoria_mudancas` roda os 60 casos de `evals/memoria-mudancas/casos.jsonl`. Sem `ZYLOS_BOT`, usa um roteiro fixo, que só prova o caminho.
+
+## Ver também
+
+- [Runbook: memória e medição (F39, grupo D)](memoria-e-medicao.md)
+- [Runbook: decisor em sombra (`crates/zylos-decisor`, F77.1-77.5, 77.7, 77.10 e 77.11)](rb-zylos-decisor.md)
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)

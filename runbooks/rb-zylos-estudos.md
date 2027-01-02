@@ -29,3 +29,7 @@ tira ele da fila. A lista de assuntos é fechada (`Assunto`, em `crates/zylos-es
 | Trecho recusado | a linha não foi lida ou o texto não é o daquela linha | releia com `estudo.ler` e cite a linha certa |
 | "já existe um estudo aberto com outro endereço" | o nome foi usado para outro repositório | use outro nome ou apague a pasta em `abertos` |
 | O bot não vê o trecho inteiro | `ZYLOS_RETENCAO` ou o limite de resultado do bot corta abaixo de 12.000 caracteres | tire o corte de `estudo.ler`: o que é cortado contaria como lido |
+
+## Ver também
+
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](rb-zylos-skills.md)

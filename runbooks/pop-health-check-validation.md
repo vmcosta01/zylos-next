@@ -131,3 +131,7 @@ cargo run -p zylos-gateway
 
 
 *Documento conforme a skill `pop-author` (versão 1.2, atualizado em 2026-12-15). Próxima revisão: se os endpoints de saúde mudarem ou após qualquer execução que acione o rollback.*
+
+## Ver também
+
+- [PB-Sentry-Integration — Configuração de Error Tracking no Gateway e Cockpit](../playbooks/pb-sentry-integration.md)

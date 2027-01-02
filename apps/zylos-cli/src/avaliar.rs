@@ -5,6 +5,7 @@ use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::{json, Value};
 use zylos_egress::recibo;
+use zylos_skills::regua::{Comparacao, Regua};
 
 #[derive(Subcommand)]
 pub enum EvalAcao {
@@ -38,6 +39,24 @@ pub enum EvalAcao {
     },
     /// Compara dois experimentos lado a lado (nota, custo e tempo de cada lado e caso a caso)
     Comparar { a: String, b: String },
+    /// Mede se a nota do juiz concorda com a sua: compara com os 👍, 👎 e correções que você
+    /// deixou no chat (conversas marcadas com "Não usar para ensinar" ficam de fora)
+    Juiz {
+        /// Bot cujo modelo dá as notas. As conversas avaliadas vão para esse modelo
+        #[arg(long)]
+        juiz: String,
+        /// O que é uma boa resposta
+        #[arg(long, default_value = crate::medir_juiz::RUBRICA)]
+        rubrica: String,
+        /// Quantas vezes o juiz dá cada nota (a final é a média)
+        #[arg(long, default_value = "1")]
+        amostras: u32,
+        /// Só as avaliações mais novas, até este tanto
+        #[arg(long, default_value = "100")]
+        maximo: usize,
+    },
+    /// Confere a retomada do trabalho anterior neste zylos: seis provas, sem modelo e sem gateway
+    Recuperacao,
     /// Otimiza a ALMA.md de um bot num dataset (variações, avaliação e a melhor)
     Otimizar {
         #[arg(long)]
@@ -362,10 +381,71 @@ pub async fn eval(base: &str, json_saida: bool, acao: EvalAcao) -> Result<()> {
             if json_saida {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({"a": xa, "b": xb}))?
+                    serde_json::to_string_pretty(&json!({
+                        "a": xa,
+                        "b": xb,
+                        "incomparavel": incomparavel(&xa, &xb),
+                    }))?
                 );
             } else {
                 print!("{}", texto_da_comparacao(&xa, &xb));
+            }
+        }
+        EvalAcao::Juiz {
+            juiz,
+            rubrica,
+            amostras,
+            maximo,
+        } => {
+            let r = cliente()?
+                .get(url(base, "correcoes/exportar"))
+                .falar()
+                .await?;
+            let status = r.status();
+            let texto = r.text().await.context("resposta do gateway ilegível")?;
+            if !status.is_success() {
+                bail!("o gateway respondeu {status} {texto}");
+            }
+            let avaliadas = crate::medir_juiz::ler_avaliadas(&texto, maximo)?;
+            let itens = crate::medir_juiz::itens(&avaliadas);
+            let notas = if itens.is_empty() {
+                Value::Null
+            } else {
+                eprintln!("o juiz vai dar {} notas; pode demorar...", itens.len());
+                let corpo =
+                    json!({"juiz": juiz, "rubrica": rubrica, "amostras": amostras, "itens": itens});
+                // O pedido só volta com todas as notas.
+                let r = crate::http::cliente(std::time::Duration::from_secs(3600))?
+                    .post(url(base, "juiz/notas"))
+                    .json(&corpo)
+                    .falar()
+                    .await?;
+                let notas = ler(r).await?;
+                if !notas["notas"].is_array() {
+                    bail!("o gateway respondeu sem as notas do juiz");
+                }
+                notas
+            };
+            let medida = crate::medir_juiz::medir(&avaliadas, &notas);
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&medida)?);
+            } else {
+                print!("{}", medida.texto());
+            }
+        }
+        EvalAcao::Recuperacao => {
+            let provas = zylos_avaliacao::compactacao_dura::bateria_de_recuperacao().await;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&provas)?);
+            } else {
+                for p in &provas {
+                    let marca = if p.passou { "passou" } else { "FALHOU" };
+                    println!("{marca}: {} ({})", p.nome, p.detalhe);
+                }
+            }
+            let falharam = provas.iter().filter(|p| !p.passou).count();
+            if falharam > 0 {
+                bail!("{falharam} de {} provas falharam", provas.len());
             }
         }
         EvalAcao::Otimizar {
@@ -585,6 +665,19 @@ fn nota_ou_traco(nota: &Value, formato: impl Fn(f64) -> String) -> String {
         .map_or_else(|| "—".to_string(), |n| formato(n * 100.0))
 }
 
+/// Por que as notas de dois experimentos não se comparam (63.14), ou `None` se comparam.
+/// Experimentos antigos, os dois sem régua, seguem como antes.
+fn incomparavel(a: &Value, b: &Value) -> Option<String> {
+    let ler = |x: &Value| serde_json::from_value::<Option<Regua>>(x["regua"].clone());
+    let (Ok(a), Ok(b)) = (ler(a), ler(b)) else {
+        return Some("não entendi a régua de uma das medições".into());
+    };
+    match Regua::comparar(b.as_ref(), a.as_ref()) {
+        Comparacao::Comparavel => None,
+        Comparacao::Incomparavel(motivo) => Some(motivo),
+    }
+}
+
 /// Dois experimentos lado a lado.
 pub fn texto_da_comparacao(a: &Value, b: &Value) -> String {
     let mut s = String::new();
@@ -628,21 +721,26 @@ pub fn texto_da_comparacao(a: &Value, b: &Value) -> String {
             }
         }
     }
-    s.push_str(&format!(
-        "B melhor que A em {} caso(s){}; pior em {}{}\n",
-        melhor.len(),
-        if melhor.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", melhor.join(", "))
-        },
-        pior.len(),
-        if pior.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", pior.join(", "))
-        },
-    ));
+    if let Some(motivo) = incomparavel(a, b) {
+        s.push_str(&format!(
+            "incomparável: {motivo}. Rode os dois com o mesmo dataset, o mesmo juiz e as mesmas amostras.\n"
+        ));
+    } else {
+        let lista = |casos: &[&str]| {
+            if casos.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", casos.join(", "))
+            }
+        };
+        s.push_str(&format!(
+            "B melhor que A em {} caso(s){}; pior em {}{}\n",
+            melhor.len(),
+            lista(&melhor),
+            pior.len(),
+            lista(&pior),
+        ));
+    }
     s
 }
 
@@ -809,6 +907,32 @@ mod tests {
         assert_eq!(primeira, v[0], "{t}");
         assert_eq!(jsonl(&Value::Null), "");
         assert_eq!(url_cod("a b&c"), "a%20b%26c");
+    }
+
+    #[test]
+    fn comparacao_exige_mesma_regua() {
+        let regua = |motor: &str| Regua::de(&json!({"versao": 1}), motor, 2);
+        let exp = |motor: &str| {
+            json!({
+                "resumo": [],
+                "rodadas": [],
+                "regua": regua(motor),
+            })
+        };
+        assert_eq!(incomparavel(&exp("a/m1"), &exp("a/m1")), None);
+        assert_eq!(
+            incomparavel(&exp("a/m1"), &exp("b/m2")),
+            Some("o motor (juiz) mudou".to_string())
+        );
+        let sem = json!({"resumo": [], "rodadas": []});
+        assert_eq!(incomparavel(&sem, &sem), None);
+        assert!(incomparavel(&sem, &exp("a/m1")).is_some());
+        assert!(incomparavel(&json!({"regua": "x"}), &exp("a/m1")).is_some());
+        let texto = texto_da_comparacao(&exp("a/m1"), &exp("b/m2"));
+        assert!(texto.contains("incomparável"), "{texto}");
+        assert!(!texto.contains("melhor que"), "{texto}");
+        let texto = texto_da_comparacao(&sem, &sem);
+        assert!(texto.contains("B melhor que A"), "{texto}");
     }
 
     #[test]

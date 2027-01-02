@@ -211,17 +211,19 @@ Adicionar ao dashboard Sentinel (T11.7.6):
 | **Regras YAML** (threshold fixo) | `SENTINEL_RULES_PATH` ou `DEFAULT_RULES_YAML` | `threshold`, `operator`, `cooldown_minutes`, `severity`, `remediation.gated`, `max_auto_executions` | Gera alertas e propostas de remediação |
 | **Baseline Z-score** | `BaselineDetector::default()` = `new(window=60, min_samples=10, z_threshold=3.0)`, `min_stddev=0.5` | janela (amostras), amostras mínimas, limiar Z | Só marca anomalias (ponto vermelho no cockpit, `kind=sentinel_anomaly`) — **não** dispara remediação |
 
-Com `SENTINEL_TICK_SECS=5`, janela 60 = 5 min de baseline e o detector só alerta após 10 ticks (~50 s) — por isso o critério "CPU >80% em <30 s" é coberto pela **regra** `cpu-spike` (1 tick), não pelo Z-score.
+Com `SENTINEL_TICK_SECS=5`, janela 60 = 5 min de baseline e o detector só alerta após 10 ticks (~50 s) — por isso o critério "CPU >95% em <30 s" é coberto pela **regra** `cpu-spike` (1 tick), não pelo Z-score.
 
 ### 7.2 Regras padrão embutidas
 
 | Regra | Métrica | Limite | Severidade | Cooldown | Remediação |
 |-------|---------|--------|------------|----------|------------|
-| `cpu-spike` | `cpu_percent` | > 80 | SEV-2 | 5 min | `restart-gateway` (gated) |
-| `memory-critical` | `memory_percent` | > 90 | SEV-2 | 10 min | `notify-oncall` (máx. 2 auto) |
-| `error-rate-high` | `error_rate_percent` | > 1 | SEV-1 | 5 min | `notify-oncall:pagerduty` (máx. 2 auto) |
-| `latency-degraded` | `latency_p95_ms` | > 1500 | SEV-3 | 15 min | `scale:gateway:3` (gated) |
-| `queue-backlog` | `queue_depth` | > 200 | SEV-3 | 15 min | `scale:gateway:4` (gated) |
+| `cpu-spike` | `cpu_percent` | > 95 | SEV-3 | 60 min | `notify-oncall` |
+| `memory-critical` | `memory_percent` | > 95 | SEV-2 | 30 min | `notify-oncall` |
+| `error-rate-high` | `error_rate_percent` | > 10 | SEV-2 | 15 min | `notify-oncall` |
+| `latency-degraded` | `latency_p95_ms` | > 1500 | SEV-3 | 15 min | `notify-oncall` |
+| `queue-backlog` | `queue_depth` | > 200 | SEV-2 | 15 min | `notify-oncall` |
+
+Nenhuma regra de fábrica reinicia: quem propõe reiniciar é o [agente que cuida do zylos](sentinel-aiops.md), depois de achar a causa. Só SEV-1 e SEV-2 chegam ao Telegram.
 
 Para customizar: copiar o bloco `DEFAULT_RULES_YAML` para um arquivo, editar e apontar `SENTINEL_RULES_PATH`. YAML inválido → o gateway registra `regras do Sentinel inválidas; usando padrão` e segue com as regras embutidas (fail-safe — confira o log após cada mudança).
 
@@ -250,7 +252,7 @@ Aba **Sentinel** → *Anomalias em tempo real*: cada sparkline mostra a série (
 
 ### 7.5 Remediação durante o tuning
 
-Mantenha `SENTINEL_REMEDIATION_MODE=dry_run` (padrão) durante qualquer ciclo de tuning: as propostas ficam registradas como `dry_run` no Axiom e permitem medir quantas remediações *teriam* sido disparadas sem executar nada. Promoção de modo: ver [`soar-sentinel-auto-remediation.md`](../docs/soar/soar-sentinel-auto-remediation.md) §7.
+Defina `SENTINEL_REMEDIATION_MODE=dry_run` durante qualquer ciclo de tuning: as propostas ficam registradas como `dry_run` no Axiom e permitem medir quantas remediações *teriam* sido disparadas sem executar nada. Promoção de modo: ver [`soar-sentinel-auto-remediation.md`](../docs/soar/soar-sentinel-auto-remediation.md) §7.
 
 ### 7.6 Validação após mudança
 
@@ -273,3 +275,8 @@ curl -s http://localhost:3000/api/v1/sentinel/metrics | jq '.rules, .remediation
 ---
 
 *Documento gerado conforme skill `runbook-builder`. Próxima revisão: após primeiro ciclo de tuning completo em produção.*
+
+## Ver também
+
+- [Playbook: Resposta a Anomalias AIOps — Sentinel](../playbooks/aiops-anomaly-response.md)
+- [Runbook: Sentinel do zylos — AIOps e detecção de anomalias](sentinel-aiops.md)

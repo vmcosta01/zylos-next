@@ -83,14 +83,14 @@ dos cinco apps.
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
-**Reservado (1), sem dono mas com tarefa que vai ligá-lo:** `zylos-mobile` (25.3 e F29).
+**Reservados (0).** O último, `zylos-mobile`, foi arquivado: o celular ficou com a F29.
 `zylos-hermes-adapter` foi apagado na F27.7 (perfil Hermes do
 servidor MCP).
 `zylos-independent-verifier` tem dono por ser o binário `zylos-verificar` (14.10).
 
-**Arquivados (17)** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`,
+**Arquivados (18)** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`,
 `zylos-bot-system`, `zylos-brief`, `zylos-cerebelo`, `zylos-core`,
-`zylos-docker`, `zylos-learn`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`,
+`zylos-docker`, `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`,
 `zylos-router`, `zylos-soar`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`,
 `zylos-triage`. Destino de cada um
 em [arquivo/README.md](arquivo/README.md). O teste `examples/tests/arquitetura.rs` impede que

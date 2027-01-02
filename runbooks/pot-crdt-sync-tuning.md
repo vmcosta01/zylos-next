@@ -117,3 +117,8 @@ Detalhes: `docs/fase11-reports/crdt-sync-benchmark.md`. A meta antiga "<5 ms p99
 - Salas ativas e clientes: `GET /api/v1/crdt/documents?active=true`.
 - Log crescendo sem snapshot: `POST /api/v1/crdt/documents/:doc_id/compact`.
 - GC manual: `POST /api/v1/crdt/gc`.
+
+## Ver também
+
+- [Playbook: CRDT Onboarding (pb-crdt-onboarding)](../playbooks/pb-crdt-onboarding.md)
+- [Runbook: zylos-auth (rb-zylos-auth)](rb-zylos-auth.md)

@@ -716,6 +716,7 @@ impl ExecucoesState {
                         resposta: None,
                         valor_usd: None,
                         pedido: None,
+                        automatica: d.automatica,
                     };
                     if decidir(&st, &d.execucao_id, decisao).await.is_err() {
                         tracing::warn!(execucao = %d.execucao_id, "decisão da caixa não serviu");
@@ -1470,6 +1471,7 @@ async fn abrir_na_caixa(
                     resposta: None,
                     valor_usd: None,
                     pedido: None,
+                    automatica: true,
                 };
                 let _ = decidir(&st, &id, decisao).await;
             });
@@ -1724,6 +1726,7 @@ pub(crate) fn escolha_do_pedido(
         rapido,
         temporaria: false,
         texto_de_fora: false,
+        tarefa_de_fora: false,
         so_o_pedido: None,
         conselheiro: None,
         editor: None,
@@ -2003,7 +2006,11 @@ fn pasta_descartavel(pasta: &std::path::Path) -> bool {
 }
 
 fn pastas_do_ambiente(variavel: &str) -> Vec<std::path::PathBuf> {
-    crate::bots_api::ambiente(variavel)
+    lista_de_pastas(crate::bots_api::ambiente(variavel))
+}
+
+pub(crate) fn lista_de_pastas(valor: Option<String>) -> Vec<std::path::PathBuf> {
+    valor
         .map(|v| {
             std::env::split_paths(&v)
                 .filter(|p| !p.as_os_str().is_empty())
@@ -2243,6 +2250,26 @@ fn pasta_do_bot(
                 m,
             ))
         })
+}
+
+/// As pastas fixas dos bots que este tenant pode rodar, sem repetir. Bot com `bot.toml` ruim ou
+/// pasta não aprovada fica de fora.
+pub(crate) fn pastas_fixas_dos_bots(
+    pasta_bots: &std::path::Path,
+    tenant: &str,
+    aprovadas: &[std::path::PathBuf],
+) -> Vec<std::path::PathBuf> {
+    if !crate::identidade::eh_tenant_da_instalacao(tenant) {
+        return Vec::new();
+    }
+    let mut pastas: Vec<_> = zylos_pensar::bots::listar(pasta_bots)
+        .iter()
+        .filter_map(|b| zylos_pensar::bots::carregar(pasta_bots, &b.nome).ok())
+        .filter_map(|b| pasta_aprovada(&b.agente.espaco.pasta?, aprovadas).ok())
+        .collect();
+    pastas.sort();
+    pastas.dedup();
+    pastas
 }
 
 /// O que um bot pode usar fora de uma execução, com as regras dele (F85.8).
@@ -3146,7 +3173,7 @@ async fn revisar_se_terminou(
         return;
     };
     // F37.26: conversa temporária não ensina nada à evolução. F87: página da internet também não.
-    if fim.escolha.temporaria || fim.escolha.texto_de_fora {
+    if fim.escolha.temporaria || fim.escolha.texto_de_fora || fim.escolha.tarefa_de_fora {
         return;
     }
     // Cancelada também: o rastro bruto de toda conversa terminada fica gravado.
@@ -4027,6 +4054,8 @@ pub(crate) async fn iniciar_ajustado(
                 .and_then(zylos_pensar::raciocinio::NivelRaciocinio::de_texto);
         }
     }
+    // Trecho de fora com cara de ordem: os passos graves que a pessoa liberou voltam a pedir o sim.
+    let suspeita = escolha.tarefa_de_fora && zylos_egress::injecao::avaliar(&tarefa).suspeita();
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
         sistema,
@@ -4041,6 +4070,9 @@ pub(crate) async fn iniciar_ajustado(
                 &pedido.quem,
                 &mut a,
             );
+            if suspeita {
+                a.liberados.clear();
+            }
             if let Some(modo) = pedido.modo {
                 if pedido.pai.is_some() {
                     // Subagente: fica com o mais restrito entre o modo do pai e o do bot.
@@ -5974,6 +6006,7 @@ async fn get_recibos(
             "id_chamada": r.id_chamada,
             "ferramenta": r.nome,
             "recibo": r.curto(),
+            "fato": r.fato,
             "erro": r.erro,
             "em": r.em,
         })).collect::<Vec<_>>(),
@@ -6117,6 +6150,7 @@ async fn post_responder(
             resposta: Some(r.resposta),
             valor_usd: None,
             pedido: None,
+            automatica: false,
         }),
     )
     .await

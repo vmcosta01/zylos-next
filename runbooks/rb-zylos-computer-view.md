@@ -118,3 +118,9 @@ Regra de escala (uma pessoa só): se algo aqui não puder ser resolvido com os c
 - POP de controle emergencial: `playbooks/pop-computer-control-emergency.md`
 - Workflow SOAR: `docs/soar/soar-computer-control-breach.md`
 - Índice do projeto: `docs/INDICE.md` (atualizado por `cargo xtask indice`; checagem de links por `cargo xtask links`)
+
+## Ver também
+
+- [PB-005: Configuração do Computer View Panel](../playbooks/pb-computer-view-setup.md)
+- [POP — Controle Emergencial de Computer View (Procedimento Operacional Padrão)](../playbooks/pop-computer-control-emergency.md)
+- [POP — Parada Emergencial do Relay de Tela (Computer View)](../playbooks/pop-relay-emergency-stop.md)

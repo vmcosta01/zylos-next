@@ -216,3 +216,9 @@ tenant = "local"
 | 43.12 | Avisos agrupados por assunto | `crates/zylos-empresa/src/projeto.rs` |
 | 43.13 | Detector de "sem saldo no modelo" | `crates/zylos-pensar/src/espera.rs` |
 | 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou | `crates/zylos-prs/src/conversa.rs` |
+
+## Ver também
+
+- [Runbook: projetos com coordenador (zylos)](rb-zylos-projetos.md)
+- [Runbook: respostas que as ferramentas devolvem ao bot (zylos)](rb-zylos-respostas-ferramentas.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)

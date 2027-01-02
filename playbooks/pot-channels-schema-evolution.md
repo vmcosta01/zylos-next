@@ -116,3 +116,7 @@ Em SQLite antigo, `DROP COLUMN` não existe. Caminho seguro:
 - Runbook do componente: `runbooks/rb-zylos-channels.md`
 - SOAR de perda de dados de canal: `docs/soar/soar-channel-data-loss.md`
 - Índice: rode `cargo xtask indice` e `cargo xtask links` depois de salvar este arquivo.
+
+## Ver também
+
+

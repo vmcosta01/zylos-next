@@ -187,3 +187,7 @@ Os nomes exatos de cada verificação e a contagem total ficam em `report.result
 - Runbook correspondente em `runbooks/`: este arquivo (`runbooks/webmcp-spec-compliance.md`); se houver playbook pai ou workflow SOAR para a fase do navegador, linkar de volta (na dúvida, citar o caminho em crases sem link).
 
 **Autoconferência:** três níveis presentes; cada passo tem entrada e saída; portão no passo 2 (testes) e no passo 3 (nota acima de 95%); comandos citados existem no projeto; `runbooks/README.md` atualizado na mesma sessão; nenhum dado pessoal ou de ambiente específico aparece no documento.
+
+## Ver também
+
+- [Runbook — zylos-browser (navegador real via CDP + WebMCP)](zylos-browser.md)

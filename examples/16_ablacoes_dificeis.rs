@@ -481,6 +481,7 @@ async fn rodar(sem: Option<Componente>, texto: &str, raiz: &Path, falsas: &Falsa
             resposta: None,
             valor_usd: None,
             pedido: None,
+            automatica: false,
         };
         if a.retomar(&mut e, decisao, CancellationToken::new())
             .await

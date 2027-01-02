@@ -82,3 +82,7 @@ Uma aprovação decidida some da lista de pendentes e a execução segue.
 - 63.6: Gancho que falha fica quieto e o laço segue | 🟡
 
 Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real.
+
+## Ver também
+
+- [Runbook: Ganchos do laço do agente e modos de permissão](../runbooks/rb-zylos-ganchos-modos.md)

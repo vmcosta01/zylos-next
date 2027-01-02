@@ -20,6 +20,7 @@ pub mod agui_oficial;
 pub mod ajudantes;
 pub mod alvo_aprovado;
 pub mod analise_spec;
+mod apagar;
 mod apoio;
 pub mod arquivo_contexto;
 pub mod arriscada;
@@ -83,6 +84,7 @@ pub mod f52_poda;
 pub mod f52_sombra;
 pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
+mod trechos_a_vista;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
 pub mod forma;
@@ -94,6 +96,7 @@ pub mod hibernacao;
 pub mod humano;
 mod ids_chamada;
 pub mod imagens_pedido;
+mod importa;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod itens_pedido;
@@ -888,6 +891,31 @@ fn guardar_trava(onde: &std::sync::Mutex<Option<Trava>>, t: Trava) {
     }
 }
 
+/// O que a execução sabe sem contar as próprias respostas (as instruções, a conversa e o que as
+/// ferramentas trouxeram) e, à parte, só o que a pessoa disse. As notas do laço repetem os dados
+/// que elas acusam, e não são fonte.
+fn o_que_ja_se_sabia(e: &Execucao) -> (String, String) {
+    let mut sabido = e.sistema.clone();
+    let mut da_pessoa = e.tarefa.clone();
+    for m in &e.mensagens {
+        let (partes, pessoa) = match m {
+            Mensagem::Usuario { partes } => (partes, true),
+            Mensagem::ResultadoFerramenta { partes, .. } => (partes, false),
+            _ => continue,
+        };
+        let t = texto_de(partes);
+        if pessoa && objetivo::nota_do_laco(&t) {
+            continue;
+        }
+        let onde = if pessoa { &mut da_pessoa } else { &mut sabido };
+        onde.push('\n');
+        onde.push_str(&t);
+    }
+    sabido.push('\n');
+    sabido.push_str(&da_pessoa);
+    (sabido, da_pessoa)
+}
+
 impl Agente {
     /// Resume os resultados antigos com este modelo em vez de só apagá-los.
     pub fn com_resumidor(mut self, c: Arc<dyn Cerebro>) -> Self {
@@ -917,7 +945,11 @@ impl Agente {
         so_a_busca: bool,
         cancelar: &CancellationToken,
     ) -> origens::Problemas {
-        let mut p = origens::conferir(&e.origens, texto, &e.tarefa, so_a_busca);
+        let (sabido, da_pessoa) = o_que_ja_se_sabia(e);
+        let mut p = origens::conferir(&e.origens, texto, &e.tarefa, so_a_busca, &sabido);
+        // A busca não trouxe nada e o dado não está em lugar nenhum: a resposta é "não achei".
+        let fato = p.sem_origem && e.origens.voltou && fato_sem_fonte::pergunta_de_fato(&e.tarefa);
+        p.nao_achou = fato && e.origens.trechos.is_empty() && !p.sem_fonte.is_empty();
         let Some(c) = &self.conferente else { return p };
         if !p.nenhum() && !e.origens.voltou {
             return p;
@@ -927,15 +959,28 @@ impl Agente {
             tokio::join!(
                 origens::conferir_sentido(c, o, texto, &e.tarefa),
                 origens::conferir_valores(c, o, texto, &e.tarefa, &p.outros),
+                async {
+                    if fato && !p.nao_achou {
+                        origens::conferir_sem_marca(c, o, texto, &e.tarefa, &da_pessoa).await
+                    } else {
+                        None
+                    }
+                },
             )
         };
-        let (sentido, valores) = tokio::select! {
+        let (sentido, valores, sem_marca) = tokio::select! {
             () = cancelar.cancelled() => return p,
             feitas = conferencias => feitas,
         };
         if let Some(f) = sentido {
             self.anotar_conferencia(e, c, "sentido", &f);
-            p.sentido = f.reprovados;
+            let (fora, exagera): (Vec<_>, Vec<_>) = f.reprovados.into_iter().partition(|r| r.fora);
+            p.fora = fora.into_iter().map(|r| r.frase).collect();
+            p.sentido = exagera.into_iter().map(|r| r.frase).collect();
+        }
+        if let Some(f) = sem_marca {
+            self.anotar_conferencia(e, c, "sem_marca", &f);
+            p.nao_achou = f.reprovados.iter().any(|r| r.fora);
         }
         if let Some(f) = valores {
             self.anotar_conferencia(e, c, "valores", &f);
@@ -3052,6 +3097,7 @@ impl Agente {
                 return Ok(());
             }
         }
+        let pessoa_aprovou = decisao.aprovar;
         // CÓRTEX C2: arquivo que mudou entre o pedido e a aprovação derruba a aprovação.
         let guardadas = std::mem::take(&mut e.alvos_aprovacao);
         if decisao.aprovar {
@@ -3095,6 +3141,15 @@ impl Agente {
         }
         let pendentes = std::mem::take(&mut e.pendentes);
         let avisos = std::mem::take(&mut e.motivos_aprovacao);
+        if !decisao.automatica {
+            for c in &pendentes {
+                if let Some((caso, opcao)) =
+                    juiz::desfecho_da_pessoa(&e.passos, &c.id, pessoa_aprovou)
+                {
+                    zylos_decisor::sombra::anotar(&caso, opcao, "pessoa");
+                }
+            }
+        }
         // F32.2: a pessoa decidiu sobre todas as pendentes, inclusive as que o revisor tinha
         // liberado; a liberação do revisor não sobrevive à decisão (negar vale para todas).
         e.liberadas_revisor.clear();
@@ -3852,6 +3907,7 @@ impl Agente {
             degradacao::proteger_execucao("economia", e, |e| {
                 economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos)
             });
+            degradacao::proteger_execucao("trechos_a_vista", e, trechos_a_vista::renovar);
             // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
             if !e.ferramentas_podadas.is_empty() {
                 let chamadas: Vec<String> = e
@@ -4393,6 +4449,7 @@ impl Agente {
                     conversa: e.conversa_id.clone(),
                     tarefa: None,
                     apoio: None,
+                    sem_confirmar_alvo: Vec::new(),
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -4623,8 +4680,8 @@ impl Agente {
                         }
                     }
                 }
-                // F89.5: o que saiu da busca única diz de onde veio, e a origem é conferida.
-                if !recusa && e.origens.buscas > 0 {
+                // F89.5: o que saiu de uma busca diz de onde veio, e a origem é conferida.
+                if !recusa && (e.origens.buscas > 0 || !e.origens.trechos.is_empty()) {
                     if e.formato.is_some() {
                         texto = origens::sem_marcas(&texto);
                     } else {
@@ -4994,6 +5051,13 @@ impl Agente {
                     barradas.insert(c.id.clone());
                 }
                 if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
+                    // O mesmo botão pode ser outro na página de agora: o sim de antes não vale.
+                    if m.starts_with(zylos_ferramentas::PAGINA_PEDE) {
+                        if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                            let a = p.assinatura(&c.argumentos);
+                            e.aprovadas.retain(|x| *x != a);
+                        }
+                    }
                     motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
             }
@@ -5282,10 +5346,19 @@ impl Agente {
                 argumentos: c.argumentos.clone(),
                 motivo_declarado: d.motivo.clone(),
             };
-            let v = tokio::select! {
-                _ = cancelar.cancelled() => juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+            let (v, caso) = tokio::select! {
+                _ = cancelar.cancelled() => (
+                    juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+                    None,
+                ),
                 v = tokio::time::timeout(juiz::TEMPO_JUIZ, j.julgar(&pedido)) => {
-                    v.unwrap_or_else(|_| juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()))
+                    match v {
+                        Ok(v) => {
+                            let caso = juiz::observar_na_sombra(&pedido, &v);
+                            (v, caso)
+                        }
+                        Err(_) => (juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()), None),
+                    }
                 }
             };
             let i = e.novo_passo(
@@ -5299,6 +5372,9 @@ impl Agente {
                     "motivo_declarado": d.motivo,
                 }),
             );
+            if let Some(caso) = caso {
+                e.passos[i].detalhe["caso_decisor"] = json!(caso);
+            }
             e.fechar_passo(i);
             match v {
                 juiz::Veredito::Negar(m) => {
@@ -5344,6 +5420,7 @@ impl Agente {
             && revisor::roda_codigo(p, args)
             && precisa_aprovacao_com_args(p, args, cfg, &self.ferramentas)
             && governanca::leitura_da_chamada(&p.nome, args).is_none()
+            && !revisor::so_apaga(args)
             && !cfg.nunca.iter().any(|r| casa_regra(r, &p.nome, args))
             && self.ja_gravou(e)
     }
@@ -5760,6 +5837,13 @@ impl Agente {
                     precificador: self.precificador.clone(),
                 }) as Arc<dyn zylos_ferramentas::busca_sentido::ModeloDeApoio>
             }),
+            sem_confirmar_alvo: e
+                .aprovacao
+                .nunca
+                .iter()
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty() && p != "*")
+                .collect(),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -6606,6 +6690,11 @@ impl Agente {
                 }
             }
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
+            // Depois de ler de fora algo com cara de ordem, os passos graves que a pessoa liberou
+            // voltam a pedir o sim nesta execução.
+            if externo && suspeita {
+                e.aprovacao.liberados.clear();
+            }
             let marcador_cerca = if suspeita {
                 Some(marcar_nao_confiavel(
                     &mut partes,
@@ -6795,7 +6884,9 @@ impl Agente {
                 bot: &e.bot,
                 custo_execucao_usd: e.gasto.custo_usd,
             };
+            let mut fato_livro: Option<String> = None;
             if let Some(r) = self.governanca.depois(&c, &feito, &ctx_gov).await {
+                fato_livro = r.as_ref().ok().and_then(|ev| ev.fato.clone());
                 e.passos[i].detalhe["evidencia"] = match r {
                     Ok(ev) => serde_json::to_value(&ev).unwrap_or(Value::Null),
                     Err(m) => json!({ "erro": m }),
@@ -6847,7 +6938,11 @@ impl Agente {
             }
             if let Some(k) = &self.recibos {
                 // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
-                let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                let mut r =
+                    recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                if let Some(fato) = fato_livro {
+                    r = recibos::com_fato(k, &e.id, r, fato);
+                }
                 e.passos[i].detalhe["recibo"] = json!(r.curto());
                 partes.push(recibos::parte(&r));
                 e.recibos.insert(c.id.clone(), r);
@@ -7470,21 +7565,58 @@ impl Agente {
     }
 
     /// F71.1: o envelope do trabalho anterior entra antes da primeira volta. Sem nada a
-    /// recuperar, com a memória fora do ar ou lenta, só o aviso fica na execução.
+    /// recuperar, só o aviso fica na execução; com a memória fora do ar ou lenta, entra o que
+    /// veio do trabalho anterior, com o aviso (71.3, 71.5). As memórias vêm antes do
+    /// complemento do espaço, que não as tira (71.6).
     async fn recuperar_trabalho(&self, e: &mut Execucao) {
         let Some(fonte) = &self.recuperacao else {
             return;
         };
-        let env = recuperacao::recuperar(
-            fonte.as_ref(),
-            recuperacao::PRAZO,
-            recuperacao::Orcamento::default(),
-        )
-        .await;
+        let env = match recuperacao::carregar(fonte.as_ref(), recuperacao::PRAZO).await {
+            Ok(dados) => self.montar_recuperacao(e, dados).await,
+            Err(falha) => falha,
+        };
         if !env.texto.is_empty() {
             e.mensagens.push(Mensagem::usuario(env.texto.clone()));
         }
         e.recuperacao = Some(env);
+    }
+
+    async fn montar_recuperacao(
+        &self,
+        e: &Execucao,
+        mut dados: recuperacao::Dados,
+    ) -> recuperacao::Envelope {
+        let orcamento = recuperacao::Orcamento::default();
+        if dados.vazio() {
+            return recuperacao::montar(&dados, orcamento);
+        }
+        let assunto = format!(
+            "{} {}",
+            e.tarefa,
+            dados.pedido.as_deref().unwrap_or_default()
+        );
+        let args = json!({
+            "consulta": experiencia::consulta(&assunto),
+            "limite": recuperacao::MAX_MEMORIAS,
+        });
+        let falha = match self.tentar_memoria(e, args).await {
+            Ok(itens) => {
+                dados.memorias.extend(recuperacao::memorias(&itens));
+                None
+            }
+            Err(falha) => Some(falha),
+        };
+        if dados.complemento.is_none() {
+            dados.complemento = self
+                .pasta_da(e)
+                .and_then(|raiz| recuperacao::complemento(&raiz));
+        }
+        let env = recuperacao::montar(&dados, orcamento);
+        match falha {
+            Some(falha) => env.sem_memorias(falha),
+            None => env,
+        }
     }
 
     /// F40.4: as notas de experiência parecidas com a tarefa entram como pista no início.
@@ -7506,29 +7638,42 @@ impl Agente {
 
     /// Itens de `memoria.buscar`, já pela barreira do F35.6 (sem a ferramenta ou com erro: vazio).
     async fn buscar_memoria(&self, e: &Execucao, args: Value) -> Vec<Value> {
+        self.tentar_memoria(e, args).await.unwrap_or_default()
+    }
+
+    /// Como [`Self::buscar_memoria`], mas diz por que a memória não veio.
+    async fn tentar_memoria(
+        &self,
+        e: &Execucao,
+        args: Value,
+    ) -> Result<Vec<Value>, recuperacao::Envelope> {
         const BUSCAR: &str = barreira_memoria::BUSCAR;
         if self.ferramentas.perfil(BUSCAR).is_none() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let ctx = Self::contexto_memoria(e);
         // F71.5: busca pendurada não segura a execução.
-        let busca = self.ferramentas.chamar(BUSCAR, args, &ctx);
-        let Ok(r) = tokio::time::timeout(recuperacao::PRAZO, busca).await else {
-            degradacao::caiu("memoria", "não respondeu no prazo");
-            tracing::warn!("a memória não respondeu no prazo; segui sem ela");
-            return Vec::new();
+        let ferramentas = self.ferramentas.clone();
+        let busca = async move { ferramentas.chamar(BUSCAR, args, &ctx).await };
+        let r = match recuperacao::no_prazo(busca, recuperacao::PRAZO).await {
+            Ok(r) => r,
+            Err(falha) => {
+                degradacao::caiu("memoria", "não respondeu no prazo");
+                tracing::warn!("a memória não respondeu no prazo; segui sem ela");
+                return Err(falha);
+            }
         };
         match barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref()) {
             Ok(s) => {
                 degradacao::voltou("memoria");
-                s.dados
+                Ok(s.dados
                     .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
-                    .unwrap_or_default()
+                    .unwrap_or_default())
             }
             Err(err) => {
                 degradacao::caiu("memoria", "a busca falhou");
                 tracing::warn!(erro = %err, "não buscou na memória");
-                Vec::new()
+                Err(recuperacao::indisponivel(&err.to_string()))
             }
         }
     }
@@ -8251,7 +8396,7 @@ async fn resumir(
     }
     let msgs = [Mensagem::Usuario {
         partes: vec![Parte::texto(format!(
-            "{}{}\n\n{corpo}",
+            "{} Mantenha as marcas de origem (`[c-1a2b3c]`) junto do que veio delas.{}\n\n{corpo}",
             if literal {
                 "Resuma em até 400 palavras estes resultados de ferramentas copiando trechos \
                  LITERAIS: números, nomes, caminhos, mensagens de erro e decisões exatamente \

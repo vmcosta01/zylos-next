@@ -26,7 +26,9 @@ Para ver as skills sugeridas pelo minerador:
 Para rodar um experimento de evolução:
 
 1. Digite `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>`.
-2. Aguarde a saída. O comando propõe, mede e mantém só o que melhora a nota.
+2. Aguarde a saída. O comando mede o ruído antes, compara cada mudança com o original em rodadas
+   sorteadas, mantém só o ganho provado com o mesmo resultado e, no fim, mede o vencedor de novo.
+   Se ele disser que a medição varia demais, deixe a máquina livre e rode outra vez.
 3. Se algo sair errado, pare e peça ajuda. Não mude o alvo no meio.
 
 Para ver o resumo do dia:
@@ -45,8 +47,10 @@ Para ver o resumo do dia:
 | `zylos-cli portao agrupar` | Agrupa execuções que falharam pelo mesmo motivo |
 | `zylos-cli eval rodar --bot <BOT> <DATASET>` | Roda um dataset contra um bot |
 | `zylos-cli eval otimizar --bot <BOT> --dataset <DATASET>` | Otimiza a `ALMA.md` de um bot num dataset |
-| `zylos-cli eval comparar <A> <B>` | Compara dois experimentos lado a lado |
+| `zylos-cli eval comparar <A> <B>` | Compara dois experimentos lado a lado; diz "incomparável" e o motivo quando a régua (casos, juiz ou amostras) não é a mesma |
 | `zylos-cli eval ver <ID>` | Mostra um experimento |
+| `zylos-cli eval juiz --juiz <BOT>` | Diz se a nota do juiz concorda com os 👍, 👎 e correções do chat |
+| `zylos-cli eval recuperacao` | Confere, sem modelo, se o trabalho anterior volta inteiro à conversa (71.11) |
 | `zylos-cli eval datasets` | Lista os datasets |
 | `zylos-cli eval skills` | Mostra skills sugeridas pelo minerador |
 | `zylos-cli evolucao experimento --alvo <ALVO> --propositor <PROPOSITOR>` | Roda um experimento de evolução, local, sem gateway |
@@ -280,8 +284,8 @@ O código não oferece um comando para isso.
 | 71.13 | Passos de avaliação gerados antes da nota: o juiz faz duas passagens, uma para os passos e outra para a nota, com reuso por tipo de caso. | `crates/zylos-agente/src/prompt_juiz.rs` |
 | 71.14 | Nota contínua por amostragem no caminho offline: média das amostras só no caminho offline; o caminho normal segue com uma chamada. | `crates/zylos-agente/src/objetivo.rs` |
 | 71.15 | Prompt de juiz em três blocos com escala explícita: template único de pedido, com três blocos e uma escala só. | `crates/zylos-agente/src/prompt_juiz.rs` |
-| 71.16 | Harness de meta-avaliação do juiz: compara a nota do juiz com o rótulo humano e mede ρ, τ e viés a favor de texto de modelo. | `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
-| 71.17 | Medir viés do juiz a favor de texto de LLM: dentro do mesmo harness, roda pares para medir o viés. | `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
+| 71.16 | O juiz concorda com as pessoas: `zylos-cli eval juiz` compara a nota do juiz com os 👍 e 👎 do chat (ρ e τ). Sem nenhum 👍 ou 👎, diz que não dá para medir. | `apps/zylos-cli/src/medir_juiz.rs`, `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
+| 71.17 | O juiz prefere texto de modelo: o mesmo comando compara a nota da resposta com a da correção que a pessoa escreveu. | `apps/zylos-cli/src/medir_juiz.rs`, `crates/zylos-avaliacao/src/meta_avaliacao.rs` |
 | 71.43 | Checklist anti-Geval no parse do juiz: proibir mapear falha de parse para nota 0 ou reprovado; resposta ilegível sai como indisponível, com a instância registrada. | `crates/zylos-verification/src/judge.rs` |
 
 ## Complemento de 2026-12-25: julgamento com prova, triagem de trapaça e tipos de falha
@@ -411,3 +415,14 @@ ZYLOS_BOT=meu-bot cargo run -p zylos-exemplos --example 26_coordenador_tres_brac
 |---|---|---|
 | 96.6 | Juiz testado e leitura repetida | `crates/zylos-agente/src/julgamento/sonda.rs` |
 | 96.7 | O que não foi medido não conta como acerto | `crates/zylos-avaliacao/src/lib.rs` e `crates/zylos-vlm-ocr/src/client.rs` |
+
+## Ver também
+
+- [POT: economia de contexto](../playbooks/pot-economia-de-contexto.md)
+- [POT: medir e calibrar juízes](../playbooks/pot-juizes-calibrar.md)
+- [POT-005: Qualidade do zylos — portão de regressão, avaliações e red-team](../playbooks/pot-regressao-avaliacao.md)
+- [Runbook: páginas do segundo cérebro (F89.2 a F89.15)](rb-paginas-do-cerebro.md)
+- [Runbook: caçador de falhas, laço noturno, zylos que melhora o próprio código (zylos)](rb-zylos-cacador-noturno.md)
+- [Runbook: conversa no cockpit e CLI (zylos)](rb-zylos-chat.md)
+- [Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências](rb-zylos-observabilidade.md)
+- [Runbook: conferência visual de telas e do que foi entregue (zylos)](rb-zylos-verificacao-visual.md)

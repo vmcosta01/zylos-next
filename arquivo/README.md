@@ -28,6 +28,7 @@ workspace dependia deles.
 | `zylos-core` | Tipos base (AgentId, CoreError) que nenhum crate usava | Cada crate tem os seus; nada a reaproveitar |
 | `zylos-docker` | Contêiner por agente com aprovação | `zylos-sandbox::docker_sandbox` e `executor_conteiner` (F17) |
 | `zylos-learn` | Laço aprender, persistir, aplicar | Sem dono. Consultar na 25.1e |
+| `zylos-mobile` | Servidor MCP para o celular (fase 3), com chave, limite e anexos próprios. Nenhum programa o abria. Arquivado em 2027-01-01 | O app é `apps/zylos-celular` e o pareamento vive em `zylos-gateway` (`relay_api`, `celular/`), da F29. O servidor MCP de verdade é `zylos-mcp-servidor` com `zylos-gateway::mcp_servidor_api` (F27.1) |
 | `zylos-model-config` | Modelo por bot com herança global, bot, conversa | Modelo por bot já vive no `zylos-gateway::bots_api` e em `zylos-pensar` (provedores, F28) |
 | `zylos-proof` | Motor de prova com 5 níveis de "ground" | Livro de evidências (`zylos-evidence-ledger`, F14) e `zylos-verification` (3 níveis) |
 | `zylos-resolver` | DAG com fronteira BFS e checkpoint | `zylos-fluxos` e `zylos-agente::duravel` |
@@ -79,6 +80,6 @@ código inicial, e nenhum programa os usava:
 
 ## Ficaram no workspace sem dono, reservados
 
-Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-mobile` (25.3 e F29).
+Nenhum hoje. O `zylos-mobile`, o último, foi arquivado quando a F29 entregou o celular por outro caminho.
 O `zylos-visual-qa` ganhou dono na F39.102: o `zylos-rastreador`. O `zylos-hermes-adapter`, que também estava aqui, foi
 apagado na F27.7: o perfil Hermes vive no servidor MCP do gateway.

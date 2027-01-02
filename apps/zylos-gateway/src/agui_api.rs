@@ -250,6 +250,7 @@ async fn retomar(st: ExecucoesState, quem: Identidade, e: EntradaRun) -> Respons
         resposta: None,
         valor_usd: None,
         pedido: None,
+        automatica: false,
     };
     match agui_oficial::ler_resposta(resposta, pergunta) {
         Ok(Resposta::Aprovar) => {}

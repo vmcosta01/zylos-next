@@ -18,7 +18,7 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::po
 use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use futures_util::StreamExt;
@@ -32,6 +32,7 @@ use zylos_agente::contrato::{AoEstourar, ContextoEtapa, Contrato};
 use zylos_agente::{EstadoExecucao, LimitesPedidos};
 
 use crate::execucoes_api::{esperar_fim, iniciar, ExecucoesState, Inicio};
+use crate::fluxo_de_fora;
 use crate::identidade::IdentidadeAdmin;
 use crate::linhagem_nos::{reusavel, EstadoNo, Identidade, Saidas};
 use crate::AppState;
@@ -556,7 +557,7 @@ pub fn preencher(v: &Value, saidas: &HashMap<String, Value>) -> Value {
     }
 }
 
-fn buscar(caminho: &str, saidas: &HashMap<String, Value>) -> Option<Value> {
+pub(crate) fn buscar(caminho: &str, saidas: &HashMap<String, Value>) -> Option<Value> {
     let mut partes = caminho.trim().split('.');
     let no = partes.next()?;
     let mut atual = saidas.get(no)?;
@@ -759,7 +760,10 @@ pub(crate) async fn rodar_agente(
             ..Default::default()
         },
         modo: None,
-        escolha: Default::default(),
+        escolha: zylos_agente::EscolhaModelo {
+            tarefa_de_fora: p["texto_de_fora"] == true,
+            ..Default::default()
+        },
         fim: Default::default(),
     };
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
@@ -930,7 +934,8 @@ async fn rodar_ferramenta(
             _ => None,
         })
         .collect();
-    let texto = texto.join("\n");
+    // As marcas de origem só valem na execução que buscou: no próximo nó ninguém as confere.
+    let texto = zylos_agente::origens::sem_marcas(&texto.join("\n"));
     if s.dados
         .as_ref()
         .and_then(|d| d.get("falhou"))
@@ -966,6 +971,8 @@ pub struct Contexto {
     pub profundidade_chamada: u32,
     /// 80.7: começou por agenda, evento, webhook ou incidente, sem ninguém acompanhando.
     pub sozinho: bool,
+    /// Começou por webhook, evento ou incidente: a entrada é texto de fora.
+    pub entradas_de_fora: bool,
 }
 
 impl Contexto {
@@ -983,11 +990,18 @@ pub const MAX_ITENS_LACO: usize = 200;
 /// uma ação que mexe no cofre).
 pub const EXIGE_PAPEL_AMPLO: &str = "exige_papel_amplo";
 
-/// O bloco `humano` `id` é ancestral de alguma `soar.revogar_segredo`?
-fn guarda_revogacao(nodes: &[DagNode], id: &str) -> bool {
+/// O bloco `humano` `id` é ancestral de uma ação que só dono ou admin libera (revogar no
+/// cofre, reiniciar o zylos)?
+fn guarda_acao_do_dono(nodes: &[DagNode], id: &str) -> bool {
     nodes
         .iter()
-        .filter(|n| n.subsystem == "ferramenta" && n.action == "soar.revogar_segredo")
+        .filter(|n| {
+            n.subsystem == "ferramenta"
+                && matches!(
+                    n.action.as_str(),
+                    "soar.revogar_segredo" | "soar.reiniciar_zylos"
+                )
+        })
         .any(|n| humanos_ancestrais(nodes, &n.id).iter().any(|h| h == id))
 }
 
@@ -1094,6 +1108,7 @@ async fn rodar_laco(
     payload: &Value,
     saidas: &HashMap<String, Value>,
     ctx: &Contexto,
+    de_fora: &HashSet<String>,
 ) -> Result<Value, (String, Value)> {
     let lista = match payload.get("lista") {
         Some(Value::Array(a)) => a.clone(),
@@ -1133,11 +1148,22 @@ async fn rodar_laco(
         .and_then(Value::as_u64)
         .unwrap_or(3)
         .clamp(1, 8) as usize;
+    // O item é de fora quando a lista veio de fora.
+    let mut de_fora = de_fora.clone();
+    if node
+        .payload
+        .get("lista")
+        .is_some_and(|l| fluxo_de_fora::cita(l, &de_fora))
+    {
+        de_fora.insert("item".into());
+    }
+    let de_fora = &de_fora;
     let resultados: Vec<Value> = futures_util::stream::iter(lista.into_iter().enumerate())
         .map(|(i, item)| {
             let mut s = saidas.clone();
             s.insert("item".into(), item.clone());
             s.insert("indice".into(), json!(i));
+            let modelo = fazer.get("payload").unwrap_or(&Value::Null);
             let interno = DagNode {
                 id: format!("{}[{i}]", node.id),
                 subsystem: sub.clone(),
@@ -1146,7 +1172,11 @@ async fn rodar_laco(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
-                payload: preencher(fazer.get("payload").unwrap_or(&Value::Null), &s),
+                payload: if sub == "agente" {
+                    fluxo_de_fora::preencher_agente(modelo, &s, de_fora)
+                } else {
+                    preencher(modelo, &s)
+                },
                 depends_on: Vec::new(),
                 ramo: None,
             };
@@ -1161,6 +1191,7 @@ async fn rodar_laco(
                     &s,
                     &[],
                     ctx,
+                    de_fora,
                 ))
                 .await;
                 match r {
@@ -1399,6 +1430,7 @@ async fn rodar_no(
     saidas: &HashMap<String, Value>,
     humanos: &[Value],
     ctx: &Contexto,
+    de_fora: &HashSet<String>,
 ) -> Result<Value, (String, Value)> {
     let rotulo = ctx.rotulo.as_deref().unwrap_or("dag");
     let sem_motor = || {
@@ -1481,12 +1513,15 @@ async fn rodar_no(
         }),
         // F45.3: lê a checagem da etapa; `fail` para o fluxo aqui, com o motivo.
         "portao" => simples(rodar_portao(&payload, &deps)),
-        "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
+        "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx, de_fora).await,
         // F60.11: encaixe vazio só repassa o que chegou; chamar roda outro fluxo.
         "encaixe" => Ok(deps),
         "chamar" => {
             let motor = motor.ok_or_else(sem_motor)?;
-            crate::fluxos_api::chamar(motor, &payload, ctx).await
+            let mut ctx_chamada = ctx.clone();
+            ctx_chamada.entradas_de_fora =
+                ctx.entradas_de_fora || fluxo_de_fora::cita(&node.payload, de_fora);
+            crate::fluxos_api::chamar(motor, &payload, &ctx_chamada).await
         }
         // Só nos testes: mede o tempo de ramos independentes (71.38).
         #[cfg(test)]
@@ -1637,6 +1672,10 @@ async fn executar(
         saidas.insert("entrada".into(), ctx.entradas.clone());
     }
     let mut condicao: HashMap<String, bool> = HashMap::new();
+    let mut de_fora: HashSet<String> = HashSet::new();
+    if ctx.entradas_de_fora {
+        de_fora.insert("entrada".into());
+    }
     let mut pendentes: Vec<usize> = ordem.to_vec();
     let mut any_failed = false;
     let mut identidades: HashMap<String, Identidade> = HashMap::new();
@@ -1722,6 +1761,7 @@ async fn executar(
             rodar.push(i);
         }
         let saidas_agora = &saidas;
+        let de_fora_agora = &de_fora;
         let mut preparados = Vec::with_capacity(rodar.len());
         for (k, &i) in rodar.iter().enumerate() {
             let n = &nodes[i];
@@ -1732,6 +1772,8 @@ async fn executar(
                     p["lista"] = preencher(l, saidas_agora);
                 }
                 p
+            } else if n.subsystem == "agente" {
+                fluxo_de_fora::preencher_agente(&n.payload, saidas_agora, de_fora_agora)
             } else {
                 preencher(&n.payload, saidas_agora)
             };
@@ -1742,7 +1784,7 @@ async fn executar(
                 if !p.is_object() {
                     p = json!({});
                 }
-                p[EXIGE_PAPEL_AMPLO] = json!(guarda_revogacao(nodes, &n.id));
+                p[EXIGE_PAPEL_AMPLO] = json!(guarda_acao_do_dono(nodes, &n.id));
                 p
             } else {
                 payload
@@ -1815,7 +1857,7 @@ async fn executar(
                 let (payload, deps) = (p.estado.contexto().clone(), p.estado.upstream().clone());
                 let deps = Value::Object(deps);
                 let r = tokio::select! {
-                    r = rodar_no(state, motor, n, payload, deps, saidas_agora, &p.humanos, ctx) => r,
+                    r = rodar_no(state, motor, n, payload, deps, saidas_agora, &p.humanos, ctx, de_fora_agora) => r,
                     _ = async {
                         match &ctx.cancelar {
                             Some(c) => c.cancelled().await,
@@ -1849,6 +1891,9 @@ async fn executar(
             let output = p.estado.local();
             match r {
                 Ok(()) => {
+                    if fluxo_de_fora::saida_de_fora(motor, n, &de_fora) {
+                        de_fora.insert(n.id.clone());
+                    }
                     if n.subsystem == "condicao" {
                         let c = output
                             .get("resultado")
@@ -2062,6 +2107,81 @@ mod tests {
         // Sem `reuse`, e em outro tenant, nada se aproveita.
         assert_eq!(quem_rodou(&base, "f71-a", false).await, todos);
         assert_eq!(quem_rodou(&base, "f71-b", true).await, todos);
+    }
+
+    /// O que veio de fora chega ao bot cercado, direto, depois de um `juntar` e depois de um
+    /// laço; o que a pessoa digitou ao rodar o fluxo continua sendo o pedido dela.
+    #[tokio::test]
+    async fn texto_de_fora_chega_ao_bot_cercado() {
+        let no = |id: &str, subsystem: &str, deps: &[&str], payload: Value| DagNode {
+            id: id.into(),
+            subsystem: subsystem.into(),
+            action: "vigia".into(),
+            payload,
+            depends_on: deps.iter().map(|d| d.to_string()).collect(),
+            ramo: None,
+        };
+        let nodes = [
+            no(
+                "junta",
+                "juntar",
+                &[],
+                json!({"modelo": "Assunto: {{entrada.titulo}}"}),
+            ),
+            no(
+                "cada",
+                "laco",
+                &[],
+                json!({"lista": "{{entrada.itens}}", "fazer": {
+                "subsystem": "juntar", "payload": {"modelo": "{{item}}"}}}),
+            ),
+            no(
+                "direto",
+                "agente",
+                &[],
+                json!({"tarefa": "Resuma: {{entrada.titulo}}"}),
+            ),
+            no(
+                "depois",
+                "agente",
+                &["junta"],
+                json!({"tarefa": "Resuma: {{junta.texto}}"}),
+            ),
+            no(
+                "do_laco",
+                "agente",
+                &["cada"],
+                json!({"tarefa": "Resuma: {{cada}}"}),
+            ),
+        ];
+        let ordem = ordem_de_execucao(&nodes).unwrap();
+        for de_fora in [true, false] {
+            let pedidos: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+            let guarda = pedidos.clone();
+            let ctx = Contexto {
+                entradas: json!({"titulo": "Reunião", "itens": ["a"]}),
+                entradas_de_fora: de_fora,
+                // Sem motor o bot não roda: o que importa é o pedido montado para ele.
+                avisar: Some(Arc::new(move |v: Value| {
+                    if v["estado"] == "rodando" {
+                        guarda.lock().unwrap().push(v);
+                    }
+                })),
+                ..Default::default()
+            };
+            executar(None, None, &nodes, &ordem, &[], false, &ctx, false).await;
+            let pedidos = pedidos.lock().unwrap();
+            for id in ["direto", "depois", "do_laco"] {
+                let e = &pedidos.iter().find(|p| p["no"] == id).unwrap()["entrada"];
+                let tarefa = e["tarefa"].as_str().unwrap();
+                assert_eq!(
+                    tarefa.starts_with("Resuma: \n<conteudo_externo_"),
+                    de_fora,
+                    "{id}: {tarefa}"
+                );
+                assert_eq!(e["texto_de_fora"] == true, de_fora, "{id}");
+            }
+        }
     }
 
     #[test]

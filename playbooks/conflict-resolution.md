@@ -140,3 +140,7 @@ Esperado: confirmação da decisão; a execução continua ou é cancelada.
 - **Última revisão:** 2026-12-15. **Próxima revisão obrigatória:** 2027-03-15 (ou imediatamente após qualquer SEV-1/SEV-2).
 
 Correção aplicada: o caminho inexistente `runbooks/resolver-conflictos.md` foi trocado pelo arquivo real `arquivo/operacao/runbooks/resolver-conflicts.md` (nas duas menções, agora com link relativo válido), além de ajustes menores de referências cruzadas para arquivos que existem.
+
+## Ver também
+
+

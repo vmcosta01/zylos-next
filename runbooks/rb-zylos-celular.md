@@ -13,8 +13,8 @@ O QR tem o formato `zylos://parear?c=<código>&e=<ip:porta>&f=<sha256>&n=<nome d
 A porta serve o mesmo roteador do gateway, mas com uma trava por fora (`so_celular`):
 só umas rotas listadas passam, e o resto dá 403; aparelho pendente só consulta `GET /api/v1/celular/eu`.
 No PC há um serviço de "visão remota" que retransmite a tela do computador para o app; os módulos estão
-em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`) e o app falando MCP é o
-crate `crates/zylos-mobile`. As mensagens que o PC e o app trocam pelo canal estão no crate
+em `apps/zylos-gateway/src/celular/` (mod `acesso`, `porta`, `tls`, `visao`).
+As mensagens que o PC e o app trocam pelo canal estão no crate
 `crates/zylos-celular-canal`; quando o app e o PC têm versões diferentes do protocolo (`VERSAO`), atualize os dois.
 O acesso de fora de casa usa o túnel do crate `crates/zylos-celular-tunel`, ligado pelo `fora.rs` (item 32.12 do plano).
 Para testes de interface no aparelho existe o subcomando `zylos mobile`.
@@ -151,7 +151,7 @@ Para desligar tudo, desligar "Permitir acesso do celular" no desktop (a porta pa
 ## Referências Cruzadas
 
 - Código: `apps/zylos-gateway/src/celular/` (`acesso.rs`, `porta.rs`, `fora.rs`, `tls.rs`, `visao.rs`),
-`crates/zylos-mobile/src/mcp_server.rs`, `apps/zylos-cli/src/mobile.rs`.
+`apps/zylos-cli/src/mobile.rs`.
 - Desenho e ameaças: `docs/f29-celular/ARQUITETURA.md`, `docs/f29-celular/SEGURANCA.md`.
 - Runbook pai (estratégia): `runbooks/README.md`. Playbook pai e workflow SOAR: não existe ainda.
 - Documento de conceitos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`; índice: `docs/INDICE.md`
@@ -379,3 +379,11 @@ arquivos de uma pasta escolhida pelo dono e copiar texto do PC).
 
 Rotas, stream e ritmo: `docs/f95-pc-no-celular/CONTRATOS.md`. O log do gateway diz aparelho, modo,
 começo, fim e motivo. A auditoria não guarda o que foi digitado.
+
+## Ver também
+
+- [POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)](../playbooks/pop-celular-parar-controle.md)
+- [POT: acerto no celular](../playbooks/pot-celular-acerto.md)
+- [Runbook: Fase 3 — LIVE_COMM_SYSTEM (AG-UI Streaming + Event Bus + Mobile MCP)](fase3-live-comm.md)
+- [Runbook: sala de reunião própria, cifragem, visitantes (zylos)](rb-zylos-sala-reuniao.md)
+- [POP: trazer o zylos para um computador novo](../playbooks/pop-computador-novo.md)

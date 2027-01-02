@@ -1,7 +1,7 @@
 ---
 name: aiops-observability
-description: "Configure metrics, alerts, dashboards and anomaly detection."
-version: 1.0.0
+description: "Vigiar o próprio zylos: medidas, alertas, registros, causa e aviso."
+version: 2.0.0
 author: Victor M. Costa, Hermes Agent
 origem: hermes-agent/skills/software-development (portada para o zylos em 2026-12-01)
 license: MIT
@@ -9,42 +9,34 @@ platforms: [linux, macos, windows]
 metadata:
   zylos:
     tags: [aiops, observability, monitoring, metrics, zylos-next]
-    related_skills: [soar-orchestration, runbook-authoring]
+    related_skills: [soar-orchestration, runbook-builder]
 ---
 
-# AIOps & Observability Skill
+# Vigiar o próprio zylos
 
-## Overview
-Configura métricas, alertas, dashboards e detecção de anomalias para o Zylos-Next. Cobre Prometheus/Grafana, Loki/Axiom, OpenTelemetry e integração com SOAR.
+## Visão geral
+O zylos roda no computador de uma pessoa: não há Grafana, Prometheus, Loki nem plantão. Quem mede é o Sentinel, quem acha a causa e avisa é o
+agente em `apps/zylos-gateway/src/aiops.rs`, e quem reinicia um gateway travado é o daemon.
 
-## When to Use
-- Criar/editar queries PromQL/LogQL para Zylos
-- Configurar alertas e thresholds
-- Projetar dashboard Grafana
-- Integrar métricas com SOAR auto-triage
-- Diagnosticar problema de observabilidade (métricas vazias, logs faltando)
+## Quando usar
+- Criar ou ajustar regra de alerta do Sentinel.
+- Ensinar ao agente uma causa nova.
+- Descobrir por que o zylos ficou lento, parou ou avisou demais.
 
-Don't use for: escrever runbook de troubleshooting (use runbook-authoring), projetar workflow SOAR (use soar-orchestration).
+Para playbook SOAR, use `soar-orchestration`; para runbook, `runbook-builder`.
 
-## Prerequisites
-- Acesso a Grafana/Prometheus/Loki
-- `runbooks/rb-zylos-observabilidade.md` lido
-- Endpoints de métricas dos componentes conhecidos
+## Procedimento
+1. **Leia** `runbooks/sentinel-aiops.md` (o que existe) e `runbooks/rb-sentinel-threshold-tuning.md` (limites).
+2. **Olhe o que já há** antes de medir coisa nova: `GET /health/detalhada`, `GET /api/v1/sentinel/metrics`, `<dados>/avisos-do-sistema.jsonl`, `zylos-cli doutor`.
+3. **Regra nova:** um limite tirado do uso normal, severidade e intervalo entre avisos. De fábrica, regra só avisa.
+4. **Causa nova:** uma linha em `PADROES`, com o trecho do erro, a causa e o que fazer em português simples, e se reiniciar ajuda. O teste usa o texto de um erro real.
+5. **Registro:** use `tracing::warn!` ou `error!` no que a pessoa precisa saber. Chave e texto de conversa não entram.
+6. **Conserto:** só reiniciar, e com o sim da pessoa.
 
-## Procedure
-1. **Métricas:** identificar sinais vitais por componente; usar nomes padronizados (`zylos_<component>_<metric>`).
-2. **Alertas:** definir thresholds com base em baseline real; severidade P0-P3; for duration adequado.
-3. **Dashboards:** overview + drill-down; variáveis para filtro; anotações de deploy/incidente.
-4. **Anomalia:** baseline estatística (3σ); correlação automática entre métricas; integração com SOAR WF-003.
-5. **Logs:** estruturados JSON; campos padronizados (timestamp, level, component, trace_id); retenção definida.
-6. **Traces:** OTLP exporter configurado; span por skill execution; sampling rate adequado.
-
-## Pitfalls
-- Alerta sem baseline = falso positivo constante
-- Dashboard sem variáveis = inutilizável em multi-tenant
-- Logs sem trace_id = impossível correlacionar com request
-- Métrica sem unidade = ambígua e perigosa
-- Anomalia sem threshold definido = ruído ignorado
+## Erros comuns
+- Alertar sobre o que passa sozinho (internet, limite de uso, memória por um instante): a pessoa para de ler os avisos.
+- Tratar rotina que nunca rodou como falha: numa instalação nova todas estão assim.
+- Medida sem fonte valendo zero: ela deve ficar ausente.
 
 ## No zylos
 - **Onde o resultado mora:** `EVALUATION.md`, `runbooks/sentinel-aiops.md` e `docs/soar/`.
@@ -52,5 +44,5 @@ Don't use for: escrever runbook de troubleshooting (use runbook-authoring), proj
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
 
-## Verification
-Queries retornam dados; alertas disparam em teste; dashboard renderiza; traces aparecem no collector; logs pesquisáveis.
+## Conferência
+`cargo test -p zylos-sentinel`, `cargo test -p zylos-gateway --lib aiops` e `cargo test -p zylos-gateway --test soar_api` passam. Com o zylos ligado, provoque o problema e confira o aviso.

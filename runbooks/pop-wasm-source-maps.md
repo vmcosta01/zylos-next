@@ -132,3 +132,7 @@ Se upload corromper source maps existentes:
 ---
 
 *Documento gerado conforme skill `pop-author`. Próxima revisão: após primeiro stack trace legível capturado em produção.*
+
+## Ver também
+
+

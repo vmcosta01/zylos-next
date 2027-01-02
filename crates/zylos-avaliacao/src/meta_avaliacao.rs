@@ -17,6 +17,17 @@ pub enum Pulado {
     ValorInvalido,
 }
 
+impl Pulado {
+    fn explicar(self) -> &'static str {
+        match self {
+            Pulado::PoucasAmostras => "só há uma nota, e comparar pede pelo menos duas",
+            Pulado::HumanoConstante => "a pessoa deu a mesma nota a todas as respostas",
+            Pulado::JuizConstante => "o juiz deu a mesma nota a todas as respostas",
+            Pulado::ValorInvalido => "há nota que não é número",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Correlacao {
     pub documento: String,
@@ -296,7 +307,7 @@ impl RelatorioJuiz {
         if !self.pulados.is_empty() {
             texto.push_str("\n## Documentos pulados\n\n");
             for (nome, motivo) in &self.pulados {
-                texto.push_str(&format!("- {}: {:?}\n", nome, motivo));
+                texto.push_str(&format!("- {nome}: {}\n", motivo.explicar()));
             }
         }
         if let Some(v) = self.spearman_medio {

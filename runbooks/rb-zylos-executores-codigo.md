@@ -25,6 +25,7 @@ Escada padrão (`EXECUTORES_PADRAO`): `docker → podman → wasm`. O resultado 
 
 Ferramentas:
 - `codigo.executar` — usa a escada.
+- `codigo.executar_comparado` — prova se um código ficou mais rápido que o original (98.7): mesma escada, 7 a 21 rodadas sorteadas, mesma saída exigida. O tempo é medido por dentro, sem a abertura do contêiner. Código perigoso em qualquer um dos dois lados pede aprovação.
 - `codigo.executar_wasm` — roda um módulo WASI (`_start`) ou uma função exportada; caminho resolvido dentro do espaço (fuga `../` recusada).
 - `codigo.executar_wsl` — usa o WSL direto; efeito "escrita externa", **pede aprovação** (caixa única, [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md)).
 
@@ -273,3 +274,8 @@ O Docker e o nativo passam do limite de 20% que o plano fixou para criar a caixa
 | Item | O que entrega | Onde está no código |
 | --- | --- | --- |
 | 17.13 | Medição da abertura e o fechamento na hora no Docker | `crates/zylos-sandbox/benches/sandbox.rs`, `crates/zylos-sandbox/src/executor_conteiner.rs` |
+
+## Ver também
+
+- [Runbook: o assimilador (zylos-assimilator)](rb-zylos-assimilador.md)
+- [Runbook: mapa de código, LSP, revisão de código, modo programador, code mode (zylos)](rb-zylos-mapa-codigo.md)

@@ -34,7 +34,6 @@
 | zylos-sandbox | — | 8 | 120 | — | 69 | ✅ |
 | zylos-sentinel | 595 | 15 | 60+ | 19 | 18 | ✅ |
 | zylos-triage | 589 | 14 | 55+ | 16 | 19 | ✅ |
-| zylos-mobile | 1266 | 4 | 45+ | 26 | 29 | ✅ |
 | zylos-swarm-orchestrator | 1257 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | zylos-adapters | 1003 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | zylos-evidence-ledger | 961 | ✅ | ✅ | ✅ | ✅ | ✅ |

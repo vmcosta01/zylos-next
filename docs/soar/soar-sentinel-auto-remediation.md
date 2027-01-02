@@ -1,86 +1,57 @@
-# SOAR — Auto-Remediação Gated do Sentinel
+# SOAR: remediação do Sentinel com aprovação
 
-**Versão:** 1.0.0
-**Data:** 2026-11-17
-**Plano Relacionado:** [IMPLEMENTATION_PLAN_FASE11_MEGA.md](../IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.7 T11.7.5
-**POP Relacionado:** [`pop-sentinel-axiom-integration.md`](../../playbooks/pop-sentinel-axiom-integration.md)
-**Runbook Relacionado:** [`rb-sentinel-threshold-tuning.md`](../../runbooks/rb-sentinel-threshold-tuning.md)
-**SOAR Relacionado:** [`soar-production-alerts.md`](soar-incident-notification-workflow.md)
-**Público:** SRE, Tech Lead, On-call
-**Trigger:** Alerta disparado por regra YAML do Sentinel com bloco `remediation`
+**Versão:** 2.0.0 · **Data:** 2027-01-01 · **Código:** `crates/zylos-sentinel/src/remediation.rs`, `apps/zylos-gateway/src/sentinel_runtime.rs`, `apps/zylos-gateway/src/aiops.rs`
 
----
+## 1. Visão geral
 
-## 1. Visão Geral
+Regra do Sentinel com `remediation` cria uma **proposta** (`rem-<n>`) no `RemediationGate`. A proposta vira incidente do SOAR
+(`origem = "sentinela"`), e os playbooks, que são fluxos com gatilho de incidente ([`playbooks/soar/`](../../playbooks/soar/README.md)), cuidam do resto. O
+`soar-zylos-doente` acha a causa, avisa, reinicia sozinho o que travou e pede o sim nos outros casos. Operação: [runbook do Sentinel](../../runbooks/sentinel-aiops.md).
 
-Quando uma regra do Sentinel dispara e possui `remediation`, o `RemediationGate` (`crates/zylos-sentinel/src/remediation.rs`) cria uma **proposta** (`rem-<n>`). O que acontece com ela depende do modo do gate — e **nenhuma ação destrutiva (restart/scale) é executada sem aprovação humana explícita**, em nenhum modo.
+## 2. Ações
 
-Cada transição (proposta, execução, rejeição, expiração) gera um `SoarRemediationEvent` que o gateway converte (`to_soar_event`) em `zylos_soar::ZylosSecurityEvent` (`category = Anomaly`, `source = "zylos-sentinel"`) e envia ao `SoarOrchestrator::process_event` (`apps/zylos-gateway/src/sentinel_runtime.rs`, `OrchestratorForwarder`). A triagem SOAR roteia `High/Anomaly` para *enrich and assign*; `Low` vira *log only*.
+| Na regra | O que faz | Precisa do sim? |
+|---|---|---|
+| `notify-oncall` | abre o incidente; o aviso sai pelo playbook | não |
+| `restart:<serviço>` | reinicia o zylos inteiro, seja qual for o nome escrito, se o daemon ou o app estão por cima | **sempre** |
+| `scale:<serviço>:<n>` | falha com explicação: o zylos roda num computador só | **sempre** |
 
-## 2. Ações Suportadas
+## 3. Modos (`SENTINEL_REMEDIATION_MODE`)
 
-| String YAML | Ação | Destrutiva? |
-|-------------|------|-------------|
-| `restart-<serviço>` / `restart:<serviço>` | `RestartService` | **Sim** |
-| `scale:<serviço>:<réplicas>` | `ScaleReplicas` | **Sim** |
-| `notify-oncall` / `notify-oncall:<canal>` | `NotifyOncall` | Não |
+| Modo | Aviso | Aviso com `gated: true` | Reiniciar |
+|---|---|---|---|
+| `auto` (**padrão**, sem a variável) | sai sozinho, até `max_auto_executions` | espera o sim | espera o sim |
+| `require_approval` | espera o sim | espera o sim | espera o sim |
+| `dry_run` (também para valor inválido) | só registra | só registra | só registra; nem aceita aprovação |
 
-## 3. Modos do Gate (`SENTINEL_REMEDIATION_MODE`)
+Proposta sem resposta vence em 15 minutos (`approval_ttl_secs`). Aprovador vazio dá `400`; proposta que não existe, `404`; já decidida ou vencida, `409`.
 
-| Modo | Notificação não-gated | Notificação `gated: true` | Restart / Scale |
-|------|-----------------------|---------------------------|-----------------|
-| `dry_run` (**padrão**, também para valor inválido) | registra "executaria…" | registra | registra — nunca executa nem aceita aprovação |
-| `require_approval` | pendente → HITL | pendente → HITL | pendente → HITL |
-| `auto` | executa automaticamente até `max_auto_executions` | pendente → HITL | pendente → HITL |
+## 4. Decidir uma proposta
 
-Regras adicionais:
-- Proposta pendente expira após `approval_ttl_secs` (padrão 15 min) → status `expired`.
-- Aprovador vazio → `400`; proposta inexistente → `404`; já decidida/expirada → `409`.
-- Executor padrão do gateway é `LogOnlyExecutor`: mesmo aprovado, **não toca infraestrutura** até que um executor de infra seja plugado explicitamente em código (revisão obrigatória).
-
-## 4. Fluxo
-
-```
-alerta ─▶ propose()
-            ├─ dry_run ──────────────▶ status dry_run ──▶ SOAR (log)
-            ├─ auto + notify não-gated ─▶ execute ─▶ executed/failed ─▶ SOAR
-            └─ demais ───────────────▶ pending_approval ─▶ SOAR (enrich & assign)
-                                             │
-             cockpit (aba Sentinel) / API ◀──┘
-             POST /api/v1/sentinel/remediations/:id/approve {"approver": "..."}
-             POST /api/v1/sentinel/remediations/:id/reject  {"approver": "...", "reason": "..."}
-                                             │
-                                  executed | failed | rejected | expired ─▶ SOAR + auditoria + Axiom
-```
-
-## 5. Procedimento On-call (HITL)
-
-1. Receber o evento SOAR / notificação (`Sentinel: <regra> → <ação>`).
-2. Abrir cockpit → aba **Sentinel** → seção *Remediações (HITL)*; conferir gráfico da métrica (ponto vermelho = anomalia Z-score, linha tracejada = limite).
-3. Validar no Axiom (ver POP §5 Passo 6) se não é falso positivo.
-4. Informar o nome no campo *Aprovador* e clicar **Aprovar** ou **Rejeitar**. Via API:
-   ```bash
-   curl -X POST http://localhost:3000/api/v1/sentinel/remediations/rem-3/approve \
-     -H 'content-type: application/json' -d '{"approver":"oncall-sre"}'
-   ```
-5. Se rejeitado por falso positivo, abrir ciclo de tuning ([`rb-sentinel-threshold-tuning.md`](../../runbooks/rb-sentinel-threshold-tuning.md)).
-
-## 6. Auditoria
-
-`GET /api/v1/sentinel/remediations` retorna `mode`, `proposals` e `audit` (`proposed`, `dry_run`, `approved`, `rejected`, `executed`, `failed`, `expired`, com ator e epoch). Os mesmos estados chegam ao Axiom como `kind = sentinel_remediation`.
-
-## 7. Promoção de Modo (dry_run → require_approval → auto)
-
-| De → Para | Pré-requisito |
-|-----------|---------------|
-| `dry_run` → `require_approval` | ≥7 dias em dry-run com FP rate <5% por regra (consulta Axiom) e on-call treinado neste SOAR |
-| `require_approval` → `auto` | ≥14 dias sem aprovação indevida; apenas notificações não-gated passam a ser automáticas |
-
-Rollback imediato: `SENTINEL_REMEDIATION_MODE=dry_run` + restart do gateway.
-
-## 8. Verificação
+Nas Aprovações do painel, ou pela API:
 
 ```bash
-cargo test -p zylos-sentinel                       # gate: dry-run padrão, destrutivas exigem HITL, TTL, limites
-cargo test -p zylos-gateway --lib sentinel_runtime # HTTP approve/reject, encaminhamento SOAR, dry-run
+curl -X POST http://127.0.0.1:3000/api/v1/sentinel/remediations/rem-3/approve \
+  -H 'content-type: application/json' -d '{"approver":"dona"}'
 ```
+
+Se foi alarme falso, rejeite e [ajuste o limite](../../runbooks/rb-sentinel-threshold-tuning.md).
+
+## 5. Auditoria
+
+`GET /api/v1/sentinel/remediations` devolve `mode`, `proposals` e `audit`, com quem decidiu e quando.
+
+## 6. Conferir
+
+```bash
+cargo test -p zylos-sentinel
+cargo test -p zylos-gateway --lib sentinel_runtime
+cargo test -p zylos-gateway --test soar_api zylos_doente
+```
+
+## Ver também
+
+- [Playbook: Resposta a Anomalias AIOps — Sentinel](../../playbooks/aiops-anomaly-response.md)
+- [Runbook: Sentinel do zylos — AIOps e detecção de anomalias](../../runbooks/sentinel-aiops.md)
+- [SOAR — Incidente → Notificação → Ticket → Documento](soar-incident-notification-workflow.md)
+- [POP — Integração Sentinel → Axiom (Ingestão de Métricas em Tempo Real)](../../playbooks/pop-sentinel-axiom-integration.md)

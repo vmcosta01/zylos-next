@@ -101,3 +101,20 @@ fn acha_os_numeros_do_texto_sem_repetir() {
     let achados: Vec<String> = numeros_em(&texto).iter().map(Numero::formatado).collect();
     assert_eq!(achados, [um, outro]);
 }
+
+#[test]
+fn pasta_fixa_dentro_dos_espacos_nao_repete_o_caso() {
+    let d = tempfile::tempdir().unwrap();
+    let fixa = d.path().join("espacos/bot");
+    std::fs::create_dir_all(&fixa).unwrap();
+    std::fs::write(fixa.join("caso.db"), "").unwrap();
+    let espacos = d.path().join("espacos");
+    assert_eq!(
+        super::bancos_de_caso(&espacos, std::slice::from_ref(&fixa)).len(),
+        1
+    );
+    assert_eq!(
+        super::bancos_de_caso(&d.path().join("outra"), &[fixa]).len(),
+        1
+    );
+}

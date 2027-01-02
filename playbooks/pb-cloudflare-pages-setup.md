@@ -118,3 +118,7 @@ Se deploy em produção causar regressão:
 ---
 
 *Documento gerado conforme skill `playbook-author`. Próxima revisão: após primeiro deploy em produção bem-sucedido.*
+
+## Ver também
+
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md)

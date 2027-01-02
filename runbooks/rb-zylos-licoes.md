@@ -34,3 +34,8 @@ Para levar uma lição a todas as instalações, acrescente em `licoes.toml` por
 `tests/tarefas.txt` tem 20 tarefas escritas por um modelo que não viu os sinais, com a lição esperada
 anotada antes. O teste exige 18. Se mudar os sinais por causa de uma delas, escreva tarefas novas
 para a prova: a mesma lista não mede o que ela ajudou a ajustar.
+
+## Ver também
+
+- [Runbook: Autoaprendizado e Evolução do zylos](rb-zylos-evolucao.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)

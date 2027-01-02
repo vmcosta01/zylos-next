@@ -54,3 +54,15 @@ U+E000 e U+FFFF nas chaves. Para a assinatura, use `cryptography`
 (`Ed25519PublicKey.from_public_bytes(...).verify(...)`) ou `pynacl`.
 
 O binário `zylos-verificar` faz tudo isso, inclusive a assinatura e a troca de chaves.
+
+## Fatos e recibos
+
+Em cada entrada `chamada_ferramenta`, `payload.fato` é o digest do próprio payload sem esse
+campo: `"fato:"` mais o SHA-256 (hex) do JSON canônico de
+`{"tipo": "chamada_ferramenta", "conteudo": <payload sem fato>}`. O recibo da chamada cita o
+mesmo valor. O `zylos-verificar` refaz a conta de todas as entradas que têm o campo; as
+antigas, sem ele, seguem valendo.
+
+`--recibos <arquivo.json>` recebe a resposta de `GET /api/v1/execucoes/:id/recibos` e confere
+se cada recibo aponta para uma entrada com o mesmo fato, a mesma `id_chamada` e a mesma
+`ferramenta`. Ele não confere o HMAC do recibo, que depende da chave da instalação.

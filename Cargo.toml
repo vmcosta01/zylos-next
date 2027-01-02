@@ -67,7 +67,6 @@ members = [
     "crates/zylos-memory-sync",
     "crates/zylos-memory-system",
     "crates/zylos-migracoes",
-    "crates/zylos-mobile",
     "crates/zylos-modelo-falso",
     "crates/zylos-visual-qa",
     "crates/zylos-panel",
@@ -195,6 +194,7 @@ zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-fatos = { path = "crates/zylos-fatos" }
 zylos-panel = { path = "crates/zylos-panel" }
+zylos-medicao = { path = "crates/zylos-medicao" }
 zylos-processos = { path = "crates/zylos-processos" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }

@@ -21,3 +21,7 @@ Liberar uma skill que está em quarentena ou recusá-la, usando só o que o cód
 - Você não sabe se deve liberar ou recusar.
 
 ## 7. Itens cobertos
+
+## Ver também
+
+- [Runbook: skills: criar, instalar, quarentena, assinatura, varredura (zylos)](../runbooks/rb-zylos-skills.md)

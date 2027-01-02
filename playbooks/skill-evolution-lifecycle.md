@@ -129,3 +129,8 @@ Se skill evolvida causa regressão:
 | Versão | Data | Autor | Mudança |
 |--------|------|-------|---------|
 | 1.0 | 2026-11-11 | Implementation Agent | Criação inicial |
+
+## Ver também
+
+- [POP — Validação de Skill Contracts (Procedimento Operacional Padrão)](pop-skill-contract-validation.md)
+- [Runbook: Autoaprendizado e Evolução do zylos](../runbooks/rb-zylos-evolucao.md)

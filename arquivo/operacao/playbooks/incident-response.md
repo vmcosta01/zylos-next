@@ -121,7 +121,7 @@ Próxima atualização: {HH:MM UTC ou "em X minutos"}
 | Gateway indisponível | `runbooks/zylos-gateway.md` §Troubleshooting | <5min |
 | Container órfão/vazamento | `arquivo/operacao/runbooks/zylos-docker.md` §Troubleshooting | <3min |
 | Browser headless travado | `runbooks/zylos-browser.md` §Troubleshooting | <5min |
-| MCP server não responde | `runbooks/zylos-mobile.md` §Troubleshooting | <3min |
+| MCP server não responde | `arquivo/operacao/runbooks/zylos-mobile.md` §Troubleshooting | <3min |
 | OCR falhando | `runbooks/vlm-ocr-sidecar.md` §Troubleshooting | <5min |
 | Sandbox escape suspeito | `specs/SECURITY-MODEL.md` §Incident Response | <10min |
 

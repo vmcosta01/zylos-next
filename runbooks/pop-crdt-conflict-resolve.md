@@ -90,3 +90,8 @@ Cole o texto da versão desejada em modo rascunho e use **Manter local**.
 
 ### Evidência
 `crdt_client_draft_merge_keeps_both_sides` e `crdt_client_keep_local_and_accept_remote` (`apps/zylos-cockpit/src/crdt_client.rs`); `crdt_same_position_conflict_is_deterministic` (`apps/zylos-gateway/tests/crdt_multi_client.rs`).
+
+## Ver também
+
+- [Playbook: CRDT Onboarding (pb-crdt-onboarding)](../playbooks/pb-crdt-onboarding.md)
+- [Runbook: zylos-auth (rb-zylos-auth)](rb-zylos-auth.md)

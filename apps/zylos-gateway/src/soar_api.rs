@@ -52,7 +52,7 @@ pub const EVIDENCIA_EXECUCAO: &str = "soar_execucao";
 pub const EVIDENCIA_ACAO: &str = "soar_acao";
 
 /// Os playbooks de exemplo (21.7), embutidos no binário.
-pub const MODELOS: [(&str, &str); 4] = [
+pub const MODELOS: [(&str, &str); 5] = [
     (
         "soar-alerta-de-saude",
         include_str!("../../../playbooks/soar/alerta-de-saude.json"),
@@ -68,6 +68,10 @@ pub const MODELOS: [(&str, &str); 4] = [
     (
         "soar-site-fora-do-ar",
         include_str!("../../../playbooks/soar/site-fora-do-ar.json"),
+    ),
+    (
+        "soar-zylos-doente",
+        include_str!("../../../playbooks/soar/zylos-doente.json"),
     ),
 ];
 
@@ -585,7 +589,12 @@ impl crate::sentinel_runtime::SoarForwarder for ParaIncidentes {
 pub fn e_acao(nome: &str) -> bool {
     matches!(
         nome,
-        "soar.avisar" | "soar.revogar_segredo" | "soar.abrir_issue"
+        "soar.avisar"
+            | "soar.revogar_segredo"
+            | "soar.abrir_issue"
+            | "soar.diagnosticar"
+            | "soar.reiniciar_zylos"
+            | "soar.reiniciar_travado"
     )
 }
 
@@ -653,6 +662,27 @@ pub async fn rodar_acao(
             }
             abrir_issue(st, tenant, args).await
         }
+        "soar.diagnosticar" | "soar.reiniciar_zylos" | "soar.reiniciar_travado"
+            if tenant != TENANT_LOCAL =>
+        {
+            Err(format!(
+                "{nome} cuida da instalação: só vale para o tenant local"
+            ))
+        }
+        "soar.diagnosticar" => {
+            let minutos = args["minutos"].as_i64().unwrap_or(30).clamp(1, 24 * 60);
+            Ok(crate::aiops::diagnosticar(st, minutos).await)
+        }
+        "soar.reiniciar_zylos" => {
+            if !aprovado_antes(st, tenant, humanos, true).await {
+                return Err(
+                    "soar.reiniciar_zylos precisa de um bloco humano aprovado antes dele".into(),
+                );
+            }
+            crate::aiops::reiniciar_em_seguida()
+        }
+        // Sem bloco humano: a própria ação confere que algo travou e o limite de vezes.
+        "soar.reiniciar_travado" => crate::aiops::reiniciar_travado(st).await,
         outro => Err(format!("ação do SOAR desconhecida: {outro}")),
     }?;
     let ev = evidencia(
@@ -698,7 +728,11 @@ async fn barrar_saida(st: &ExecucoesState, tenant: &str, textos: &[&str]) -> Res
 }
 
 /// `soar.avisar {texto, chat?}`: manda no Telegram configurado (`ZYLOS_TELEGRAM_*`).
-async fn avisar(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<Value, String> {
+pub(crate) async fn avisar(
+    st: &ExecucoesState,
+    tenant: &str,
+    args: &Value,
+) -> Result<Value, String> {
     let texto = args["texto"]
         .as_str()
         .filter(|t| !t.trim().is_empty())

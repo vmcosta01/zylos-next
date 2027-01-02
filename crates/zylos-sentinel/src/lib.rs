@@ -21,6 +21,7 @@ pub mod honesto;
 pub mod marcador;
 pub mod metrics;
 pub mod remediation;
+pub mod sonda;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};

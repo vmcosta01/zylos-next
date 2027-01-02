@@ -143,3 +143,8 @@ Agentes de linha de comando de terceiros (Claude Code, Codex ou qualquer program
 | Item | O que entrega | Onde está no código |
 |---|---|---|
 | 76.9 | Terminal que sabe quando o comando acabou, em que pasta está e se deu certo | `crates/zylos-terminais/src/comando.rs` |
+
+## Ver também
+
+- [RB-zylos-egress: Runbook Operacional](rb-zylos-egress.md)
+- [Runbook: checkpoints, voltar atrás, retomar depois de queda, entrega sem duplicar, laço do agente que trava ou promete e não faz (zylos)](rb-zylos-retomada.md)

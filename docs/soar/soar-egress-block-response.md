@@ -122,3 +122,7 @@ destino antes de tentar de novo.
 - `crates/zylos-egress/src/recibo.rs` — `antes_de_enviar`, `Consentimento`, `LivroArquivo`, cadeia de recibos
 - `crates/zylos-egress/src/mascara.rs` — máscara `[[CPF_1]]` antes do provedor, desmascarar só na máquina
 - `crates/zylos-audit-log` — registro de ações com hash de argumentos
+
+## Ver também
+
+- [PB-002: Gerenciamento de Regras de Egress](../../playbooks/pb-egress-rules-management.md)

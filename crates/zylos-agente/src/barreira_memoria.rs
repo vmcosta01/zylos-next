@@ -128,8 +128,14 @@ pub fn depois(
         .iter()
         .map(|i| {
             let data = i["criada_em"].as_str().unwrap_or_default();
+            let marca = i["marca"].as_str().unwrap_or_default();
+            let prefixo = if marca.is_empty() {
+                String::new()
+            } else {
+                format!("[{marca}] ")
+            };
             format!(
-                "- {} ({}, id {})",
+                "- {prefixo}{} ({}, id {})",
                 i["texto"].as_str().unwrap_or_default(),
                 data.get(..10).unwrap_or(data),
                 i["id"].as_str().unwrap_or_default()
@@ -144,9 +150,26 @@ pub fn depois(
         ids.len(),
         ids.join(", ")
     ));
+    let fontes: Vec<&Value> = saida
+        .dados
+        .as_ref()
+        .and_then(|d| d.get("fontes"))
+        .and_then(Value::as_array)
+        .map(|f| {
+            let marcas: Vec<&str> = liberados
+                .iter()
+                .filter_map(|i| i["marca"].as_str())
+                .collect();
+            f.iter()
+                .filter(|fonte| fonte["marca"].as_str().is_some_and(|m| marcas.contains(&m)))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Saida::texto(linhas.join("\n")).com_dados(json!({
         "itens": liberados,
         "retidos": ids,
+        "marcas": "opcional",
+        "fontes": fontes,
     })))
 }
 
@@ -191,6 +214,18 @@ mod testes {
             {"id": "2", "texto": "a reunião do B é na sexta", "criada_em": "2026-12-01T11:00:00Z", "etiquetas": ["escopo:projeto:b"]},
             {"id": "3", "texto": "nota do dono no cockpit", "criada_em": "2026-12-01T12:00:00Z", "etiquetas": []}
         ]);
+        // O retido também não sai pelas fontes, que a resposta mostra no fim.
+        let mut marcados = itens.clone();
+        for i in marcados.as_array_mut().unwrap() {
+            i["marca"] = json!(format!("c-{}", i["id"].as_str().unwrap()));
+        }
+        let mut com_fontes = busca(marcados.clone()).unwrap();
+        com_fontes.dados.as_mut().unwrap()["fontes"] = marcados;
+        let s = depois(BUSCAR, Ok(com_fontes), Some("projeto:b")).unwrap();
+        assert!(texto(&s).contains("[c-2] a reunião do B"));
+        let d = s.dados.unwrap();
+        assert_eq!(d["marcas"], "opcional");
+        assert!(!d.to_string().contains("50 mil") && d["fontes"][0]["marca"] == "c-2");
         let s = depois(BUSCAR, busca(itens.clone()), Some("projeto:b")).unwrap();
         let t = texto(&s);
         assert!(t.contains("reunião do B"));

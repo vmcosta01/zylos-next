@@ -1704,7 +1704,9 @@ impl Controle {
                     self.ainda_liberado(&p.execucao).map_err(|r| r.erro)
                 };
                 seguir().map_err(Recusa::negada)?;
-                self.enviar_entrada(p, "digitar", || m.digitar(texto, &seguir))?;
+                self.enviar_entrada(p, "digitar", || {
+                    self.digitar_conferindo(&foco, texto, &seguir, prazo)
+                })?;
                 std::thread::sleep(Duration::from_millis(300));
                 let lido = self.reler_digitado(&foco, texto, prazo);
                 let n = texto.chars().count();
@@ -2031,6 +2033,140 @@ impl Controle {
         )
     }
 
+    /// Digita por trechos e relê cada um. Com o PC muito ocupado, o programa pode trocar uma
+    /// letra pela seguinte (343): só nesse caso o trecho é corrigido aqui, antes do próximo e
+    /// antes do Enter. Onde não dá para reler, o resto vai direto.
+    fn digitar_conferindo(
+        &self,
+        janela: &Janela,
+        texto: &str,
+        seguir: &dyn Fn() -> Result<(), String>,
+        prazo: &Prazo,
+    ) -> Result<(), FalhaEntrada> {
+        let mut resto = texto;
+        while !resto.is_empty() {
+            let (trecho, depois) = resto.split_at(fim_do_trecho(resto));
+            self.mais_texto(texto, resto, trecho, seguir)?;
+            resto = depois;
+            if trecho.contains(char::is_control) {
+                continue;
+            }
+            let mut lido = self.reler_digitado(janela, trecho, prazo);
+            if lido == Relido::Diferente {
+                lido = self.corrigir_trecho(janela, trecho, seguir, prazo)?;
+            }
+            match lido {
+                Relido::Confere => {}
+                // A releitura do fim avisa.
+                _ if resto.is_empty() => {}
+                Relido::Diferente => {
+                    return Err(FalhaEntrada::incerto(
+                        "uma letra saiu trocada e não deu para corrigir; o resto do texto não \
+                         foi digitado",
+                    ))
+                }
+                Relido::SemLeitura => return self.mais_texto(texto, resto, resto, seguir),
+            }
+        }
+        Ok(())
+    }
+
+    /// Manda `trecho`, o começo do que falta de `texto`. Depois do primeiro, uma parada nunca
+    /// é "nada saiu".
+    fn mais_texto(
+        &self,
+        texto: &str,
+        resto: &str,
+        trecho: &str,
+        seguir: &dyn Fn() -> Result<(), String>,
+    ) -> Result<(), FalhaEntrada> {
+        let ja = texto.chars().count() - resto.chars().count();
+        self.maquina.digitar(trecho, seguir).map_err(|e| {
+            if ja == 0 {
+                e
+            } else {
+                FalhaEntrada::incerto(format!(
+                    "depois de {ja} caracteres já digitados: {}",
+                    e.erro
+                ))
+            }
+        })
+    }
+
+    /// Apaga da primeira letra trocada até o fim do trecho e redigita devagar.
+    /// `SemLeitura` = a diferença não é troca de letra; `Diferente` = é, mas a correção não
+    /// coube no prazo ou saiu errada nas duas tentativas.
+    fn corrigir_trecho(
+        &self,
+        janela: &Janela,
+        trecho: &str,
+        seguir: &dyn Fn() -> Result<(), String>,
+        prazo: &Prazo,
+    ) -> Result<Relido, FalhaEntrada> {
+        let m = &self.maquina;
+        let seguir = || seguir().map_err(FalhaEntrada::incerto);
+        // Um pouco mais que o trecho, para ver se só ele foi apagado.
+        let quantos = trecho.encode_utf16().count() + 20;
+        for pausa in [60, 150] {
+            let pausa = Duration::from_millis(pausa);
+            let Some(campo) = m.antes_do_cursor(janela, quantos) else {
+                return Ok(Relido::SemLeitura);
+            };
+            let Some(certas) = letras_antes_da_troca(trecho, &campo) else {
+                return Ok(Relido::SemLeitura);
+            };
+            let refazer: Vec<char> = trecho.chars().skip(certas).collect();
+            let custo = (pausa + Duration::from_millis(100)) * refazer.len() as u32;
+            if prazo.falta() < custo + Duration::from_secs(10) {
+                return Ok(Relido::Diferente);
+            }
+            // Só a conta: o texto não vai para o log.
+            tracing::info!(
+                letras = refazer.len(),
+                "uma letra saiu trocada; apagando e redigitando"
+            );
+            for _ in &refazer {
+                seguir()?;
+                m.tecla("backspace", &[])
+                    .map_err(|e| FalhaEntrada::incerto(e.erro))?;
+            }
+            let tamanho = campo.chars().count();
+            let ficou: String = campo.chars().take(tamanho - refazer.len()).collect();
+            // Leitura menor que o pedido chegou ao começo do campo: não há nada antes dela.
+            let inteiro = campo.encode_utf16().count() < quantos;
+            if !self.campo_ficou(janela, quantos, &ficou, inteiro) {
+                return Err(FalhaEntrada::incerto(
+                    "uma letra saiu trocada e, ao apagar para corrigir, o campo não ficou como \
+                     esperado",
+                ));
+            }
+            for letra in refazer {
+                m.digitar(letra.encode_utf8(&mut [0; 4]), &|| {
+                    seguir().map_err(|e| e.erro)
+                })
+                .map_err(|e| FalhaEntrada::incerto(e.erro))?;
+                std::thread::sleep(pausa);
+            }
+            if self.reler_digitado(janela, trecho, prazo) == Relido::Confere {
+                return Ok(Relido::Confere);
+            }
+        }
+        Ok(Relido::Diferente)
+    }
+
+    /// Antes do cursor sobrou só `ficou`? Com `inteiro` falso, a leitura agora alcança mais
+    /// texto de antes, e basta terminar com ele.
+    fn campo_ficou(&self, janela: &Janela, quantos: usize, ficou: &str, inteiro: bool) -> bool {
+        for _ in 0..10 {
+            match self.maquina.antes_do_cursor(janela, quantos) {
+                Some(c) if c == ficou || (!inteiro && c.ends_with(ficou)) => return true,
+                Some(_) => std::thread::sleep(Duration::from_millis(200)),
+                None => return false,
+            }
+        }
+        false
+    }
+
     /// Relê no campo o que acabou de ser digitado, dando um tempo para o programa mostrar.
     fn reler_digitado(&self, janela: &Janela, texto: &str, prazo: &Prazo) -> Relido {
         // Uma folga: o programa pode contar a quebra de linha como dois caracteres.
@@ -2235,12 +2371,7 @@ fn comparar_digitado(texto: &str, campo: &str) -> Relido {
     let limpo = |s: &str| -> String {
         s.chars()
             .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
-            .map(|c| match c {
-                '\u{a0}' => ' ',
-                '“' | '”' => '"',
-                '‘' | '’' => '\'',
-                _ => c,
-            })
+            .map(letra_comum)
             .collect()
     };
     let (esperado, campo) = (limpo(texto), limpo(campo));
@@ -2254,6 +2385,49 @@ fn comparar_digitado(texto: &str, campo: &str) -> Relido {
     } else {
         Relido::Diferente
     }
+}
+
+fn letra_comum(c: char) -> char {
+    match c {
+        '\u{a0}' => ' ',
+        '“' | '”' => '"',
+        '‘' | '’' => '\'',
+        _ => c,
+    }
+}
+
+/// Onde termina, em bytes, o próximo trecho a digitar e reler: uma quebra de linha ou Tab
+/// sozinha, ou até 100 letras, de preferência no fim de uma palavra.
+fn fim_do_trecho(texto: &str) -> usize {
+    let controle = texto.starts_with(char::is_control);
+    for (n, (i, c)) in texto.char_indices().enumerate() {
+        if c.is_control() != controle || n == 100 {
+            return i;
+        }
+        if n >= 60 && c == ' ' {
+            return i + 1;
+        }
+    }
+    texto.len()
+}
+
+/// Quantas letras do trecho saíram certas antes da primeira trocada. Só vale quando o campo
+/// termina com o mesmo número de letras e cada errada é uma das que vinham logo depois no
+/// trecho (343); com outra diferença, `None`: aquele texto pode não ser o que foi digitado.
+fn letras_antes_da_troca(trecho: &str, campo: &str) -> Option<usize> {
+    let trecho: Vec<char> = trecho.chars().map(letra_comum).collect();
+    let campo: Vec<char> = campo.chars().map(letra_comum).collect();
+    let fim = campo.get(campo.len().checked_sub(trecho.len())?..)?;
+    let mut primeira = None;
+    for (i, (certa, lida)) in trecho.iter().zip(fim).enumerate() {
+        if certa != lida {
+            if !trecho.iter().skip(i + 1).take(8).any(|c| c == lida) {
+                return None;
+            }
+            primeira.get_or_insert(i);
+        }
+    }
+    primeira
 }
 
 /// Esconde o alvo mostrado à pessoa em qualquer saída do clique.
@@ -2675,6 +2849,11 @@ mod tests {
         colado: Mutex<Option<String>>,
         /// O que o campo mostra antes do cursor (`None` = não dá para ler).
         no_campo: Mutex<Option<String>>,
+        /// Com texto, o campo guarda o que foi digitado, como um editor de verdade.
+        editor: Mutex<Option<String>>,
+        /// Na próxima vez que o primeiro for digitado, sai o segundo.
+        trocas: Mutex<Vec<(&'static str, &'static str)>>,
+        backspace_falha: std::sync::atomic::AtomicBool,
     }
 
     impl Maquina for Falsa {
@@ -2796,7 +2975,11 @@ mod tests {
                 Err(FalhaEntrada::incerto("parou"))
             }
         }
-        fn antes_do_cursor(&self, _: &Janela, _: usize) -> Option<String> {
+        fn antes_do_cursor(&self, _: &Janela, quantos: usize) -> Option<String> {
+            if let Some(e) = &*self.editor.lock().unwrap() {
+                let pular = e.chars().count().saturating_sub(quantos);
+                return Some(e.chars().skip(pular).collect());
+            }
             self.no_campo.lock().unwrap().clone()
         }
         fn digitar(
@@ -2806,6 +2989,16 @@ mod tests {
         ) -> Result<(), FalhaEntrada> {
             seguir().map_err(FalhaEntrada::nao_enviado)?;
             self.feitos.lock().unwrap().push(format!("digitar {t}"));
+            if let Some(e) = &mut *self.editor.lock().unwrap() {
+                let mut trocas = self.trocas.lock().unwrap();
+                match trocas.iter().position(|(certo, _)| t.contains(certo)) {
+                    Some(i) => {
+                        let (certo, saiu) = trocas.remove(i);
+                        e.push_str(&t.replacen(certo, saiu, 1));
+                    }
+                    None => e.push_str(t),
+                }
+            }
             self.falha.lock().unwrap().take().map_or(Ok(()), |estado| {
                 Err(FalhaEntrada {
                     erro: "falha de teste".into(),
@@ -2818,6 +3011,11 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("tecla {}+{t}", m.join("+")));
+            if t == "backspace" && !self.backspace_falha.load(Ordering::SeqCst) {
+                if let Some(e) = &mut *self.editor.lock().unwrap() {
+                    e.pop();
+                }
+            }
             if t == "c" {
                 if let Some(s) = self.selecao.lock().unwrap().clone() {
                     self.area_escrever(&s).unwrap();
@@ -4054,6 +4252,91 @@ mod tests {
             .unwrap();
         *m.no_campo.lock().unwrap() = Some("mais".into());
         digitar("mais").await.unwrap();
+    }
+
+    /// 343: com o PC muito ocupado, "O canteiro" saía "O aanteiro".
+    #[tokio::test]
+    async fn letra_trocada_e_corrigida_sem_mexer_no_que_ja_estava_no_campo() {
+        let (c, m, _, _d) = montar(false, true);
+        let digitar = |texto: String| {
+            let c = c.clone();
+            async move {
+                c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": texto})))
+                    .await
+            }
+        };
+        let apagadas = || {
+            let mut feitos = m.feitos.lock().unwrap();
+            let n = feitos.iter().filter(|f| f.contains("backspace")).count();
+            feitos.clear();
+            n
+        };
+        *m.editor.lock().unwrap() = Some("Já estava. ".into());
+        // A troca está no segundo trecho: o primeiro fica como está.
+        let texto = format!("{}O canteiro.\nfim", "Uma frase comum. ".repeat(4));
+        *m.trocas.lock().unwrap() = vec![("O canteiro", "O aanteiro")];
+        let v = digitar(texto.clone()).await.unwrap();
+        assert_eq!(v["dados"]["rastro"]["relido"], "confere");
+        assert_eq!(
+            m.editor.lock().unwrap().as_deref(),
+            Some(format!("Já estava. {texto}").as_str())
+        );
+        assert_eq!(apagadas(), "canteiro.".len());
+
+        // Outra diferença pode ser texto da pessoa ou do programa: não apaga nada.
+        *m.trocas.lock().unwrap() = vec![("mudas", "MUDAS")];
+        let v = digitar("sete mudas".into()).await.unwrap();
+        assert_eq!(v["dados"]["rastro"]["relido"], "diferente");
+        assert_eq!(apagadas(), 0);
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+
+        // Trocou de novo nas duas tentativas: para antes do Enter.
+        *m.trocas.lock().unwrap() = vec![("casa", "aasa"), ("c", "a"), ("c", "a")];
+        let e = digitar("casa\n".into()).await.unwrap_err();
+        assert!(e.erro.contains("não deu para corrigir"), "{}", e.erro);
+        assert!(m
+            .editor
+            .lock()
+            .unwrap()
+            .as_deref()
+            .unwrap()
+            .ends_with("aasa"));
+        c.atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+
+        // O apagar não pegou: para e avisa, sem escrever por cima.
+        m.backspace_falha.store(true, Ordering::SeqCst);
+        *m.trocas.lock().unwrap() = vec![("ca", "aa")];
+        let e = digitar("casa\n".into()).await.unwrap_err();
+        assert!(e.erro.contains("INCERTO"), "{}", e.erro);
+        assert!(m
+            .editor
+            .lock()
+            .unwrap()
+            .as_deref()
+            .unwrap()
+            .ends_with("aasa"));
+    }
+
+    #[test]
+    fn so_troca_por_letra_que_vinha_depois_e_corrigida() {
+        for (trecho, campo, esperado) in [
+            ("O canteiro", "antes. O aanteiro", Some(2)),
+            ("O canteiro", "O canteiro", None),
+            ("abc", "bbc", Some(0)),
+            ("abc", "aaa", None),
+            ("abc", "bc", None),
+            ("abc", "a", None),
+        ] {
+            assert_eq!(letras_antes_da_troca(trecho, campo), esperado, "{campo:?}");
+        }
+        assert_eq!(fim_do_trecho("\r\nabc"), 2);
+        assert_eq!(fim_do_trecho("abc\n"), 3);
+        assert_eq!(fim_do_trecho(&"é".repeat(150)), 200);
+        assert_eq!(fim_do_trecho(&"abcd ".repeat(30)), 65);
     }
 
     #[tokio::test]
