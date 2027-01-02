@@ -248,7 +248,7 @@ async fn fato_que_os_registros_nao_trazem_sai_como_nao_achei() {
     let (e, ultimo) = perguntar(quando, vec![], falas, None).await;
     assert!(ultimo.contains("[origem da resposta]"), "{ultimo}");
     let r = e.resposta.unwrap();
-    assert!(r.starts_with("Não achei a resposta nos registros"), "{r}");
+    assert!(r.starts_with("Não achei a resposta onde procurei"), "{r}");
     assert!(r.ends_with("\n\n> Foi assinado em 2019."), "{r}");
     // Trouxe outra coisa, e o segundo modelo diz que a resposta não está lá.
     for (j, nao_achou) in [("nao_esta", true), ("confirma", false)] {
@@ -314,4 +314,97 @@ async fn outro_valor_com_outras_palavras_so_vira_aviso_se_o_segundo_modelo_confi
         let r = e.resposta.unwrap();
         assert!(r.starts_with(REAJUSTE[2]) && !r.contains("Aviso"), "{r}");
     }
+}
+
+const PAGINA: &str = "A tarifa do ônibus passou a custar R$ 5,20 em janeiro, segundo a prefeitura.";
+
+/// `web.ler` que devolve sempre a mesma página.
+struct Pagina(Perfil);
+
+#[async_trait]
+impl Ferramenta for Pagina {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto(PAGINA).com_dados(json!({"url": URL, "titulo": "Tarifa"})))
+    }
+}
+
+const URL: &str = "https://exemplo.test/tarifa-do-onibus-municipal-em-janeiro-de-2027";
+
+/// O bot lê a página e responde `falas`.
+async fn ler_e_responder(tarefa: &str, falas: Vec<RespostaConversa>) -> (Execucao, String) {
+    let mut r = Registro::com_embutidas();
+    let esquema = json!({"type": "object", "properties": {"url": {"type": "string"}}});
+    r.registrar(Pagina(Perfil::novo("web.ler", "lê", esquema, Efeito::Rede)))
+        .unwrap();
+    let mut ler = busca();
+    ler.chamadas[0].nome = "web.ler".into();
+    ler.chamadas[0].argumentos = json!({"url": URL});
+    let mut todas = vec![ler];
+    todas.extend(falas);
+    let modelo = Arc::new(Roteiro {
+        falas: Mutex::new(todas.into()),
+        ultimo: Mutex::default(),
+    });
+    let pedido = PedidoExecucao {
+        bot: "ana".into(),
+        sistema: "teste".into(),
+        tarefa: tarefa.into(),
+        historico: vec![],
+        limites: Limites::default(),
+        aprovacao: SecaoAprovacao::default(),
+        conversa_id: None,
+        espaco_modo: Default::default(),
+    };
+    let e = Agente::novo(modelo.clone(), r)
+        .executar(pedido, CancellationToken::new())
+        .await;
+    let ultimo = modelo.ultimo.lock().unwrap().clone();
+    (e, ultimo)
+}
+
+#[tokio::test]
+async fn resposta_tirada_da_internet_sai_com_o_endereco_inteiro() {
+    let m = zylos_agente::origens::marca(URL, PAGINA);
+    let fala = texto(&format!("A tarifa custa R$ 5,20. [{m}]"));
+    let (e, _) = ler_e_responder("quanto custa a tarifa?", vec![fala]).await;
+    let r = e.resposta.unwrap();
+    assert!(r.contains("A tarifa custa R$ 5,20. [1]"), "{r}");
+    assert!(r.contains(URL) && r.contains("De onde veio:"), "{r}");
+    assert!(!r.contains("Aviso"), "{r}");
+}
+
+#[tokio::test]
+async fn numero_que_a_pagina_nao_traz_volta_ao_modelo() {
+    let m = zylos_agente::origens::marca(URL, PAGINA);
+    let errada = texto(&format!("A tarifa custa R$ 6,90. [{m}]"));
+    let certa = texto(&format!("A tarifa custa R$ 5,20. [{m}]"));
+    let (e, ultimo) = ler_e_responder("quanto custa a tarifa?", vec![errada, certa]).await;
+    assert!(ultimo.contains("[origem da resposta]"), "{ultimo}");
+    assert!(e.resposta.unwrap().contains("5,20. [1]"));
+}
+
+#[tokio::test]
+async fn pergunta_de_fato_sem_citacao_volta_e_outro_pedido_nao() {
+    let sem = || texto("A tarifa subiu e custa R$ 6,90 agora.");
+    let (e, ultimo) = ler_e_responder("quanto custa a tarifa?", vec![sem(), sem()]).await;
+    assert!(ultimo.contains("[origem da resposta]"), "{ultimo}");
+    let r = e.resposta.unwrap();
+    assert!(r.contains("Aviso") && r.contains("6,90"), "{r}");
+    let (e, _) = ler_e_responder("escreva um texto sobre o ônibus", vec![sem()]).await;
+    assert!(!e.resposta.unwrap().contains("Aviso"));
+}
+
+#[tokio::test]
+async fn marca_de_pagina_nao_vai_para_os_argumentos_de_outra_ferramenta() {
+    let m = zylos_agente::origens::marca(URL, PAGINA);
+    let mut outra = busca();
+    outra.chamadas[0].id = "c2".into();
+    outra.chamadas[0].nome = "web.ler".into();
+    outra.chamadas[0].argumentos = json!({"url": format!("{URL} [{m}]")});
+    let (e, _) = ler_e_responder("resuma a página", vec![outra, texto("Pronto.")]).await;
+    let passos = serde_json::to_string(&e.passos).unwrap();
+    assert!(!passos.contains(&format!("{URL} [")), "{passos}");
 }
