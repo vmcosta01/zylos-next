@@ -157,6 +157,22 @@ pub enum RastrosAcao {
         #[arg(long)]
         aceitar_erros: bool,
     },
+    /// Aulas para o modelo pequeno, só das tarefas que o professor passa e ele não (F109.3):
+    /// grava `aulas.jsonl`, `prova.json` e `fora.json` na pasta
+    Aulas {
+        /// Uma tentativa por linha: {"tarefa", "origem": "publica|inventada|pessoal",
+        /// "quem": "professor|aluno", "passou": true|false, "execucao": "<id>"}
+        tentativas: std::path::PathBuf,
+        /// Pasta de saída
+        #[arg(long, default_value = "aulas")]
+        saida: std::path::PathBuf,
+        /// Fração das tarefas guardada para prova, sem aula (0 a 0,5)
+        #[arg(long, default_value = "0.3")]
+        prova: f64,
+        /// Semente do sorteio da prova
+        #[arg(long, default_value = "")]
+        semente: String,
+    },
 }
 
 /// Uma linha JSON por exemplo.
@@ -873,6 +889,52 @@ pub async fn rastros(base: &str, json_saida: bool, acao: RastrosAcao) -> Result<
                     n("validacao"),
                     saida.display(),
                     n("descartadas")
+                );
+            }
+        }
+        RastrosAcao::Aulas {
+            tentativas,
+            saida,
+            prova,
+            semente,
+        } => {
+            let texto = std::fs::read_to_string(&tentativas)
+                .with_context(|| format!("não consegui ler {}", tentativas.display()))?;
+            let linhas = texto
+                .lines()
+                .enumerate()
+                .filter(|(_, l)| !l.trim().is_empty())
+                .map(|(i, l)| {
+                    serde_json::from_str(l).with_context(|| format!("linha {} inválida", i + 1))
+                })
+                .collect::<Result<Vec<Value>>>()?;
+            let v = post(
+                base,
+                "trajetorias/aulas",
+                &serde_json::json!({"tentativas": linhas, "prova": prova, "semente": semente}),
+            )
+            .await?;
+            std::fs::create_dir_all(&saida)?;
+            std::fs::write(saida.join("aulas.jsonl"), jsonl(&v["treino"]))?;
+            for nome in ["prova", "fora"] {
+                std::fs::write(
+                    saida.join(format!("{nome}.json")),
+                    serde_json::to_string_pretty(&v[nome])?,
+                )?;
+            }
+            let n = |k: &str| v[k].as_array().map_or(0, Vec::len);
+            if json_saida {
+                println!(
+                    "{}",
+                    serde_json::json!({"aulas": n("treino"), "prova": v["prova"], "fora": v["fora"]})
+                );
+            } else {
+                println!(
+                    "{} aula(s) em {}; {} tarefa(s) guardada(s) para prova; {} ficaram de fora (motivos em fora.json)",
+                    n("treino"),
+                    saida.display(),
+                    n("prova"),
+                    n("fora")
                 );
             }
         }

@@ -277,13 +277,13 @@ pub fn exportar_decisor(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{Limites, PedidoExecucao};
     use zylos_pensar::bots::SecaoAprovacao;
     use zylos_pensar::conversa::ChamadaFerramenta;
 
-    fn exec(id: &str) -> Execucao {
+    pub(crate) fn exec(id: &str) -> Execucao {
         let mut e = Execucao::nova(PedidoExecucao {
             bot: "pesquisa".into(),
             sistema: "Você pesquisa.".into(),

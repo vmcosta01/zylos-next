@@ -40,6 +40,7 @@ pub mod sigilo;
 pub mod sse;
 pub mod supervisao;
 pub mod texto;
+mod travada;
 
 pub use conferir_chaves::conferir_chaves;
 /// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
@@ -83,6 +84,12 @@ pub fn casa_zylos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         .filter(|s| !s.trim().is_empty())
         .map(|c| PathBuf::from(c).join(".zylos"))
         .unwrap_or_else(|| PathBuf::from(".zylos"))
+}
+
+/// A resposta que trava repetindo é interrompida, a não ser com
+/// `ZYLOS_PENSAR_PARAR_REPETICAO=0`.
+pub(crate) fn parar_repeticao() -> bool {
+    std::env::var("ZYLOS_PENSAR_PARAR_REPETICAO").map_or(true, |v| v.trim() != "0")
 }
 
 /// Onde ficam as coisas.

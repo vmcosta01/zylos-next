@@ -118,6 +118,7 @@ pub mod minificar;
 pub mod modelo_economico;
 pub mod modo_direto;
 pub mod modos;
+pub mod momentos;
 pub mod nao_duravel;
 pub mod objetivo;
 pub mod observacoes;
@@ -232,6 +233,10 @@ pub const LIMITE_VAZIAS: u32 = 1;
 /// saída antes de desistir (F39.3).
 pub const LIMITE_TRUNCADAS: u32 = 2;
 
+/// Quantas vezes o laço avisa o modelo que o texto travou repetindo antes de trocar de modelo
+/// ou desistir (F109.1).
+pub const LIMITE_TRAVADAS: u32 = 1;
+
 /// Voltas extras que o laço dá só para entregar orientações que chegaram no fim (F39.12).
 pub const MAX_VOLTAS_ORIENTACAO: u32 = 20;
 
@@ -245,6 +250,11 @@ const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada 
      tamanho de saída. Não repita o que já escreveu, menos a última linha, que ficou pela metade: \
      recomece por ela, inteira, e siga de onde parou de forma mais curta, sem título de \
      continuação. Ou use uma ferramenta para fazer o trabalho em partes.";
+
+const AVISO_TRAVADA: &str = "[aviso do zylos] Sua última resposta foi interrompida porque ficou \
+     repetindo o mesmo trecho, e foi descartada. Não recomece pelo mesmo caminho: decida com o \
+     que já sabe e responda de forma curta. Se a repetição é o que foi pedido, grave o texto num \
+     arquivo com uma ferramenta.";
 
 /// Até este tamanho, uma frase cortada logo no começo pode sair da resposta (324).
 const FRASE_CORTADA_CURTA: usize = 200;
@@ -3756,6 +3766,9 @@ impl Agente {
                     "a resposta foi cortada no limite de tamanho de saída \
                      {LIMITE_TRUNCADAS} vezes seguidas, mesmo depois do aviso"
                 ),
+                MotivoFim::TextoRepetido => "o modelo travou repetindo o mesmo trecho, mesmo \
+                     depois do aviso; tente outro modelo ou um pedido menor"
+                    .to_string(),
                 _ => "falhou".to_string(),
             });
         }
@@ -3837,6 +3850,7 @@ impl Agente {
         }
         let mut vazias = 0u32;
         let mut truncadas = 0u32;
+        let mut travadas = 0u32;
         // F39.12: voltas extras só para entregar orientações que chegaram no fim.
         let mut voltas_orientacao = 0u32;
         // Texto das respostas cortadas, para a resposta final não perder o começo (F39.3).
@@ -4293,6 +4307,32 @@ impl Agente {
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
+            // F109.1: o texto que travou repetindo sai da conversa (relido, ele puxa o modelo de
+            // volta para a mesma repetição). Um aviso, depois outro modelo, se houver.
+            if resposta.chamadas.is_empty() && resposta.motivo_parada == MotivoParada::TextoRepetido
+            {
+                e.mensagens.pop();
+                e.mensagens.push(Mensagem::Assistente {
+                    partes: vec![Parte::texto(
+                        "(resposta interrompida: repetia o mesmo trecho)",
+                    )],
+                    chamadas: vec![],
+                });
+                travadas += 1;
+                if travadas <= LIMITE_TRAVADAS
+                    || self.reagir_ao_modelo(e, &cerebro_volta, "travada", travadas)
+                {
+                    e.mensagens.push(Mensagem::usuario(AVISO_TRAVADA));
+                    continue;
+                }
+                if !cortado.trim().is_empty() {
+                    e.resposta = Some(std::mem::take(&mut cortado));
+                }
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::TextoRepetido)
+                    .await;
+            }
+
             // F39.3: resposta cortada no limite de saída não é resposta final. O raciocínio
             // parcial (sem assinatura) sai da conversa, porque o provedor o recusaria de volta;
             // o modelo é avisado até LIMITE_TRUNCADAS vezes e depois a execução falha.
@@ -4365,6 +4405,9 @@ impl Agente {
             if resposta.chamadas.is_empty() && !cortado.is_empty() {
                 texto = emendar(&std::mem::take(&mut cortado), &texto);
                 truncadas = 0;
+            }
+            if resposta.chamadas.is_empty() {
+                travadas = 0;
             }
             if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
                 // F25.1l: antes de aceitar "terminei", roda os testes se houve edição.
@@ -4993,6 +5036,7 @@ impl Agente {
             e.continuacoes_gancho = 0;
             // F39.3: um corte depois de voltar a usar ferramentas é um corte novo.
             truncadas = 0;
+            travadas = 0;
             cortado.clear();
 
             if Self::passou_do_orcamento(e) {

@@ -217,6 +217,7 @@ ZYLOS_PACIENCIA_COTA_S limite, tempo ou quantidade
 ZYLOS_PACIENCIA_PROVEDOR_S limite, tempo ou quantidade
 ZYLOS_PASTAS_APROVADAS pasta ou arquivo que o zylos usa
 ZYLOS_PASTAS_DESCARTAVEIS pasta ou arquivo que o zylos usa
+ZYLOS_PENSAR_PARAR_REPETICAO já nasce ligada; a variável desliga ou ajusta
 ZYLOS_PENSAR_TEMPO_LIMITE_S limite, tempo ou quantidade
 ZYLOS_PENSAR_TETO_RESPOSTA_MB limite, tempo ou quantidade
 ZYLOS_PERSONALITIES_DB pasta ou arquivo que o zylos usa

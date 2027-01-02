@@ -2925,3 +2925,15 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
+
+## F109. Lições do Nanbeige4.3 e do Inkling 2 Mini (aprovada pelo Victor em 2027-01-02, 3 itens, ~7 dias)
+
+Vem da leitura do Nanbeige4.3 (arXiv 2612.22025), da ficha e do código do Inkling 2 Mini e da prova dos dois contra o nosso Qwen4. Nenhum dos dois entra no lugar dele. Só fica ligado o que mostrar ganho, e nada aqui mexe nos pesos do Qwen4: o treino continua esperando o motor ficar rápido.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 109.1 | **Parar a resposta que trava repetindo.** O zylos percebe, enquanto a resposta chega, que o modelo ficou no mesmo trecho; para de ler, avisa o modelo uma vez e, se travar de novo, troca de modelo ou termina dizendo por quê. Argumento de ferramenta fica de fora. Aceite: num conjunto de respostas diferente do usado para criar o detector, nenhuma certa é cortada, as travadas são pegas e o texto poupado é contado. | P1 | 2 |
+| 109.2 | **Medir o raciocínio devolvido ao Qwen4.** A 80.8 desligou isso para todos com uma medição feita no GPT Astra; a ficha do Qwen4 recomenda ligado. Aceite: 20 tarefas de vários passos, porque as da 104.1 são de um passo só, três vezes com e três sem; só liga para o Qwen4 se o ganho passar da variação entre as repetições, sem perder acertos. | P1 | 2 |
+| 109.3 | **Escolher as aulas pelos momentos certos.** Das execuções gravadas saem o erro de ferramenta e o conserto, a repetição e a saída dela, o plano e o encerramento. Aceite: só entram tarefas com teste automático que o professor passa e o Qwen4 não; nada com dados do Victor nem de clientes; uma parte fica guardada para prova. Reforça 68.11 e 84.4. | P1 | 3 |

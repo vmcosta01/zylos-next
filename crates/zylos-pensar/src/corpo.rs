@@ -53,8 +53,20 @@ pub(crate) async fn ler_ate(
     resp: &mut reqwest::Response,
     teto: usize,
 ) -> Result<(String, bool), reqwest::Error> {
+    ler_ate_parar(resp, teto, |_| false)
+        .await
+        .map(|(t, passou, _)| (t, passou))
+}
+
+/// Como [`ler_ate`], mas `parar` vê cada pedaço e pode encerrar a leitura (o último valor
+/// devolvido diz se encerrou).
+async fn ler_ate_parar(
+    resp: &mut reqwest::Response,
+    teto: usize,
+    mut parar: impl FnMut(&[u8]) -> bool,
+) -> Result<(String, bool, bool), reqwest::Error> {
     let mut buf: Vec<u8> = Vec::new();
-    let mut passou = false;
+    let (mut passou, mut parou) = (false, false);
     while let Some(pedaco) = resp.chunk().await? {
         let cabe = teto - buf.len();
         if pedaco.len() > cabe {
@@ -63,8 +75,12 @@ pub(crate) async fn ler_ate(
             break;
         }
         buf.extend_from_slice(&pedaco);
+        if parar(&pedaco) {
+            parou = true;
+            break;
+        }
     }
-    Ok((String::from_utf8_lossy(&buf).into_owned(), passou))
+    Ok((String::from_utf8_lossy(&buf).into_owned(), passou, parou))
 }
 
 /// Lê a resposta de um provedor: corpo de erro só até [`TETO_ERRO`] (o trecho do erro só
@@ -74,16 +90,28 @@ pub(crate) async fn ler_resposta(
     resp: &mut reqwest::Response,
     sucesso: bool,
 ) -> Result<String, Falha> {
+    ler_resposta_ate(resp, sucesso, |_| false)
+        .await
+        .map(|(t, _)| t)
+}
+
+/// Como [`ler_resposta`], mas `parar` vê cada pedaço do corpo de sucesso e pode encerrar a
+/// leitura no meio; o segundo valor diz se encerrou.
+pub(crate) async fn ler_resposta_ate(
+    resp: &mut reqwest::Response,
+    sucesso: bool,
+    parar: impl FnMut(&[u8]) -> bool,
+) -> Result<(String, bool), Falha> {
     if !sucesso {
         return ler_ate(resp, TETO_ERRO)
             .await
-            .map(|(t, _)| t)
+            .map(|(t, _)| (t, false))
             .map_err(Falha::Rede);
     }
     let teto = teto_resposta();
-    match ler_ate(resp, teto).await {
-        Ok((_, true)) => Err(Falha::Grande(teto / 1024 / 1024)),
-        Ok((t, false)) => Ok(t),
+    match ler_ate_parar(resp, teto, parar).await {
+        Ok((_, true, _)) => Err(Falha::Grande(teto / 1024 / 1024)),
+        Ok((t, false, parou)) => Ok((t, parou)),
         Err(e) => Err(Falha::Rede(e)),
     }
 }
