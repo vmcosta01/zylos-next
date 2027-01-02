@@ -6,6 +6,8 @@
 use crate::dispositivo::{parte_citada, texto_vigente, Parte};
 use crate::extrair::{extrair_citacoes, Tipo};
 use crate::verificar::{verificar, Acervo, Item, Veredito};
+use regex::{Captures, Regex};
+use std::sync::OnceLock;
 
 /// Artigo maior que isto vai só com a parte citada, ou cortado.
 const MAX_ARTIGO: usize = 5_000;
@@ -21,9 +23,55 @@ pub struct Lei {
     pub aviso: Option<String>,
 }
 
+/// O número do artigo, com ordinal e letra: `5º`, `1.015-A`.
+const NUMERO: &str = r"\d+(?:\.\d{3})*[ºo°]?(?:-[a-z]\b)?";
+/// Inciso, parágrafo, alínea ou caput, como a pessoa digita.
+const PARTE: &str = r"(?:(?:inc(?:iso)?s?\b\.?|par[aá]grafo|par\.|§)\s*(?:[uú]nico\b|\d+[ºo°]?|[ivxlc]+\b)|al[ií]nea\s+[a-z]\b|caput\b|[ivxl][ivxlc]*\b)";
+
+/// Ajeita a citação digitada às pressas ("art 5 inciso xxxv cf") para a forma que
+/// `extrair_citacoes` lê. Só no pedido: a conferência da peça julga o texto como está.
+fn ajeitar(texto: &str) -> String {
+    static RE: OnceLock<Option<[Regex; 3]>> = OnceLock::new();
+    let feitas = RE.get_or_init(|| {
+        Some([
+            Regex::new(&format!(r"(?i)\b(art(?:igo)?\.?\s*{NUMERO})((?:\s*,\s*|\s+){PARTE})+")).ok()?,
+            Regex::new(&format!(r"(?i)(?:\s*,\s*|\s+)({PARTE})")).ok()?,
+            Regex::new(&format!(
+                r"(?i)\b(art(?:igo)?s?\.?\s*{NUMERO}(?:(?:\s*,\s*|\s+e\s+){NUMERO})*(?:,\s*{PARTE})*),?\s+((?:CRFB|CF|CLT|LGPD|LINDB|LEP|constitui[cç][aã]o)|(?:N?CPC|CC|CPPM|CPM|CPP|CP|CTN|CDC|ECA|c[oó]digo\s+(?:de\s+)?(?:civil|penal|processo|defesa)))\b"
+            ))
+            .ok()?,
+        ])
+    });
+    let Some([com_partes, parte, sem_ligacao]) = feitas else {
+        return texto.to_string();
+    };
+    let com_virgulas = com_partes.replace_all(texto, |c: &Captures| {
+        let (tudo, artigo) = (&c[0], &c[1]);
+        let partes = parte.replace_all(&tudo[artigo.len()..], ", $1");
+        format!("{artigo}{partes}")
+    });
+    let ligada = sem_ligacao.replace_all(&com_virgulas, |c: &Captures| {
+        let fim = c.get(0).map_or(0, |m| m.end());
+        let depois = com_virgulas[fim..].trim_start_matches([',', ' ']);
+        // Em "art. 341, CF, art. 5º" a sigla é do artigo seguinte.
+        if depois
+            .get(..3)
+            .is_some_and(|d| d.eq_ignore_ascii_case("art"))
+        {
+            return c[0].to_string();
+        }
+        let norma = c[2].to_lowercase();
+        let feminina = ["cf", "crfb", "clt", "lgpd", "lindb", "lep", "consti"]
+            .iter()
+            .any(|n| norma.starts_with(n));
+        format!("{} {} {}", &c[1], if feminina { "da" } else { "do" }, &c[2])
+    });
+    ligada.into_owned()
+}
+
 /// O pedido cita artigo ou súmula?
 pub fn cita(texto: &str) -> bool {
-    extrair_citacoes(texto)
+    extrair_citacoes(&ajeitar(texto))
         .iter()
         .any(|c| c.tipo != Tipo::Generica)
 }
@@ -51,7 +99,7 @@ pub fn texto_do_artigo(item: &Item, acervo: &Acervo) -> Option<String> {
 /// O que o acervo diz de cada artigo e súmula do texto, sem repetir.
 pub fn leis(texto: &str, acervo: &Acervo) -> Vec<Lei> {
     let mut saida: Vec<Lei> = Vec::new();
-    for item in verificar(texto, acervo).itens {
+    for item in verificar(&ajeitar(texto), acervo).itens {
         if item.citacao.tipo == Tipo::Generica {
             continue;
         }
@@ -130,7 +178,7 @@ pub fn bloco(leis: &[Lei]) -> Option<String> {
 /// O aviso para quando não há acervo nenhum.
 pub fn bloco_sem_acervo(texto: &str) -> Option<String> {
     let mut leis: Vec<Lei> = Vec::new();
-    for c in extrair_citacoes(texto) {
+    for c in extrair_citacoes(&ajeitar(texto)) {
         if c.tipo != Tipo::Generica && !leis.iter().any(|l| l.citacao == c.texto) {
             leis.push(Lei {
                 citacao: c.texto,
@@ -161,6 +209,34 @@ mod testes {
             ),
             ("constituicao-federal", vec![("5", grande.as_str())]),
         ])
+    }
+
+    #[test]
+    fn citacao_digitada_as_pressas() {
+        for (digitado, lido) in [
+            ("artigo 5 inciso xxxv da cf", "artigo 5, inciso xxxv da cf"),
+            ("art 5 § 1 inciso ii do cpc", "art 5, § 1, inciso ii do cpc"),
+            ("art 5 xxxv cf", "art 5, xxxv da cf"),
+            ("art 341 cpc", "art 341 do cpc"),
+            ("arts 335 e 336 cpc", "arts 335 e 336 do cpc"),
+            ("art. 5º, XXXV, CF", "art. 5º, XXXV da CF"),
+            ("art 186 cc", "art 186 do cc"),
+            ("art 186 codigo civil", "art 186 do codigo civil"),
+            ("art. 1.015-A CPC", "art. 1.015-A do CPC"),
+        ] {
+            assert_eq!(ajeitar(digitado), lido);
+            assert!(cita(digitado), "{digitado}");
+        }
+        for igual in [
+            "art. 341 do CPC",
+            "arts. 335 e 336 do CPC",
+            "art. 5º, XXXV, da CF",
+            "art. 3º e depois o CPC",
+            "CPC, art. 341, CF, art. 5º",
+            "parte 5 cc",
+        ] {
+            assert_eq!(ajeitar(igual), igual);
+        }
     }
 
     #[test]
