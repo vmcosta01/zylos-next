@@ -743,6 +743,7 @@ pub(crate) async fn rodar_agente(
     // A execução herda o nível da cadeia de gatilhos por evento, para o `TaskCompleted`
     // do fim carregar o nível certo (0 fora de gatilho por evento). Não é subagente:
     // fica sem pai.
+    let de_fora = p["texto_de_fora"] == true || zylos_fluxos::gatilhos::leva_dado_de_fora(&tarefa);
     let inicio = Inicio {
         vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento,
@@ -757,7 +758,9 @@ pub(crate) async fn rodar_agente(
         sistema: None,
         cliente: crate::execucoes_api::DoCliente {
             nota_sistema: (p["sozinho"] == true).then(|| AVISO_SOZINHO.to_string()),
-            plateia: if p["sozinho"] == true {
+            // Texto de fora não passa pelo preparo: as escolhas que o modelo tirasse dele iriam
+            // para as instruções do bot.
+            plateia: if p["sozinho"] == true && !de_fora {
                 zylos_agente::preparo::Plateia::Ninguem
             } else {
                 zylos_agente::preparo::Plateia::Fora
