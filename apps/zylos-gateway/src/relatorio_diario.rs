@@ -1,7 +1,7 @@
 //! 101.4: o relatório diário único. Uma vez por dia, mesmo quando está tudo bem, diz se o zylos
-//! está de pé, se a cópia de segurança saiu, que mensagem ficou sem resposta e que serviço
-//! parou de responder. Montado por código, sem modelo. O que não deu para conferir aparece como
-//! "não conferido", nunca como certo.
+//! está de pé, o que ele consertou sozinho (F100), se a cópia de segurança saiu, que mensagem ficou
+//! sem resposta e que serviço parou de responder. Montado por código, sem modelo. O que não deu
+//! para conferir aparece como "não conferido", nunca como certo.
 //!
 //! Sai junto com o resumo da manhã (ver `resumo_manha::relogio`), num aviso só; com o resumo
 //! desligado, sai sozinho na mesma hora. O último fica em `relatorio_diario.json` e aparece no
@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use zylos_agente::{EstadoExecucao, Execucao};
 use zylos_sentinel::{HealthCheck, Severity};
 
+use crate::aiops::Cuidados;
 use crate::conferir_servicos::{Servico, Situacao};
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{eh_tenant_da_instalacao, Identidade};
@@ -109,6 +110,31 @@ fn parte_do_zylos(
             Severity::Healthy => {}
             Severity::Warning => p.nao_conferido.push(format!("{nome} não rodou")),
             _ => p.atencao.push(format!("{nome} parou ou reprovou")),
+        }
+    }
+    p
+}
+
+/// O que o agente que cuida do zylos (F100) fez e achou. `None` quando ele está desligado.
+fn parte_dos_cuidados(c: Option<Result<Cuidados, String>>, fuso: FixedOffset) -> Parte {
+    let mut p = Parte::nova("Cuidados do zylos");
+    let hora = |em: DateTime<Utc>| em.with_timezone(&fuso).format("%d/%m às %H:%M").to_string();
+    match c {
+        None => p
+            .nao_conferido
+            .push("o agente que cuida do zylos está desligado".into()),
+        Some(Err(_)) => p
+            .nao_conferido
+            .push("não consegui ler o registro dos reinícios e problemas".into()),
+        Some(Ok(c)) => {
+            for (em, causa) in c.reinicios {
+                p.atencao
+                    .push(format!("reiniciei sozinho em {}. Causa: {causa}", hora(em)));
+            }
+            for (em, causa) in c.problemas {
+                p.atencao
+                    .push(format!("achei um problema em {}: {causa}", hora(em)));
+            }
         }
     }
     p
@@ -206,6 +232,7 @@ fn parte_dos_servicos(servicos: Vec<Servico>) -> Parte {
 /// Confere tudo agora, guarda para o painel e devolve o texto.
 pub(crate) async fn fazer(st: &ExecucoesState, agora: DateTime<FixedOffset>) -> String {
     let utc = agora.with_timezone(&Utc);
+    let (fuso, soar) = (*agora.offset(), st.clone());
     let locais = tokio::task::spawn_blocking(move || {
         let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
         let (bancos, pasta_ilegivel) = crate::saude::bancos_da_pasta(&casa);
@@ -227,7 +254,12 @@ pub(crate) async fn fazer(st: &ExecucoesState, agora: DateTime<FixedOffset>) -> 
                 utc,
             )
         });
-        [zylos, parte_da_copia(copia.as_ref())]
+        let cuidados = crate::aiops::cuidados_do_dia(&soar.areas.soar, utc);
+        [
+            zylos,
+            parte_dos_cuidados(cuidados, fuso),
+            parte_da_copia(copia.as_ref()),
+        ]
     });
     let (locais, servicos) = tokio::join!(locais, crate::conferir_servicos::conferir(st));
     let execucoes: Vec<Execucao> = st
@@ -242,14 +274,14 @@ pub(crate) async fn fazer(st: &ExecucoesState, agora: DateTime<FixedOffset>) -> 
         Ok(p) => Vec::from(p),
         Err(_) => vec![Parte {
             nao_conferido: vec!["a conferência parou no meio".into()],
-            ..Parte::nova("Funcionamento e cópia de segurança")
+            ..Parte::nova("Funcionamento, cuidados e cópia de segurança")
         }],
     };
     partes.push(parte_das_mensagens(
         crate::mensagens_abertas::sem_resposta(),
         crate::nao_lidas::nao_entregues(),
         &paradas(&execucoes, utc),
-        *agora.offset(),
+        fuso,
     ));
     partes.push(parte_dos_servicos(servicos));
     let texto = montar(&partes);
@@ -323,6 +355,8 @@ mod testes {
     fn o_que_nao_deu_para_conferir_nunca_sai_como_certo() {
         for p in [
             parte_da_copia(None),
+            parte_dos_cuidados(None, fuso()),
+            parte_dos_cuidados(Some(Err("x".into())), fuso()),
             parte_das_mensagens(Err("disco".into()), 0, &[], fuso()),
             parte_dos_servicos(vec![]),
             parte_dos_servicos(vec![Servico {
@@ -348,6 +382,11 @@ mod testes {
             conversa: "42".into(),
             desde: 1_800_000_000,
         };
+        let em = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let cuidados = Cuidados {
+            reinicios: vec![(em, "travou".into())],
+            problemas: vec![(em, "falta espaço".into())],
+        };
         let t = montar(&[
             parte_do_zylos(
                 &BTreeMap::from([("execucoes.db".into(), "erro: x".into())]),
@@ -357,15 +396,18 @@ mod testes {
                     vigia(Severity::Critical, "verificacao_parou"),
                 )]),
             ),
+            parte_dos_cuidados(Some(Ok(cuidados)), fuso()),
             parte_da_copia(Some(&vigia(Severity::Critical, "verificacao_parou"))),
             parte_das_mensagens(Ok(vec![aberta]), 2, &[], fuso()),
             parte_dos_servicos(vec![servico]),
         ]);
         assert_eq!(
             t,
-            "Relatório do zylos: 6 pontos pedem atenção.\n\nPede atenção\n\
+            "Relatório do zylos: 8 pontos pedem atenção.\n\nPede atenção\n\
              - Funcionamento: o arquivo de dados execucoes.db não abriu\n\
              - Funcionamento: a vigia de segurança parou ou reprovou\n\
+             - Cuidados do zylos: reiniciei sozinho em 15/01 às 05:00. Causa: travou\n\
+             - Cuidados do zylos: achei um problema em 15/01 às 05:00: falta espaço\n\
              - Cópia de segurança: a última está atrasada\n\
              - Mensagens: uma no telegram de 15/01 às 05:00 ficou sem resposta\n\
              - Mensagens: 2 respostas ficaram prontas e não chegaram ao canal\n\
