@@ -9,7 +9,10 @@ description = "Lê PDF em Rust puro (F94.1): texto com a posição de cada trech
 [dependencies]
 flate2 = "1"
 hayro = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 memchr = "2"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+tempfile = "3"
 unicode-normalization = "0.1"
 
 [lints]

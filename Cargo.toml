@@ -278,6 +278,11 @@ opt-level = 3
 # Os núcleos de conta que o zylos-rag dá ao tract (`nucleos_tract.rs`).
 [profile.dev.package.zylos-rag]
 opt-level = 3
+# Limpar a foto de uma página são dezenas de contas por ponto, em 8 milhões de pontos (F114).
+[profile.dev.package.zylos-pdf]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
 # O reconhecedor de fala: sem otimizar, leva mais tempo que o próprio áudio.
 [profile.dev.package.tinyasr]
 opt-level = 3

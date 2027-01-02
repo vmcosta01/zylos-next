@@ -128,6 +128,8 @@ impl Tela {
         // Imagem mais nítida que a folha: cada ponto é a média dos que cabem nele.
         let vezes = (volta.determinant().abs().sqrt().ceil() as u32).clamp(1, 4);
         let passo = 1.0 / f64::from(vezes);
+        // Menos nítida: repetir os pontos dela faz degraus que o OCR lê como outra letra.
+        let menor = volta.determinant().abs() < 0.9;
         for y in ate(r.y0.floor(), altura)..ate(r.y1.ceil(), altura) {
             for x in ate(r.x0.floor(), largura)..ate(r.x1.ceil(), largura) {
                 let (mut soma, mut n) = ([0u32; 3], 0);
@@ -138,7 +140,11 @@ impl Tela {
                     if p.x < 0.0 || p.y < 0.0 || p.x >= l || p.y >= a {
                         continue;
                     }
-                    let cor = ler(p.y as usize * lados.0 as usize + p.x as usize);
+                    let cor = if menor {
+                        entre_pontos(lados, p, &ler)
+                    } else {
+                        ler(p.y as usize * lados.0 as usize + p.x as usize)
+                    };
                     for (s, c) in soma.iter_mut().zip(cor) {
                         *s += u32::from(c);
                     }
@@ -185,6 +191,23 @@ impl Tela {
             ),
         }
     }
+}
+
+/// A cor no lugar `p` da imagem, misturada a dos quatro pontos em volta.
+fn entre_pontos(lados: (u32, u32), p: Point, ler: impl Fn(usize) -> [u8; 3]) -> [u8; 3] {
+    let perto = |v: f64, lado: u32| {
+        let v = (v - 0.5).clamp(0.0, f64::from(lado - 1));
+        let i = v as usize;
+        (i, (i + 1).min(lado as usize - 1), v.fract())
+    };
+    let ((x0, x1, fx), (y0, y1, fy)) = (perto(p.x, lados.0), perto(p.y, lados.1));
+    let [a, b, c, d] = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+        .map(|(x, y)| ler(y * lados.0 as usize + x).map(f64::from));
+    [0, 1, 2].map(|k| {
+        let cima = a[k] * (1.0 - fx) + b[k] * fx;
+        let baixo = c[k] * (1.0 - fx) + d[k] * fx;
+        (cima * (1.0 - fy) + baixo * fy).round() as u8
+    })
 }
 
 fn valor(dados: &[u8], i: usize) -> u8 {

@@ -5,6 +5,9 @@ mod achar;
 pub mod bomba;
 mod captura;
 mod corrido;
+mod limpeza;
+pub mod modelo;
+pub mod ocr;
 mod sobras;
 
 use std::any::Any;

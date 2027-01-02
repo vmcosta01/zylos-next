@@ -19897,7 +19897,10 @@ version = "1.0.0"
 dependencies = [
  "flate2",
  "hayro",
+ "image",
  "memchr",
+ "sysinfo",
+ "tempfile",
  "unicode-normalization",
 ]
 

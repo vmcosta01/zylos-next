@@ -7,11 +7,14 @@ PDF em Rust puro (F94.1), sem o Poppler: o texto com a posição de cada trecho,
 ## O que tem dentro
 
 - `bomba`: Mede quanto um PDF vira ao ser aberto, sem guardar nada: as bibliotecas expandem os blocos comprimidos sem limite, e um arquivo pequeno pode encher a memória (F69.2).
+- `ocr`: Lê as páginas escaneadas com o `tesseract` do próprio computador (F114.1 e F114.2), e as que ele leu mal com um modelo, se houver um (F114.4).
+- `modelo`: Modelo de leitura no próprio computador, para a página que o tesseract leu mal (F114.4).
 
 ## Testar
 
 ```sh
 cargo test -p zylos-pdf
+ZYLOS_EXIGE_OCR=1 cargo test -p zylos-pdf --test leitura   # com o tesseract de verdade
 ```
 
 ## Documentos
