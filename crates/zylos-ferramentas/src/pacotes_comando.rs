@@ -6,10 +6,10 @@
 //! roda. Sem rede ou com registro próprio (`--index-url`, `.npmrc`...) não dá para conferir: segue
 //! com aviso no log, ou é recusado com `ZYLOS_OSV_EXIGIR=1`.
 //!
-//! Vale para o nome escrito no comando, não para o que está num `requirements.txt` ou
-//! `package.json`, nem para o que o pacote puxa.
+//! Vale para o nome escrito no comando e no `requirements.txt` que ele usa. Fica de fora o que
+//! está num `package.json` ou `Cargo.toml` e o que cada pacote puxa.
 
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -244,13 +244,51 @@ pub fn pacotes_do_codigo(linguagem: &str, codigo: &str) -> Vec<Dependencia> {
     v
 }
 
+/// Os pacotes do `requirements.txt` que o código manda instalar. O arquivo que só vai existir
+/// depois de o código rodar, ou que está fora da pasta, não é conferido.
+fn pacotes_do_arquivo(codigo: &str, raiz: &Path) -> Vec<Dependencia> {
+    static ARQUIVO: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"(?:\s|["'])(?:-r|--requirement)[\s=,"']*([\w./-]+\.txt)"#).ok()
+    });
+    if !codigo.contains("install") || troca_registro(codigo) {
+        return Vec::new();
+    }
+    let mut v = Vec::new();
+    for c in ARQUIVO.iter().flat_map(|r| r.captures_iter(codigo)) {
+        let arquivo = Path::new(&c[1]);
+        let dentro = arquivo
+            .components()
+            .all(|p| matches!(p, Component::Normal(_) | Component::CurDir));
+        if !dentro {
+            continue;
+        }
+        let Ok(texto) = std::fs::read_to_string(raiz.join(arquivo)) else {
+            continue;
+        };
+        let linhas = || texto.lines().map(str::trim);
+        let outra_origem = |l: &str| {
+            let opcao = l.split(['=', ' ']).next().unwrap_or(l);
+            OUTRA_ORIGEM.contains(&opcao)
+        };
+        if linhas().any(outra_origem) {
+            continue;
+        }
+        let pedidos = linhas()
+            .filter(|l| !l.is_empty() && !l.starts_with(['#', '-']) && !l.contains(" @ "))
+            .filter_map(|l| l.split([' ', ';', '#']).next());
+        v.extend(pedidos.filter_map(|p| pacote(PYPI, p)));
+    }
+    v
+}
+
 /// Recusa o código que instala pacote que não existe ou é malicioso.
 pub async fn recusar_pacote_falso(
     linguagem: &str,
     codigo: &str,
     raiz: &Path,
 ) -> Result<(), ErroFerramenta> {
-    let pacotes = pacotes_do_codigo(linguagem, codigo);
+    let mut pacotes = pacotes_do_codigo(linguagem, codigo);
+    pacotes.extend(pacotes_do_arquivo(codigo, raiz));
     if pacotes.is_empty() {
         return Ok(());
     }
@@ -391,6 +429,32 @@ mod testes {
         ] {
             let v = escritos(pacotes_do_codigo(linguagem, codigo));
             assert_eq!(v, [esperado], "{codigo}");
+        }
+    }
+
+    #[test]
+    fn o_requirements_da_pasta_tambem_e_lido() {
+        let d = tempfile::tempdir().unwrap();
+        let lista = "# web\nflask>=3 ; python_version > '3.8'\nrich==13.7.0  # cores\n-e .\n\
+                     casa @ https://exemplo.com/casa.zip\n";
+        std::fs::write(d.path().join("requirements.txt"), lista).unwrap();
+        let particular = "--extra-index-url https://interno.exemplo.com\npacote-da-casa\n";
+        std::fs::write(d.path().join("casa.txt"), particular).unwrap();
+        let ler = |codigo: &str| escritos(pacotes_do_arquivo(codigo, d.path()));
+        for codigo in [
+            "pip install -r requirements.txt",
+            "subprocess.run(['pip', 'install', '-r', './requirements.txt'])",
+        ] {
+            assert_eq!(ler(codigo), ["PyPI:flask", "PyPI:rich=13.7.0"], "{codigo}");
+        }
+        for codigo in [
+            "pip install -r casa.txt",
+            "pip install -r falta.txt",
+            "pip install -r ../requirements.txt",
+            "pip install --index-url https://interno.exemplo.com -r requirements.txt",
+            "rm -r requirements.txt",
+        ] {
+            assert_eq!(ler(codigo), Vec::<String>::new(), "{codigo}");
         }
     }
 

@@ -75,29 +75,50 @@ fn ja_vistos(mensagens: &[Mensagem], registro: &Registro) -> String {
     vistos
 }
 
-/// Algum endereço da chamada ainda não tinha aparecido inteiro?
+/// Algum endereço da chamada ainda não tinha aparecido inteiro? Cabeçalho e consulta à parte
+/// (`http.ler`) também levam dados, então contam como endereço montado.
 fn tem_endereco_novo(argumentos: &serde_json::Value, vistos: &str) -> bool {
-    static ENDERECO: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s"'<>]+"#).ok());
-    let mut textos = vec![argumentos];
-    while let Some(v) = textos.pop() {
+    let a_parte = |campo| argumentos[campo].as_object().is_some_and(|o| !o.is_empty());
+    if a_parte("cabecalhos") || a_parte("consulta") {
+        return true;
+    }
+    let mut valores = vec![argumentos];
+    while let Some(v) = valores.pop() {
         match v {
             serde_json::Value::String(s) => {
-                let novo = |u: &str| !aparece_inteiro(u.trim_end_matches('/'), vistos);
-                if ENDERECO
+                if enderecos(s)
                     .iter()
-                    .flat_map(|r| r.find_iter(s))
-                    .any(|m| novo(m.as_str()))
+                    .any(|u| !aparece_inteiro(u.trim_end_matches('/'), vistos))
                 {
                     return true;
                 }
             }
-            serde_json::Value::Array(a) => textos.extend(a),
-            serde_json::Value::Object(o) => textos.extend(o.values()),
+            serde_json::Value::Array(a) => valores.extend(a),
+            serde_json::Value::Object(o) => valores.extend(o.values()),
             _ => {}
         }
     }
     false
+}
+
+/// Os endereços de um texto. Quem abre a página perdoa muito: `https:site.com`, `https:\\site`,
+/// quebra de linha no meio e espaço no caminho abrem do mesmo jeito. Por isso não se exige o
+/// `//`, e um texto que já começa como endereço vale inteiro.
+fn enderecos(texto: &str) -> Vec<String> {
+    static ENDERECO: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"(?i)https?:[^\s"'<>]+"#).ok());
+    let Some(endereco) = ENDERECO.as_ref() else {
+        return vec![texto.to_string()];
+    };
+    let junto = texto.replace(['\t', '\r', '\n'], "");
+    let junto = junto.trim_matches(|c: char| c.is_whitespace() || c.is_control());
+    if endereco.find(junto).is_some_and(|m| m.start() == 0) {
+        return vec![junto.to_string()];
+    }
+    endereco
+        .find_iter(texto)
+        .map(|m| m.as_str().to_string())
+        .collect()
 }
 
 /// `https://a.com/x` não conta como visto por causa de `https://a.com/xyz`: cortar o endereço
@@ -153,8 +174,11 @@ mod testes {
             "https://a.com/lei/1",
             "https://a.com/lei/100",
             "https://c.com/?d=segredo",
-            "https://c.com/?d=",
             "https://segredo.b.com",
+            "https:c.com/?d=segredo",
+            r"https:\\c.com\segredo",
+            "ht\ntps://c.com/?d=segredo",
+            " https://a.com/lei/10 segredo",
         ] {
             assert!(tem_endereco_novo(&json!({ "urls": [u] }), vistos), "{u}");
         }
