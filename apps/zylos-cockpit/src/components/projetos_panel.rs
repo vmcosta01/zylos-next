@@ -268,6 +268,16 @@ pub struct Botao {
     pub recomendada: bool,
 }
 
+/// O nome que a pessoa deu ao projeto; sem ele (projeto antigo), o da pasta.
+pub(crate) fn titulo_do_projeto(p: &Value) -> String {
+    let titulo = txt(&p["titulo"]);
+    if titulo.is_empty() {
+        txt(&p["nome"])
+    } else {
+        titulo
+    }
+}
+
 /// Os botões do cartão; a recomendada leva ★ no rótulo.
 pub fn botoes_do_cartao(c: &Value) -> Vec<Botao> {
     let rec = c["recomendada"].as_u64().unwrap_or(0) as usize;
@@ -947,10 +957,13 @@ pub fn PainelProjetos() -> impl IntoView {
                         let classe = if b.recomendada { "btn btn-sm btn-primary" } else { "btn btn-sm" };
                         let i = b.indice;
                         view! {
-                            <button class=classe title=b.consequencia prop:disabled=move || ocupado.get()
-                                on:click=move |_| acao(format!("/cartoes/{id}/escolher"), json!({"opcao": i}))>
-                                {b.rotulo}
-                            </button>
+                            <li>
+                                <button class=classe prop:disabled=move || ocupado.get()
+                                    on:click=move |_| acao(format!("/cartoes/{id}/escolher"), json!({"opcao": i}))>
+                                    {b.rotulo}
+                                </button>
+                                <span class="muted">{b.consequencia}</span>
+                            </li>
                         }
                     })
                     .collect_view();
@@ -962,8 +975,8 @@ pub fn PainelProjetos() -> impl IntoView {
                             <span class="badge">{crate::t!("sem volta: o agente espera", "cannot be undone: the agent waits")}</span>
                         })}
                         {(!txt(&c["motivo"]).is_empty()).then(|| view! { <span class="muted">{txt(&c["motivo"])}</span> })}
+                        <ul class="projeto-opcoes">{botoes}</ul>
                         <div class="timeline-row">
-                            {botoes}
                             <button class="btn btn-sm btn-ghost" prop:disabled=move || ocupado.get()
                                 title={crate::t!("A pergunta deixou de importar", "The question no longer matters")}
                                 on:click=move |_| acao(format!("/cartoes/{id}/fechar"), json!({}))>
@@ -1115,7 +1128,7 @@ pub fn PainelProjetos() -> impl IntoView {
                         view! {
                             <button class="run-item" class:selecionada=move || aberto.get().as_deref() == Some(n2.as_str())
                                 on:click=move |_| abrir(nome.clone())>
-                                <strong>{txt(&p["nome"])}</strong>
+                                <strong>{titulo_do_projeto(&p)}</strong>
                                 <span class="muted">{txt(&p["missao"])}</span>
                                 {selo_do_projeto(&p).map(|s| view! { <span class="badge projeto-estado-voce">{s}</span> })}
                             </button>
@@ -1134,7 +1147,9 @@ pub fn PainelProjetos() -> impl IntoView {
                     </div>
                 })}
                 {move || aberto.get().map(|n| view! {
-                    <h2>{n}</h2>
+                    <h2>{move || lista.with(|l| {
+                        l.iter().find(|p| txt(&p["nome"]) == n).map_or_else(|| n.clone(), titulo_do_projeto)
+                    })}</h2>
                     <div class="projeto-abas" role="group" aria-label={crate::t!("Partes do projeto", "Project sections")}>
                         {[
                             ("", crate::t!("Conversas", "Conversations")),
@@ -1501,5 +1516,16 @@ mod tests {
         );
         assert_eq!(selo_do_pr(&json!({"numero": 8})).unwrap().0, "PR #8");
         assert_eq!(filtro_do_chat(Some(4)), "4");
+    }
+
+    #[test]
+    fn titulo_do_projeto_cai_no_nome_da_pasta() {
+        let novo = json!({"nome": "acao-de-cobranca", "titulo": "Ação de Cobrança"});
+        assert_eq!(titulo_do_projeto(&novo), "Ação de Cobrança");
+        assert_eq!(
+            titulo_do_projeto(&json!({"nome": "acme", "titulo": ""})),
+            "acme"
+        );
+        assert_eq!(titulo_do_projeto(&json!({"nome": "acme"})), "acme");
     }
 }

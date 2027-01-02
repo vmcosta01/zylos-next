@@ -236,7 +236,7 @@ pub fn PainelEmpresas() -> impl IntoView {
                     let (_, uso) = uso_orcamento(e["gasto_no_mes"].as_f64().unwrap_or(0.0), e["orcamento_mensal_usd"].as_f64());
                     view! {
                         <button class="run-item" on:click=move |_| abrir(nome.clone())>
-                            <strong>{txt(&e["nome"])}</strong>
+                            <strong>{super::projetos_panel::titulo_do_projeto(&e)}</strong>
                             <span class="muted">{crate::tf!("{} cargos · {uso}", "{} roles · {uso}", e["cargos"])}</span>
                         </button>
                     }

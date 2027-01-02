@@ -154,14 +154,14 @@ Esta tela mostra, em tempo real, o que cada bot está fazendo agora. Você pode 
 - Se um bot estiver em **Esperando**, ele precisa da sua aprovação para continuar.
 
 ## Avatares
-Esta tela mostra os bots como uma equipe, com um desenho e uma cor para cada um. Você pode ver quantos bots existem e se cada um está online, ocupado ou offline. Também aparece se um bot está em prova, ou seja, ainda sendo avaliado antes de ficar pronto para uso.
+Esta tela mostra os bots como uma equipe, cada um com o seu robô. Você pode ver quantos bots existem e se cada um está online, ocupado ou offline. Também aparece se um bot está em prova, ou seja, ainda sendo avaliado antes de ficar pronto para uso.
 
 **Onde fica:** Agentes > Avatares.
 
 **Passo a passo**
 
 1. Na barra lateral, abra **Avatares**.
-2. Veja a lista de bots. Cada desenho tem o nome e a área do bot.
+2. Veja a lista de bots. Cada cartão tem o robô, o nome e o estado do bot.
 3. Se um bot estiver em prova, veja quantas aprovações ele já recebeu.
 4. Se a tela mostrar **Nenhum agente**, ainda não há nenhum bot.
 

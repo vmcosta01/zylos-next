@@ -166,6 +166,7 @@ fn montar(
 
     let e = Empresa {
         nome,
+        titulo: p.titulo.trim().to_string(),
         missao: p.objetivo.trim().to_string(),
         orcamento_mensal_usd: p.orcamento_mensal_usd,
         cargos,

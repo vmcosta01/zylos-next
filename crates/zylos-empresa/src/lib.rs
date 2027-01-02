@@ -69,6 +69,9 @@ pub struct Cargo {
 pub struct Empresa {
     /// Id da empresa (nome da pasta): `a-z`, `0-9`, `-` e `_`.
     pub nome: String,
+    /// O nome como a pessoa escreveu; vazio quando só há o id.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub titulo: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub missao: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

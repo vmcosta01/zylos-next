@@ -22,7 +22,7 @@ A ideia é a mesma dos projetos do Claude. O que muda é quem faz o trabalho e q
 Três coisas costumam confundir no começo:
 
 - **"Empresa" e "projeto" são a mesma coisa.** Alguns textos do zylos ainda dizem empresa.
-- **O nome muda de formato.** "Locação do Cliente Exemplo" vira `locacao-do-cliente-exemplo`. O formulário mostra como vai ficar.
+- **O projeto tem um nome e um apelido.** O painel mostra o nome como você escreveu. O apelido, como `locacao-do-cliente-exemplo`, é o nome da pasta, e o formulário mostra como vai ficar. Projeto criado antes desta versão aparece só com o apelido.
 - **A tela é uma página só.** A lista de conversas fica no alto e a caixa de escrever fica no fim. Role para baixo para achá-la.
 
 ## Criar um projeto
@@ -51,7 +51,7 @@ Na foto, o pedido foi revisar um contrato e pesquisar a multa. O coordenador abr
 
 ## Responder ao que o projeto pergunta
 
-- **Decisões esperando você** mostra as perguntas do coordenador. Clique na opção que preferir. A que tem ★ é a recomendada. **Retirar** dispensa a pergunta sem escolher.
+- **Decisões esperando você** mostra as perguntas do coordenador. Ao lado de cada opção está o que acontece se você escolher. Clique na que preferir. A que tem ★ é a recomendada. **Retirar** dispensa a pergunta sem escolher.
 - O número vermelho na **Caixa de entrada** conta essas perguntas também, então você não precisa abrir cada projeto para saber.
 - **Só eu posso fazer** lista o que depende das suas mãos, como pedir um documento ao cliente. Cada item diz o que ele destrava. Clique em **Feito** quando resolver.
 

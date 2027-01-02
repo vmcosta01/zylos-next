@@ -56,7 +56,7 @@ pub fn TasksDag() -> impl IntoView {
                 let nome = txt(&e["nome"]);
                 let c = format!("/api/v1/empresas/{}/quadro", crate::auth::url_encode(&nome));
                 if let Ok(q) = crate::gateway_http::get_json::<Value>(&c).await {
-                    quadros.push((nome, q));
+                    quadros.push((super::projetos_panel::titulo_do_projeto(e), q));
                 }
             }
             estado.set(Estado::Pronto {

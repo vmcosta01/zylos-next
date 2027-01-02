@@ -497,7 +497,7 @@ fn resumo(loja: &Loja, e: &Empresa) -> Value {
     let q = loja.quadro(&e.nome);
     let g = loja.gastos(&e.nome);
     json!({
-        "nome": e.nome, "missao": e.missao, "cargos": e.cargos.len(),
+        "nome": e.nome, "titulo": e.titulo, "missao": e.missao, "cargos": e.cargos.len(),
         "orcamento_mensal_usd": e.orcamento_mensal_usd,
         "gasto_no_mes": g.total(&mes(), None),
         "tarefas": q.contagem(),
