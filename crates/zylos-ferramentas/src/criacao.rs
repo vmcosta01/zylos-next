@@ -19,6 +19,7 @@ mod exame;
 mod godot;
 mod jogadas;
 mod pecas;
+mod personagem;
 mod sculta;
 
 const MAX_IMAGEM: usize = 5 * 1024 * 1024;
@@ -27,6 +28,7 @@ pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(blender::Blender::nova()),
         Arc::new(sculta::Sculta::nova()),
+        Arc::new(personagem::Criar::nova()),
         Arc::new(compactar::Compactar::nova()),
         Arc::new(godot::Godot::nova()),
     ]

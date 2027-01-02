@@ -42,6 +42,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`navegador`](#navegador) | 13 |
 | [`newsletter`](#newsletter) | 3 |
 | [`orquestrador`](#orquestrador) | 4 |
+| [`personagem`](#personagem) | 1 |
 | [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
 | [`previa`](#previa) | 3 |
@@ -392,6 +393,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `orquestrador.herdr.ver` | leitura | `acao`*, `alvo`, `linhas`, `segundos`, `workspace` | Olha o herdr (multiplexador de terminal que roda agentes de código em painéis) sem mudar nada: `status`, `agentes` (estado de cada um: idle, working, blocked, done), `paineis`, `ler` (a saída de um agente), `esperar` (até o agente ficar idle, done ou blocked). |
 | `orquestrador.orca.agir` | escrita externa, sai (egress) | `acao`*, `agente`, `nome`, `repo`, `segundos`, `terminal`, `texto` | Comanda o Orca (app que roda agentes de código em paralelo, cada um numa worktree): `criar` (worktree nova com um agente e um pedido inicial), `enviar` (texto para um terminal), `fechar` (fecha um terminal). Abre e fecha agentes e manda pedidos a eles; pede aprovação. O texto vai para um agente de código, que pode usar a rede. |
 | `orquestrador.orca.ver` | leitura | `acao`*, `segundos`, `terminal`, `worktree` | Olha o Orca (app que roda agentes de código em paralelo, cada um numa worktree) sem mudar nada: `status`, `worktrees`, `terminais`, `ler` (a saída de um terminal), `esperar` (até o terminal ficar parado). |
+
+## personagem
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `personagem.criar` | escrita local | `ficha`, `imagem`, `modelo`*, `referencia` | Cria uma pessoa ou um bicho de quatro patas em 3D para jogo, num .glb com esqueleto, roupa e os movimentos parado, andar, correr e pular. Não precisa de programa instalado. Confere buraco, roupa furada, pé no chão e tranco, e mostra uma foto. Com `referencia`, mede a diferença para o desenho e acerta o que a ficha não disser. Leia antes a skill `pecas-3d`. |
 
 ## planilha
 

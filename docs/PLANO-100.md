@@ -2925,3 +2925,19 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+## F112. Personagens 3D que se mexem (aprovada pelo Victor em 2027-01-02, 5 itens, ~10 dias)
+
+Vem da leitura de doze projetos de personagem 3D. Nenhum é instalado: uns pedem placa de vídeo maior, outros têm licença GPL, e o teste de foto para 3D na placa de 6 GB não chegou a gerar modelo. O personagem sai de uma ficha curta, em Rust puro, na crate `zylos-personagem`, sem abrir o Blender.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 112.1 | **Corpo, roupa e esqueleto.** Pessoa ou bicho simples a partir de uma descrição, pronto para se mexer. | P1 | 3 |
+| 112.2 | **Movimentos.** Parado, andar, correr e pular, sem tranco na repetição. | P1 | 2 |
+| 112.3 | **Conferência automática.** O bot acha parte solta, roupa atravessando o corpo e pé afundando no chão, e conserta. | P1 | 2 |
+| 112.4 | **Comparar com um desenho.** A pessoa manda um desenho, e o bot mede a diferença de forma e cor e melhora. | P2 | 1,5 |
+| 112.5 | **Pintura.** As cores chegam iguais ao jogo. | P2 | 1,5 |
+
+**Aceite da fase.** Um bot cria três personagens diferentes, e eles andam num jogo no PC sem falha na conferência.
+
+**Fora da fase.** Gerar modelo por foto na placa de 6 GB, rosto parecido com uma pessoa de verdade e acessórios como chapéu e óculos.

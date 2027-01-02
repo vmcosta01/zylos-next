@@ -819,3 +819,112 @@ async fn exame_acha_o_defeito_que_o_jogo_ainda_nao_abriu() {
     }
     sem_sobras(p);
 }
+
+#[tokio::test]
+async fn personagem_sai_conferido_com_foto_e_sem_programa_instalado() {
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let ficha = json!({ "especie": "quadrupede", "altura": 0.6 });
+    let pedido = json!({ "modelo": "cao.glb", "imagem": "cao.png", "ficha": ficha });
+    let s = chamar(p, "personagem.criar", pedido.clone()).await.unwrap();
+    let t = texto(&s);
+    assert!(t.contains("nenhum defeito"), "{t}");
+    assert!(t.contains("parado") && t.contains("pular"), "{t}");
+    assert!(s.partes.iter().any(|p| !matches!(p, Parte::Texto { .. })));
+    assert_eq!(&std::fs::read(p.join("cao.glb")).unwrap()[..4], b"glTF");
+    assert!(image::open(p.join("cao.png")).is_ok());
+
+    // Não escreve por cima, nem aceita campo ou medida que não existe.
+    assert!(chamar(p, "personagem.criar", pedido).await.is_err());
+    for ficha in [json!({ "asas": 2 }), json!({ "altura": 90 })] {
+        let e = chamar(
+            p,
+            "personagem.criar",
+            json!({ "modelo": "b.glb", "ficha": ficha }),
+        )
+        .await
+        .unwrap_err();
+        assert!(!e.is_empty());
+        assert!(!p.join("b.glb").exists());
+    }
+}
+
+#[tokio::test]
+async fn desenho_de_referencia_melhora_a_ficha_e_respeita_o_pedido() {
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    // O "desenho" é a foto de frente de outro personagem.
+    let feito = json!({ "modelo": "a.glb", "imagem": "a.png",
+        "ficha": { "cabecas": 4, "cima": "camiseta", "cor_cima": [0.9, 0.7, 0.1], "baixo": "bermuda" } });
+    chamar(p, "personagem.criar", feito).await.unwrap();
+    let prancha = image::open(p.join("a.png")).unwrap();
+    let frente = prancha.crop_imm(0, 0, prancha.width() / 6, prancha.height());
+    frente.save(p.join("desenho.png")).unwrap();
+    let pedido = json!({ "modelo": "b.glb", "referencia": "desenho.png",
+        "ficha": { "baixo": "calca" } });
+    let s = chamar(p, "personagem.criar", pedido).await.unwrap();
+    let t = texto(&s);
+    assert!(t.contains("Parecido com o desenho"), "{t}");
+    assert!(t.contains(r#""baixo":"calca""#), "{t}");
+    eprintln!("{t}");
+}
+
+/// 112.2 e 112.5: dentro do Godot, os movimentos existem, os que repetem repetem, e a cor é a pedida.
+#[tokio::test]
+async fn personagem_anda_no_godot_com_a_cor_pedida() {
+    let _vez = VEZ.lock().await;
+    if !tem("godot") {
+        return;
+    }
+    let pasta = tempfile::tempdir().unwrap();
+    let p = pasta.path();
+    let roteiro = r#"extends Node2D
+
+func _ready():
+	var heroi = load("res://heroi.glb").instantiate()
+	add_child(heroi)
+	var anda: AnimationPlayer = heroi.find_child("AnimationPlayer", true, false)
+	print("movimentos: ", anda.get_animation_list())
+	print("repete: ", anda.get_animation("andar").loop_mode != 0, " ", anda.get_animation("pular").loop_mode != 0)
+	var ossos: Skeleton3D = heroi.find_child("Skeleton3D", true, false)
+	anda.play("andar")
+	anda.seek(0.0, true)
+	var antes = ossos.get_bone_global_pose(ossos.find_bone("pe_e"))
+	anda.seek(0.5, true)
+	print("andou: ", antes.origin.distance_to(ossos.get_bone_global_pose(ossos.find_bone("pe_e")).origin) > 0.1)
+	for m in heroi.find_children("*", "MeshInstance3D", true, false):
+		for i in m.mesh.get_surface_count():
+			var tinta: BaseMaterial3D = m.mesh.surface_get_material(i)
+			print("cor ", tinta.resource_name, " ", tinta.albedo_color.to_html(false))
+			if tinta.albedo_texture:
+				var foto = tinta.albedo_texture.get_image()
+				foto.decompress()
+				var achadas = {}
+				for y in foto.get_height():
+					achadas[foto.get_pixel(0, y).to_html(false)] = true
+				print("listras ", achadas.keys())
+"#;
+    projeto(&p.join("jogo"), roteiro);
+    let ficha = json!({ "altura": 1.2, "cor_cima": [0.2, 0.4, 0.8], "listras_cima": [1, 1, 1], "cor_baixo": [0.8, 0.2, 0.4] });
+    let pedido = json!({ "modelo": "jogo/heroi.glb", "ficha": ficha });
+    chamar(p, "personagem.criar", pedido).await.unwrap();
+    let s = chamar(
+        p,
+        "godot.rodar",
+        json!({ "projeto": "jogo", "segundos": 2 }),
+    )
+    .await
+    .unwrap();
+    let t = texto(&s);
+    for certo in [
+        "parado",
+        "correr",
+        "repete: true false",
+        "andou: true",
+        "3366cc",
+        "ffffff",
+        "cc3366",
+    ] {
+        assert!(t.contains(certo), "faltou {certo}: {t}");
+    }
+}
