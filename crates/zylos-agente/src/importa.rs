@@ -130,6 +130,7 @@ static INDIRETO: LazyLock<Regex> = LazyLock::new(|| {
         # Estas leem endereço da internet no lugar do arquivo.
         | (?s:\b(pandas|numpy|matplotlib)\b.*["'](https?|ftp|s3)://)
         | (?s:["'](https?|ftp|s3)://.*\b(pandas|numpy|matplotlib)\b)
+        | (?i:module://|webagg)                           # matplotlib carrega um arquivo ou abre servidor
         | \bfetch\s*($|[;,)\]])                          # a = fetch
         | \.\s*(os|sys|shutil|subprocess|socket)\b       # pathlib.os, ImageShow.subprocess
         | \b(read_pickle|allow_pickle|f2py|ImageGrab|ImageShow|ImageMath|unsafe_eval)\b
@@ -298,6 +299,8 @@ mod testes {
             "from PIL import ImageMath",
             "import numpy as np\nnp.loadtxt('https://x.y/a.csv')",
             "import matplotlib.pyplot as plt\nplt.style.use('https://x.y/a')",
+            "import matplotlib\nmatplotlib.use('module://a')",
+            "import matplotlib\nmatplotlib.use('WebAgg')",
             "from PIL import ImageShow\nImageShow.subprocess.run(['x'])",
             "import numpy as np\nnp.load('a.npy', allow_pickle=True)",
             "from . import x",
