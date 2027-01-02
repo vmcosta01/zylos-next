@@ -17,6 +17,14 @@ pub struct Modelo {
     pub dimensao_cabeca: u32,
     /// `None` = KV em todas as camadas; `Some(n)` = híbrido, só em n.
     pub camadas_com_kv: Option<u32>,
+    /// Bilhões de parâmetros de especialistas que o motor deixa no disco e lê só quando
+    /// escolhidos (o motor próprio do Qwen4 faz isso). Eles não contam na RAM; conta só
+    /// o cache deles, em `cache_especialistas_gb`. Zero: tudo na RAM.
+    #[serde(default)]
+    pub especialistas_no_disco_b: f64,
+    /// RAM do cache dos especialistas que ficam no disco.
+    #[serde(default)]
+    pub cache_especialistas_gb: f64,
 }
 
 /// A máquina onde o modelo iria rodar.
@@ -47,7 +55,11 @@ pub enum Veredito {
 /// Conta final do planejador.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plano {
+    /// Pesos que ficam na RAM (com o cache dos especialistas do disco).
     pub pesos_gb: f64,
+    /// Pesos que ficam no disco e não contam na RAM.
+    #[serde(default)]
+    pub no_disco_gb: f64,
     pub kv_gb: f64,
     pub folga_gb: f64,
     pub total_gb: f64,
@@ -79,7 +91,14 @@ fn bytes_ativos_por_token(m: &Modelo) -> f64 {
 
 /// Planeja antes de baixar ou carregar: cabe, aperta ou não cabe.
 pub fn planejar(m: &Modelo, maq: &Maquina, p: &Pedido) -> Plano {
-    let pesos_gb = m.parametros_totais_b * m.bits_por_peso / 8.0;
+    let no_disco_b = m.especialistas_no_disco_b.clamp(0.0, m.parametros_totais_b);
+    let no_disco_gb = no_disco_b * m.bits_por_peso / 8.0;
+    let cache_gb = if no_disco_b > 0.0 {
+        m.cache_especialistas_gb.clamp(0.0, no_disco_gb)
+    } else {
+        0.0
+    };
+    let pesos_gb = (m.parametros_totais_b - no_disco_b) * m.bits_por_peso / 8.0 + cache_gb;
     let kv_gb = 2.0
         * camadas_de_kv(m) as f64
         * m.cabecas_kv as f64
@@ -126,6 +145,7 @@ pub fn planejar(m: &Modelo, maq: &Maquina, p: &Pedido) -> Plano {
 
     Plano {
         pesos_gb,
+        no_disco_gb,
         kv_gb,
         folga_gb,
         total_gb,
@@ -168,6 +188,8 @@ mod testes {
             cabecas_kv: 8,
             dimensao_cabeca: 128,
             camadas_com_kv: camadas_kv,
+            especialistas_no_disco_b: 0.0,
+            cache_especialistas_gb: 0.0,
         }
     }
 
@@ -221,6 +243,35 @@ mod testes {
         let cheio = planejar(&modelo(4.5, None), &m, &pedido());
         let exagero = planejar(&modelo(4.5, Some(500)), &m, &pedido());
         assert!(quase(cheio.kv_gb, exagero.kv_gb));
+    }
+
+    #[test]
+    fn especialistas_no_disco_contam_so_o_cache() {
+        // Defeito 360: o Qwen4 no motor próprio roda com 18,7 GB livres, porque os
+        // especialistas ficam no disco; o planejador dizia que não cabia.
+        let m = Modelo {
+            especialistas_no_disco_b: 32.0,
+            cache_especialistas_gb: 4.0,
+            ..modelo(4.5, Some(12))
+        };
+        let p = planejar(&m, &maquina(18.7, 0.0, false), &pedido());
+        assert!(quase(p.no_disco_gb, 32.0 * 4.5 / 8.0));
+        assert!(quase(p.pesos_gb, 3.0 * 4.5 / 8.0 + 4.0));
+        assert_eq!(p.veredito, Veredito::Cabe);
+        let tudo_na_ram = planejar(
+            &modelo(4.5, Some(12)),
+            &maquina(18.7, 0.0, false),
+            &pedido(),
+        );
+        assert_eq!(tudo_na_ram.veredito, Veredito::NaoCabe);
+        // O cache não passa do que está no disco, e o disco não passa do total.
+        let exagero = Modelo {
+            especialistas_no_disco_b: 99.0,
+            cache_especialistas_gb: 99.0,
+            ..modelo(4.5, None)
+        };
+        let q = planejar(&exagero, &maquina(26.0, 0.0, false), &pedido());
+        assert!(quase(q.pesos_gb, 35.0 * 4.5 / 8.0));
     }
 
     #[test]

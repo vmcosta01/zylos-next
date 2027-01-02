@@ -632,6 +632,85 @@ mod testes {
         (gabarito, motor)
     }
 
+    /// Camada GDN "na placa" de mentira: guarda o estado de um dono e faz o
+    /// passo com a mesma conta da CPU.
+    struct GdnFalsa {
+        p: PesosGdnMotor,
+        dono: std::sync::Mutex<Option<(u64, EstadoGdnMotor)>>,
+    }
+    impl GdnNaPlaca for GdnFalsa {
+        fn bytes(&self) -> usize {
+            0
+        }
+        fn carregar(&self, dono: u64, historico: &[f32], s: &[f32]) -> Result<bool, ErroPlaca> {
+            let mut atual = self.dono.lock().unwrap();
+            if atual.as_ref().is_some_and(|(d, _)| *d != dono) {
+                return Ok(false);
+            }
+            let estado =
+                EstadoGdnMotor::de_partes(historico.to_vec(), s.to_vec(), 512, 4, 64, 64).unwrap();
+            *atual = Some((dono, estado));
+            Ok(true)
+        }
+        fn descarregar(
+            &self,
+            dono: u64,
+            historico: &mut [f32],
+            s: &mut [f32],
+        ) -> Result<(), ErroPlaca> {
+            self.copiar(dono, historico, s)?;
+            *self.dono.lock().unwrap() = None;
+            Ok(())
+        }
+        fn passo(&self, dono: u64, x: &[f32]) -> Result<Vec<f32>, ErroPlaca> {
+            let mut atual = self.dono.lock().unwrap();
+            let (d, estado) = atual.as_mut().unwrap();
+            assert_eq!(*d, dono);
+            Ok(passo(&self.p, estado, x).unwrap())
+        }
+        fn copiar(&self, dono: u64, historico: &mut [f32], s: &mut [f32]) -> Result<(), ErroPlaca> {
+            let atual = self.dono.lock().unwrap();
+            let (d, estado) = atual.as_ref().unwrap();
+            assert_eq!(*d, dono);
+            historico.copy_from_slice(estado.conv());
+            s.copy_from_slice(estado.s());
+            Ok(())
+        }
+        fn soltar(&self, _dono: u64) {
+            *self.dono.lock().unwrap() = None;
+        }
+    }
+
+    /// Placa pausada no meio da conversa (68.10): a conta seguinte, na CPU,
+    /// traz o estado para a RAM antes de usá-lo, e as saídas ficam bit a bit
+    /// iguais às de uma conversa toda na CPU.
+    #[test]
+    fn estado_volta_da_placa_quando_ela_pausa_no_meio() {
+        let (_, motor) = montar(LayoutGdn::Gguf);
+        let placa: Arc<dyn GdnNaPlaca> = Arc::new(GdnFalsa {
+            p: motor.clone(),
+            dono: std::sync::Mutex::new(None),
+        });
+        let mut so_cpu = EstadoGdnMotor::novo(512, 4, 64, 64);
+        let mut com_placa = EstadoGdnMotor::novo(512, 4, 64, 64);
+        let mut semente = 0x2468_ace0_1357_9bdfu64;
+        for i in 0..6 {
+            let x: Vec<f32> = (0..256).map(|_| lcg(&mut semente)).collect();
+            let esperado = passo(&motor, &mut so_cpu, &x).unwrap();
+            let obtido = if i < 3 {
+                com_placa.passo_na_placa(&placa, &x).unwrap().unwrap()
+            } else {
+                // Pausada: quem chama não acha a camada na placa e vai à CPU.
+                passo(&motor, &mut com_placa, &x).unwrap()
+            };
+            let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&obtido), bits(&esperado), "token {i}");
+            assert_eq!(com_placa.na_placa(), i < 3);
+        }
+        assert_eq!(so_cpu.s(), com_placa.s());
+        assert_eq!(so_cpu.conv(), com_placa.conv());
+    }
+
     #[test]
     fn seis_tokens_iguais_ao_gabarito() {
         let (gabarito, motor) = montar(LayoutGdn::Gguf);

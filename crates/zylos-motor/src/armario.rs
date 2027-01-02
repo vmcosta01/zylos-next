@@ -271,6 +271,11 @@ pub fn abrir(destino: &Path) -> Result<Armario, ErroArmario> {
 }
 
 impl Armario {
+    /// O manifesto conferido na abertura.
+    pub fn manifesto(&self) -> &Manifesto {
+        &self.manifesto
+    }
+
     pub fn ler(&mut self, camada: u16, especialista: u16) -> Result<Vec<u8>, ErroArmario> {
         let Some(parte) = self
             .manifesto

@@ -144,6 +144,8 @@ pub enum ErroPassada {
     Blocos(crate::blocos::ErroBlocos),
     /// A placa de vídeo falhou no meio de um estado que mora nela.
     Placa(String),
+    /// Pesos de outro formato (LookAtMyQuant) que não puderam ser lidos.
+    Formato(String),
 }
 
 impl std::fmt::Display for ErroPassada {
@@ -160,6 +162,7 @@ impl std::fmt::Display for ErroPassada {
             Self::Produto(e) => write!(f, "erro de produto: {e}"),
             Self::Blocos(e) => write!(f, "erro de bloco: {e}"),
             Self::Placa(e) => write!(f, "placa de vídeo: {e}"),
+            Self::Formato(e) => write!(f, "formato de pesos: {e}"),
         }
     }
 }

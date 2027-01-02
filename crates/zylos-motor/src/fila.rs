@@ -138,6 +138,15 @@ impl Gerador for Remoto<'_> {
         });
     }
 
+    fn soltar_placa(&mut self) {
+        let _ = self.pedir(|r| {
+            Recado::Outro(Box::new(move |g| {
+                g.soltar_placa();
+                let _ = r.send(Ok(Passo::default()));
+            }))
+        });
+    }
+
     fn conversas_no_ssd(&self) -> Value {
         let (envia, recebe) = mpsc::channel();
         let tarefa: Tarefa = Box::new(move |g| {
