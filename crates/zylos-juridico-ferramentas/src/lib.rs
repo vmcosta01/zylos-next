@@ -64,6 +64,7 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Fer
         Arc::new(rede::Djen::novo(
             ambiente("ZYLOS_DJEN_OAB"),
             ambiente("ZYLOS_DJEN_UF"),
+            ambiente("ZYLOS_DJEN_SUFIXOS"),
         )),
         Arc::new(rede::Jurisprudencia),
         Arc::new(publicidade::Publicidade::nova()),

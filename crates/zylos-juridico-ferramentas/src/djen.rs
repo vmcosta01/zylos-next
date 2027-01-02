@@ -52,6 +52,22 @@ pub struct ArgsDjen {
     pub certidoes: bool,
 }
 
+/// Os finais que alguns tribunais gravam depois do número da OAB ("123456-A").
+const FINAIS: [&str; 6] = ["A", "B", "E", "N", "O", "S"];
+
+/// Os finais procurados: os de sempre e os que a pessoa configurou.
+pub(crate) fn finais(sufixos: &[String]) -> Vec<String> {
+    let mut lista: Vec<String> = FINAIS.map(String::from).to_vec();
+    for s in sufixos {
+        let s: String = s.chars().filter(|c| c.is_alphanumeric()).collect();
+        let s = s.to_uppercase();
+        if !s.is_empty() && !lista.contains(&s) {
+            lista.push(s);
+        }
+    }
+    lista
+}
+
 pub(crate) fn pasta_padrao() -> Result<PathBuf> {
     let casa = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -77,12 +93,17 @@ fn ler_lidas(pasta: &Path) -> Result<HashSet<String>> {
     }
 }
 
-/// Data da última consulta OK. Arquivo corrompido = como se nunca tivesse consultado (a janela
+/// Data e finais da última consulta OK. Arquivo corrompido = como se nunca tivesse consultado (a janela
 /// vai ao máximo: melhor ler de novo do que perder).
-fn ler_ultima_ok(pasta: &Path) -> Option<NaiveDate> {
+fn ler_ultima_ok(pasta: &Path) -> Option<(NaiveDate, Vec<String>)> {
     let t = fs::read_to_string(pasta.join("ultima-ok.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&t).ok()?;
-    NaiveDate::parse_from_str(v.get("data")?.as_str()?, "%Y-%m-%d").ok()
+    let data = NaiveDate::parse_from_str(v.get("data")?.as_str()?, "%Y-%m-%d").ok()?;
+    let finais = v
+        .get("finais")
+        .and_then(|f| serde_json::from_value(f.clone()).ok())
+        .unwrap_or_default();
+    Some((data, finais))
 }
 
 /// Uma consulta por vez: o lock é um arquivo criado com exclusividade.
@@ -135,7 +156,15 @@ pub(crate) async fn consultar_processo(
         .await
 }
 
-/// Todas as comunicações do período, de todas as variantes da OAB.
+/// As comunicações de uma OAB, sem repetição.
+pub(crate) struct Consulta {
+    pub itens: Vec<Comunicacao>,
+    /// Quantas só apareceram com o final, e não com o número puro.
+    pub so_com_final: Vec<(String, usize)>,
+}
+
+/// Todas as comunicações do período, com o número puro e com cada final: a API compara o número
+/// como texto exato.
 pub(crate) async fn consultar(
     api: &consulta_djen::Api,
     sufixos: &[String],
@@ -143,24 +172,59 @@ pub(crate) async fn consultar(
     uf: &str,
     inicio: NaiveDate,
     fim: NaiveDate,
-) -> Result<Vec<Comunicacao>> {
-    let mut variantes = vec![oab.to_string()];
-    variantes.extend(
-        sufixos
-            .iter()
-            .map(|s| s.trim().trim_start_matches('-'))
-            .filter(|s| !s.is_empty())
-            .map(|s| format!("{oab}-{}", s.to_uppercase())),
-    );
-    let mut todas = Vec::new();
-    for v in &variantes {
-        let filtro = [("numeroOab", v.clone()), ("ufOab", uf.to_string())];
-        let mut itens: Vec<Comunicacao> = api
-            .periodo(&filtro, inicio, fim, "zylos djen consulta", djen::chave)
+) -> Result<Consulta> {
+    let filtro = |numero: String| [("numeroOab", numero), ("ufOab", uf.to_string())];
+    let recibo = "zylos djen consulta";
+    let mut itens: Vec<Comunicacao> = api
+        .periodo(&filtro(oab.to_string()), inicio, fim, recibo, djen::chave)
+        .await?;
+    let mut vistas: HashSet<String> = itens.iter().map(djen::chave).collect();
+    let mut so_com_final = Vec::new();
+    for f in finais(sufixos) {
+        api.pausar().await;
+        let achadas: Vec<Comunicacao> = api
+            .periodo(
+                &filtro(format!("{oab}-{f}")),
+                inicio,
+                fim,
+                recibo,
+                djen::chave,
+            )
             .await?;
-        todas.append(&mut itens);
+        let antes = itens.len();
+        itens.extend(
+            achadas
+                .into_iter()
+                .filter(|c| vistas.insert(djen::chave(c))),
+        );
+        if itens.len() > antes {
+            so_com_final.push((f, itens.len() - antes));
+        }
     }
-    Ok(todas)
+    Ok(Consulta {
+        itens,
+        so_com_final,
+    })
+}
+
+/// Como a OAB foi procurada e o que só apareceu com final.
+fn como_procurei(finais: &[String], so_com_final: &[(String, usize)]) -> String {
+    let mut linha = format!(
+        "\nProcurei a OAB só com o número e com os finais {}.",
+        finais.join(", ")
+    );
+    if !so_com_final.is_empty() {
+        let achados: Vec<String> = so_com_final
+            .iter()
+            .map(|(f, n)| format!("-{f}: {n}"))
+            .collect();
+        linha.push_str(&format!(
+            " Publicações do período que só apareceram com final: {}.",
+            achados.join(", ")
+        ));
+    }
+    linha.push('\n');
+    linha
 }
 
 /// Os atos do TJES que a conta não considerou, para quem lê conferir.
@@ -207,19 +271,25 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         .filter(char::is_ascii_digit)
         .collect();
     let uf = a.uf.as_deref().unwrap_or_default().trim().to_uppercase();
-    let ultima_ok = ler_ultima_ok(&pasta);
+    let finais = finais(&a.sufixos);
+    let (ultima_ok, finais_lidos) = ler_ultima_ok(&pasta).unzip();
+    let finais_lidos = finais_lidos.unwrap_or_default();
+    // Um final que ainda não era procurado pode esconder publicação antiga: lê tudo de novo.
+    let mesma_busca = finais.iter().all(|f| finais_lidos.contains(f));
     let mut todas = Vec::new();
+    let mut procura = String::new();
     let estado = if let Some(e) = erro_lidas {
         Estado::ErroVarredura(e)
     } else if oab.is_empty() || uf.chars().count() != 2 {
         Estado::OabAusente
     } else {
-        let janela = djen::janela_efetiva(a.janela_minima, hoje, ultima_ok);
+        let janela = djen::janela_efetiva(a.janela_minima, hoje, ultima_ok.filter(|_| mesma_busca));
         let inicio = hoje - chrono::Duration::days(i64::from(janela));
         let api = consulta_djen::Api::oficial()?;
         match consultar(&api, &a.sufixos, &oab, &uf, inicio, hoje).await {
-            Ok(v) => {
-                todas = v;
+            Ok(c) => {
+                todas = c.itens;
+                procura = como_procurei(&finais, &c.so_com_final);
                 Estado::SemNovas
             }
             Err(e) => Estado::ErroVarredura(format!("{e:#}")),
@@ -249,6 +319,7 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
         .com_datas(informados)
         .com_tjes(calendario_tjes::salvo(&pasta));
     let mut texto = djen::relatorio(&estado, hoje, &novas, &cal);
+    texto.push_str(&procura);
     let sem_leitura = djen::dias_sem_leitura(hoje, ultima_ok);
     for a in [sem_leitura, aviso].into_iter().flatten() {
         texto.push_str(&format!("\n**Atenção:** {a}.\n"));
@@ -287,7 +358,10 @@ pub async fn varrer(a: ArgsDjen) -> Result<Resultado> {
             &pasta.join("lidas.json"),
             &serde_json::to_vec_pretty(&ordenadas)?,
         )?;
-        let ok = serde_json::json!({ "data": hoje.format("%Y-%m-%d").to_string() });
+        let ok = serde_json::json!({
+            "data": hoje.format("%Y-%m-%d").to_string(),
+            "finais": finais,
+        });
         gravar_atomico(&pasta.join("ultima-ok.json"), &serde_json::to_vec(&ok)?)?;
     }
     Ok(Resultado::novo(
@@ -324,13 +398,26 @@ mod tests {
         assert!(ler_lidas(dir.path())?.contains("id:1"));
         assert_eq!(
             ler_ultima_ok(dir.path()),
-            NaiveDate::from_ymd_opt(2026, 3, 10)
+            NaiveDate::from_ymd_opt(2026, 3, 10).map(|d| (d, Vec::new()))
         );
         fs::write(dir.path().join("ultima-ok.json"), "lixo")?;
         assert_eq!(ler_ultima_ok(dir.path()), None);
         fs::write(dir.path().join("lidas.json"), "lixo")?;
         assert!(ler_lidas(dir.path()).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn finais_de_sempre_e_os_configurados() {
+        let meus = ["-a", " x- ", "-", "X"].map(String::from);
+        assert_eq!(finais(&meus), ["A", "B", "E", "N", "O", "S", "X"]);
+    }
+
+    #[test]
+    fn relatorio_diz_o_que_so_apareceu_com_final() {
+        let f = finais(&[]);
+        assert!(como_procurei(&f, &[("A".into(), 3)]).contains("com final: -A: 3."));
+        assert!(!como_procurei(&f, &[]).contains("só apareceram"));
     }
 
     #[tokio::test]

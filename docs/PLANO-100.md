@@ -2883,3 +2883,16 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F107. Peça e prazo com menos erro: o que veio do catálogo de skills (aprovada pelo Victor em 2027-01-02, 4 itens, ~9 dias)
+
+Vem da leitura de 67 skills jurídicas e de documentos, tiradas de um índice aberto com 179 mil, e de um teste com peças fictícias. Sem o texto da lei no pedido, 6 de 6 contestações disseram errado o que é o art. 341 do CPC e 5 de 6 embargos trocaram os incisos I e II do art. 1.022; com o texto, 0 de 4 erraram. O guia de escrita de petição não entra: no mesmo teste, ele piorou as peças.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 107.1 | **Publicações com final na OAB.** A API do DJEN compara o número como texto exato, e alguns tribunais gravam "123456-A". O bot, o comando e o painel procuram o número puro e os finais A, B, E, N, O e S, além dos configurados, e o relatório diz o que só apareceu com final. Aceite: bot e painel acham as mesmas publicações, e uma contagem no PC do Victor mostra quantas ficavam de fora. | P0 | 2 |
+| 107.2 | **Texto da lei antes de escrever.** O bot recebe do acervo o texto dos artigos indicados antes de redigir a peça; sem o texto, ele diz. Aceite: em 20 peças fictícias, o erro sobre o que o artigo diz cai pelo menos pela metade. | P1 | 3 |
+| 107.3 | **O artigo diz mesmo isso?** Outro modelo compara a frase da peça com o texto do artigo, com o trecho literal, como a 78.4 faz com decisões. Aceite: pega pelo menos 8 de 10 trocas plantadas, com até 1 alarme falso em 10 frases certas. | P1 | 2 |
+| 107.4 | **Guia de desenho para apresentações.** Tirado do hugohe3/ppt-master (MIT, com crédito), para a skill `craft-slides`. Aceite: só fica se vencer a versão atual em comparação às cegas. | P2 | 2 |
+
+**Ordem.** 107.1, 107.2, 107.3 e 107.4.
