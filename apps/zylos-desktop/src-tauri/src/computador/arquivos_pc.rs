@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 use super::regras::{normalizar, palavra_bloqueada};
-use super::Recusa;
+use super::{quem_usa, renomear, Recusa};
 
 const MAX_LISTA: usize = 500;
 const MAX_ACHADOS: usize = 200;
@@ -416,12 +416,15 @@ pub fn atender(
             let para = resolver(alcance, campo(a, "para")?, true)?;
             recusar_pasta_base(&de, alcance)?;
             recusar_executavel(&para)?;
-            mover(&de, &para)
+            mover(&de, &para, alcance)
         }
+        "renomear_arquivos" => renomear_varios(a, alcance, seguir),
+        "quem_usa_arquivo" => quem_usa(&que_existe(alcance, campo(a, "caminho")?, false)?, alcance),
         "apagar_arquivo" => {
             let p = que_existe(alcance, campo(a, "caminho")?, true)?;
             recusar_pasta_base(&p, alcance)?;
-            sistema::lixeira(&p).map_err(Recusa::falhou)?;
+            sistema::lixeira(&p)
+                .map_err(|e| Recusa::falhou(format!("{e}{}", preso(&p, alcance))))?;
             if p.symlink_metadata().is_ok() {
                 return Err(Recusa::falhou(
                     "o sistema não levou para a lixeira; nada foi apagado",
@@ -682,7 +685,110 @@ fn editar(p: &Path, antes: &str, depois: &str) -> Result<Value, Recusa> {
     )
 }
 
-fn mover(de: &Path, para: &Path) -> Result<Value, Recusa> {
+/// Nomes dos programas que estão com o arquivo (ou algo da pasta) aberto.
+fn programas_com(p: &Path, alcance: &Alcance) -> Result<(Vec<String>, bool), String> {
+    let (mut arquivos, cortada) = quem_usa::arquivos_de(p);
+    // Dentro da pasta pode haver o que o bot não vê.
+    arquivos.retain(|a| proibido(a, alcance.bloqueados).is_none());
+    let mut nomes = quem_usa::programas(&arquivos)?;
+    for n in &mut nomes {
+        // O gerenciador de senhas ou o app do banco não é dito pelo nome.
+        if palavra_bloqueada(&normalizar(n), alcance.bloqueados).is_some() {
+            *n = "um programa bloqueado".into();
+        }
+    }
+    Ok((nomes, cortada))
+}
+
+/// O fim de uma recusa: quem está com o arquivo aberto, se o sistema disser (105.3).
+fn preso(p: &Path, alcance: &Alcance) -> String {
+    match programas_com(p, alcance) {
+        Ok((nomes, _)) if !nomes.is_empty() => {
+            format!(
+                ". Está aberto em: {}. Peça à pessoa para fechar",
+                nomes.join(", ")
+            )
+        }
+        _ => String::new(),
+    }
+}
+
+/// `computador.quem_usa_arquivo` (105.3).
+fn quem_usa(p: &Path, alcance: &Alcance) -> Result<Value, Recusa> {
+    let (nomes, cortada) = programas_com(p, alcance).map_err(Recusa::falhou)?;
+    let mut texto = if nomes.is_empty() {
+        format!("Nenhum programa está com \"{}\" aberto.", nome_de(p))
+    } else {
+        format!("\"{}\" está aberto em: {}.", nome_de(p), nomes.join(", "))
+    };
+    if cortada {
+        texto.push_str(" A pasta tem arquivos demais: conferi só uma parte deles.");
+    }
+    resposta(texto, json!({ "programas": nomes, "completo": !cortada }))
+}
+
+/// `computador.renomear_arquivos` (105.4): todos, ou nenhum.
+fn renomear_varios(
+    a: &Value,
+    alcance: &Alcance,
+    seguir: &dyn Fn() -> bool,
+) -> Result<Value, Recusa> {
+    let pasta = que_existe(alcance, campo(a, "pasta")?, true)?;
+    let trocas = a["trocas"]
+        .as_array()
+        .filter(|t| !t.is_empty() && t.len() <= renomear::MAX_TROCAS)
+        .ok_or_else(|| Recusa::invalida(format!("mande de 1 a {} trocas", renomear::MAX_TROCAS)))?;
+    // Cada caminho passa pelas mesmas regras de mover_arquivo.
+    let na_pasta = |nome: &str| -> Result<String, Recusa> {
+        if nome.contains(['/', '\\']) {
+            return Err(Recusa::invalida(format!(
+                "\"{nome}\" tem barra: mande só o nome, sem pasta"
+            )));
+        }
+        Ok(pasta.join(nome).to_string_lossy().into_owned())
+    };
+    let mut pares = Vec::with_capacity(trocas.len());
+    for t in trocas {
+        let (de, para) = (campo(t, "de")?, campo(t, "para")?);
+        let origem = que_existe(alcance, &na_pasta(de)?, true).map_err(|r| com_nome(r, de))?;
+        recusar_pasta_base(&origem, alcance)?;
+        // Conferido pelo caminho pedido, mas só o nome muda: um destino que já existe com
+        // outras maiúsculas viria com o nome antigo.
+        resolver(alcance, &na_pasta(para)?, true).map_err(|r| com_nome(r, para))?;
+        let destino = pasta.join(para);
+        recusar_executavel(&destino)?;
+        pares.push((origem, destino));
+    }
+    renomear::aplicar(&pares, &sistema::mover, seguir).map_err(|f| {
+        let fim = if f.desfeito {
+            "; nenhum arquivo mudou de nome"
+        } else {
+            "; confira a pasta antes de repetir"
+        };
+        let aberto = f.preso.map_or_else(String::new, |p| preso(&p, alcance));
+        Recusa::falhou(format!("{}{fim}{aberto}", f.erro))
+    })?;
+    let linhas: Vec<String> = pares
+        .iter()
+        .map(|(de, para)| format!("{} agora é {}", nome_de(de), nome_de(para)))
+        .collect();
+    resposta(
+        format!(
+            "Renomeei {} em {}:\n{}",
+            pares.len(),
+            pasta.display(),
+            linhas.join("\n")
+        ),
+        json!({ "pasta": pasta, "renomeados": pares.len() }),
+    )
+}
+
+fn com_nome(mut r: Recusa, nome: &str) -> Recusa {
+    r.erro = format!("\"{nome}\": {}", r.erro);
+    r
+}
+
+fn mover(de: &Path, para: &Path, alcance: &Alcance) -> Result<Value, Recusa> {
     if dentro_de(para, de) {
         return Err(Recusa::invalida(
             "não dá para mover uma pasta para dentro dela",
@@ -700,7 +806,7 @@ fn mover(de: &Path, para: &Path) -> Result<Value, Recusa> {
         std::io::ErrorKind::CrossesDevices => {
             Recusa::invalida("o destino fica em outro disco; mova dentro do mesmo disco")
         }
-        _ => Recusa::falhou(format!("não deu para mover: {e}")),
+        _ => Recusa::falhou(format!("não deu para mover: {e}{}", preso(de, alcance))),
     })?;
     resposta(
         format!("Movi {} para {}.", de.display(), para.display()),
@@ -942,6 +1048,86 @@ mod tests {
         let vizinha = c.liberada.with_file_name("liberada-2");
         std::fs::create_dir(&vizinha).unwrap();
         assert!(c.escrever(&vizinha.join("a.txt")).is_err());
+    }
+
+    #[test]
+    fn renomear_varios_vale_as_regras_de_mover() {
+        let c = cena(true);
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(c.liberada.join(n), n).unwrap();
+        }
+        let pedir = |c: &Cena, pasta: &Path, trocas: Value| {
+            c.agir(
+                "renomear_arquivos",
+                json!({ "pasta": pasta, "trocas": trocas }),
+            )
+        };
+        let boa = json!({"de": "a.txt", "para": "1.txt"});
+        for (ruim, motivo) in [
+            (json!({"de": "b.txt", "para": "2.exe"}), "roda sozinho"),
+            (json!({"de": "b.txt", "para": "../fora/2.txt"}), "barra"),
+            (json!({"de": "b.txt", "para": ".."}), ".."),
+            (json!({"de": "b.txt", "para": "senha.txt"}), "bloqueada"),
+            (json!({"de": "nada.txt", "para": "2.txt"}), "não existe"),
+            (json!({"de": "b.txt"}), "falta para"),
+        ] {
+            let e = pedir(&c, &c.liberada, json!([boa, ruim])).unwrap_err();
+            assert!(e.erro.contains(motivo), "{e:?}");
+            assert!(c.liberada.join("a.txt").exists());
+        }
+        assert!(pedir(&c, &c.fora, json!([{"de": "nota.txt", "para": "x.txt"}])).is_err());
+        let so_leitura = cena(false);
+        std::fs::write(so_leitura.liberada.join("a.txt"), "").unwrap();
+        assert!(pedir(&so_leitura, &so_leitura.liberada, json!([boa])).is_err());
+        // O nome que um deixa serve para o outro.
+        let v = pedir(
+            &c,
+            &c.liberada,
+            json!([boa, {"de": "b.txt", "para": "a.txt"}]),
+        )
+        .unwrap();
+        assert!(
+            v["texto"].as_str().unwrap().contains("a.txt agora é 1.txt"),
+            "{v}"
+        );
+        assert_eq!(c.ler(&c.liberada.join("a.txt")).unwrap()["texto"], "b.txt");
+    }
+
+    #[test]
+    fn quem_usa_so_responde_dentro_da_pasta_liberada() {
+        let c = cena(false);
+        let e = c
+            .agir(
+                "quem_usa_arquivo",
+                json!({ "caminho": c.fora.join("nota.txt") }),
+            )
+            .unwrap_err();
+        assert!(e.negada, "{e:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn arquivo_aberto_diz_por_quem_ao_mover() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let c = cena(true);
+        let p = c.liberada.join("a.txt");
+        std::fs::write(&p, "x").unwrap();
+        // Aberto sem dividir com ninguém.
+        let preso = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&p)
+            .unwrap();
+        let mover = || {
+            c.agir(
+                "mover_arquivo",
+                json!({ "de": p, "para": c.liberada.join("b.txt") }),
+            )
+        };
+        let e = mover().unwrap_err();
+        assert!(e.erro.contains("Está aberto em"), "{e:?}");
+        drop(preso);
+        mover().unwrap();
     }
 
     #[cfg(unix)]

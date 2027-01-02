@@ -2883,3 +2883,17 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F105. Janelas, arquivos e texto da tela, com ideias do ToysRust (aprovada pelo Victor em 2027-01-02, 7 itens, ~14 dias)
+
+Vem da leitura do código do ToysRust (Iago Estévez, MIT), que refaz em Rust o PowerToys da Microsoft. Entram as ideias, escritas de novo; o programa não é instalado. Mexer em janela ou arquivo segue as permissões de cada bot.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 105.1 | **Ler o texto da tela e clicar nele.** `computador.ler_texto` usa o leitor do próprio Windows e devolve cada linha com um token que `computador.clicar` aceita. Sem o leitor em português, avisa. Aceite: no PC do Victor, um bot lê uma imagem com texto e clica na linha certa. | P1 | 3 |
+| 105.2 | **Arrumar janelas.** `computador.arrumar_janelas` põe as janelas lado a lado, num canto, em outro monitor ou num tamanho, e devolve ao lugar de antes. Aceite: no PC, duas janelas lado a lado sem fresta e o "desfazer" com cada uma onde estava. | P1 | 3 |
+| 105.3 | **Dizer que programa prende um arquivo.** `computador.quem_usa_arquivo`, e o mesmo nome na recusa de mover, renomear e apagar. Nunca fecha programa. Aceite: um arquivo aberto no Word é recusado com o nome do Word. | P1 | 2 |
+| 105.4 | **Renomear vários arquivos com um sim só.** `computador.renomear_arquivos` mostra a lista inteira no pedido de aprovação e troca todos ou nenhum. Aceite: no PC, dez arquivos mudam com um sim; com um deles preso, nenhum muda. | P1 | 3 |
+| 105.5 | **Avisar a janela que não dá para mexer.** Programa aberto como administrador e janela em outra área de trabalho virtual são ditos na lista, e o clique no primeiro é recusado com o motivo. Aceite: os dois casos provocados no PC. | P1 | 1 |
+| 105.6 | **Texto do bot fora do histórico do Windows (Win+V).** Vale para o que o bot cola e para o texto da pessoa que volta. O que o Ctrl+C copia dentro de um programa é escrito por esse programa e pode entrar. Aceite: no PC, colar pelo bot não cria linha no Win+V. | P1 | 0,5 |
+| 105.7 | **Janela escondida com menos memória.** A janela do zylos pede ao WebView2 o nível baixo de memória ao ser escondida e volta ao normal ao aparecer; avisos, voz e sala continuam. Aceite: memória medida antes e depois no PC, com a notificação chegando de janela escondida. | P2 | 1,5 |

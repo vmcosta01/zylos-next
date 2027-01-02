@@ -57,6 +57,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   # Só pelos testes de `janelas_internas`: `WNDCLASSW` fica atrás deste recurso.
   "Win32_Graphics_Gdi",
   "Win32_Security",
@@ -67,6 +68,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_JobObjects",
   "Win32_System_Memory",
   "Win32_System_Registry",
+  "Win32_System_RestartManager",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",
@@ -76,6 +78,13 @@ windows-sys = { version = "0.59", features = [
 # F76.6: elementos da tela pela acessibilidade, e a Lixeira (88.6): são COM, fora do
 # windows-sys.
 windows = { version = "0.61", features = [
+  # Leitor de texto do Windows (105.1).
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Security_Cryptography",
+  "Storage_Streams",
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
@@ -83,6 +92,9 @@ windows = { version = "0.61", features = [
   "Win32_UI_Accessibility",
   "Win32_UI_Shell",
 ] }
+# Nível de memória da janela escondida (105.7): as mesmas versões que o Tauri já traz.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [dev-dependencies]
 proptest = "1.5"

@@ -3,6 +3,7 @@
 //! Atrás de um trait para o servidor ser testado sem mexer no computador.
 
 use super::entrada::FalhaEntrada;
+use super::lugares::{self, Area, Lugar};
 use super::regras::Janela;
 
 /// Botão do mouse.
@@ -128,6 +129,59 @@ pub trait Maquina: Send + Sync {
         _janela: &Janela,
     ) -> Result<(super::elementos::Geracao, Vec<super::elementos::Elemento>), String> {
         Err("a leitura de elementos não existe neste sistema".into())
+    }
+    /// Qual execução do programa é dona da janela.
+    fn geracao(&self, janela: &Janela) -> Result<super::elementos::Geracao, String> {
+        super::uia::geracao(janela.pid)
+    }
+    /// O texto de uma imagem, pelo leitor do sistema (105.1).
+    fn ler_imagem(&self, img: &image::RgbaImage) -> Result<super::leitor::Leitura, String> {
+        super::leitor::ler(img)
+    }
+    /// A área de cada monitor sem a barra de tarefas, o principal primeiro.
+    fn areas_uteis(&self) -> Vec<Area> {
+        lugares::areas_uteis()
+    }
+    /// Onde a janela está, para devolver depois.
+    fn lugar(&self, janela: u32) -> Result<Lugar, String> {
+        lugares::lugar(janela)
+    }
+    fn mover_janela(&self, janela: u32, destino: Area) -> Result<(), String> {
+        lugares::mover(janela, destino)
+    }
+    fn restaurar_janela(&self, janela: u32, lugar: &Lugar) -> Result<(), String> {
+        lugares::restaurar(janela, lugar)
+    }
+    /// A janela é de um programa aberto como administrador, e o zylos não é? O sistema
+    /// ignora, sem avisar, os cliques e as teclas do zylos nela.
+    fn de_administrador(&self, janela: &Janela) -> bool {
+        lugares::de_administrador(janela.pid)
+    }
+    /// As janelas que estão noutra área de trabalho virtual: não aparecem em [`Self::janelas`].
+    fn noutra_area(&self) -> Vec<Janela> {
+        lugares::noutra_area()
+            .into_iter()
+            .map(|(id, pid, titulo)| {
+                let (app, programa, loja) = nomes_do_processo(id, pid, None);
+                Janela {
+                    id,
+                    pid,
+                    app,
+                    programa,
+                    loja,
+                    titulo,
+                    x: 0,
+                    y: 0,
+                    largura: 0,
+                    altura: 0,
+                    foco: false,
+                    minimizada: false,
+                    atravessa: false,
+                    dono: None,
+                    z: 0,
+                }
+            })
+            .collect()
     }
 }
 
@@ -258,11 +312,19 @@ pub fn combinacao_proibida(tecla: &str, modificadores: &[String]) -> Option<&'st
 /// aplicativo: quem diz é o processo de dentro dela (199). Fora do Windows o `app_name` já é o
 /// do programa.
 fn nomes_da_janela(w: &xcap::Window) -> (String, String, String) {
-    let app = w.app_name().unwrap_or_default();
+    nomes_do_processo(
+        w.id().unwrap_or(0),
+        w.pid().unwrap_or(0),
+        Some(w.app_name().unwrap_or_default()),
+    )
+}
+
+/// Os mesmos nomes, sem a janela do `xcap`. Sem o nome do app, vale o do programa.
+fn nomes_do_processo(id: u32, pid: u32, app: Option<String>) -> (String, String, String) {
     #[cfg(windows)]
     {
-        let (id, pid) = (w.id().unwrap_or(0), w.pid().unwrap_or(0));
         let programa = sistema::executavel(pid);
+        let app = app.unwrap_or_else(|| programa.clone());
         if !programa.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
             return (app, programa, sistema::nome_na_loja(pid));
         }
@@ -274,7 +336,11 @@ fn nomes_da_janela(w: &xcap::Window) -> (String, String, String) {
         (app, sistema::executavel(dentro), loja)
     }
     #[cfg(not(windows))]
-    (app.clone(), app, String::new())
+    {
+        let _ = (id, pid);
+        let app = app.unwrap_or_default();
+        (app.clone(), app, String::new())
+    }
 }
 
 /// Os cliques passam para a janela de baixo? Fora do Windows o sistema não diz.

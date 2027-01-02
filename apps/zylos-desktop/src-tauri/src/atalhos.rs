@@ -92,10 +92,10 @@ pub fn alternar<R: Runtime>(app: &AppHandle<R>) {
         // Só `is_visible`: o foco guardado pelo GTK fica velho quando a janela some sem trocar
         // de foco (Esc). Visível já quer dizer "na frente", porque ela some ao perder o foco.
         if j.is_visible().unwrap_or(false) {
-            let _ = j.hide();
+            crate::memoria_janela::esconder(&j);
         } else {
             let _ = j.center();
-            let _ = j.show();
+            crate::memoria_janela::mostrar(&j);
             let _ = j.set_focus();
         }
         return;
@@ -110,7 +110,7 @@ pub fn mostrar<R: Runtime>(app: &AppHandle<R>) {
     match app.get_webview_window(JANELA_RAPIDA) {
         Some(j) => {
             let _ = j.center();
-            let _ = j.show();
+            crate::memoria_janela::mostrar(&j);
             let _ = j.set_focus();
         }
         None => {
@@ -123,7 +123,7 @@ pub fn mostrar<R: Runtime>(app: &AppHandle<R>) {
 
 pub fn esconder<R: Runtime>(app: &AppHandle<R>) {
     if let Some(j) = app.get_webview_window(JANELA_RAPIDA) {
-        let _ = j.hide();
+        crate::memoria_janela::esconder(&j);
     }
 }
 
