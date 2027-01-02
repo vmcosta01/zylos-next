@@ -516,7 +516,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
                 <PainelProjetos />
                 // Fica no módulo extras (limite de 1 MB do principal); só carrega ao abrir.
                 <details class="projetos-empresas" on:toggle=move |_| set_empresas_aberto.set(true)>
-                    <summary>{crate::t!("Empresas: organograma, quadro e orçamento", "Companies: org chart, board and budget")}</summary>
+                    <summary>{crate::t!("Projetos: organograma, quadro e orçamento", "Projects: org chart, board and budget")}</summary>
                     {move || empresas_aberto.get().then(|| view! { <crate::components::extra_host::ExtraPorChave chave="empresas" /> })}
                 </details>
             </div>

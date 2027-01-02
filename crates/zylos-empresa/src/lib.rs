@@ -129,7 +129,7 @@ impl Empresa {
             p.push("nome: use a-z, 0-9, - e _ (até 64)".into());
         }
         if self.cargos.is_empty() {
-            p.push("a empresa precisa de pelo menos um cargo".into());
+            p.push("o projeto precisa de pelo menos um cargo".into());
         }
         if let Some(f) = &self.fuso {
             if projeto::fuso_valido(f).is_none() {
@@ -218,7 +218,7 @@ impl Empresa {
             let r = lim - g.total(mes, None);
             if r <= 0.0 {
                 return Err(format!(
-                    "o orçamento da empresa para {mes} acabou (US$ {lim:.2})"
+                    "o orçamento do projeto para {mes} acabou (US$ {lim:.2})"
                 ));
             }
             resta = Some(r);
@@ -954,7 +954,7 @@ chefe = "editor"
         assert!(e
             .pode_gastar(&g, "revisor", "2026-11")
             .unwrap_err()
-            .contains("empresa"));
+            .contains("projeto"));
         assert_eq!(g.resumo("2026-11")["total"], 10.5);
     }
 

@@ -85,20 +85,20 @@ pub fn TasksDag() -> impl IntoView {
                 }.into_any(),
                 Estado::Pronto { empresas: 0, .. } => view! {
                     <div class="empty-state">
-                        <p>{crate::t!("Nenhuma empresa ainda.", "No companies yet.")}</p>
-                        <p class="muted">{crate::t!("As tarefas nascem das metas de uma empresa de agentes. Crie uma na aba Empresas.", "Tasks are born from the goals of an agent company. Create one in the Companies tab.")}</p>
+                        <p>{crate::t!("Nenhum projeto ainda.", "No projects yet.")}</p>
+                        <p class="muted">{crate::t!("As tarefas nascem das metas de um projeto. Crie um na aba Projetos.", "Tasks are born from the goals of a project. Create one in the Projects tab.")}</p>
                     </div>
                 }.into_any(),
                 Estado::Pronto { empresas, tarefas } if tarefas.is_empty() => view! {
                     <div class="empty-state">
-                        <p>{crate::tf!("Nenhuma tarefa nas {empresas} empresa(s).", "No tasks in the {empresas} company(ies).")}</p>
-                        <p class="muted">{crate::t!("Dê uma meta a uma empresa (aba Empresas) e o chefe planeja as tarefas.", "Give a goal to a company (Companies tab) and the manager plans the tasks.")}</p>
+                        <p>{crate::tf!("Nenhuma tarefa em {empresas} projeto(s).", "No tasks in {empresas} project(s).")}</p>
+                        <p class="muted">{crate::t!("Dê uma meta a um projeto (aba Projetos) e o coordenador planeja as tarefas.", "Give a goal to a project (Projects tab) and the coordinator plans the tasks.")}</p>
                     </div>
                 }.into_any(),
                 Estado::Pronto { empresas, tarefas } => {
                     let total = tarefas.len();
                     view! {
-                        <p class="muted" role="status">{crate::tf!("{total} tarefa(s) em {empresas} empresa(s)", "{total} task(s) in {empresas} company(ies)")}</p>
+                        <p class="muted" role="status">{crate::tf!("{total} tarefa(s) em {empresas} projeto(s)", "{total} task(s) in {empresas} project(s)")}</p>
                         <div class="kanban">
                             {colunas(&tarefas).into_iter().map(|(_, nome, ts)| view! {
                                 <section class="kanban-coluna" aria-label=nome>
