@@ -110,7 +110,7 @@ fn decidir_origem(
 }
 
 /// Variáveis extras do gateway embutido: as chaves do cofre do sistema (19.B9), as pastas
-/// ligadas a bots (19.B8) e onde ficam os bots e as fichas de provedor.
+/// ligadas a bots (19.B8) e onde ficam os bots, as fichas de provedor e os segredos dos gatilhos.
 pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     let (mut vars, faltando) = segredos::ambiente(&segredos::CofreSistema, &cfg.chaves_no_cofre);
     if !faltando.is_empty() {
@@ -120,6 +120,7 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     vars.extend(pastas::ambiente_da_casa(
         pastas::pasta_bots(),
         pastas::provedores(),
+        pastas::gatilhos(),
     ));
     if let Some(u) = cfg.searxng_url.as_deref() {
         vars.push(("ZYLOS_SEARXNG_URL".to_string(), u.to_string()));

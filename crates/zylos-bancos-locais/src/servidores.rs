@@ -484,6 +484,11 @@ impl BancoLocal for Remoto {
     fn impressao(&self) -> &str {
         &self.impressao
     }
+
+    /// Só o endereço e a estrutura entram na impressão.
+    fn impressao_cobre_o_conteudo(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

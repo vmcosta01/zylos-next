@@ -61,6 +61,9 @@ async fn servir(uri: Uri, h: HeaderMap) -> Response {
         "/r/b2" => pagina("Bolo 2", "Outro bolo.", &[]),
         "/r/b3" => pagina("Bolo 3", "Mais um bolo.", &[]),
         "/r/lixo-qualquer" => pagina("Rust", "Rust de novo sobre ownership.", &[]),
+        "/app" => r#"<html><head><title>Loja</title></head><body><div id="root"></div>
+            <p>Carregando os preços</p><script src="/a.js"></script></body></html>"#
+            .to_string(),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     ([("content-type", "text/html; charset=utf-8")], html).into_response()
@@ -236,6 +239,25 @@ async fn perfil_e_acoes_vao_ao_navegador() {
         espera_ms: 10,
     }];
     assert!(Rastreador::novo(d.path(), op()).criar(p).is_err());
+}
+
+/// 353: a página que pede navegador e ficou sem ele diz que a prova é fraca.
+#[tokio::test]
+async fn pagina_sem_o_navegador_e_prova_fraca() {
+    let end = subir().await;
+    let d = tempfile::tempdir().unwrap();
+    for (navegador, fraca) in [(false, true), (true, false)] {
+        let mut r = Rastreador::novo(d.path(), op());
+        if navegador {
+            r = r.com_renderizador(Arc::new(NavegadorFalso::default()));
+        }
+        let mut p = pedido(format!("{end}/app"));
+        p.max_paginas = 1;
+        let e = rodar(&r, p).await;
+        let pg = &r.paginas(&e.id, 1, 1)[0];
+        assert_eq!(pg.renderizada, navegador);
+        assert_eq!(pg.procedencia.prova_fraca(), fraca, "{pg:?}");
+    }
 }
 
 /// "Embeddings" falsos: 1 para texto que fala de Rust, 0 para o resto.

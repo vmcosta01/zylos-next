@@ -393,6 +393,10 @@ impl Ferramenta for EditarVarios {
                         ));
                         continue;
                     }
+                    if let Err(err) = crate::arquivos::recusar_zerar(rel, c, texto.len() as u64) {
+                        erros.push(format!("edição {n}: {err}"));
+                        continue;
+                    }
                     *texto = c.to_string();
                     *trocas.entry(rel.to_string()).or_default() += 1;
                     continue;
@@ -519,6 +523,10 @@ impl Ferramenta for EditarVarios {
                     erros.push(format!(
                         "edição {n}: use 'conteudo' ou 'antigo'/'novo', não os dois"
                     ));
+                    continue;
+                }
+                if let Err(err) = crate::arquivos::recusar_zerar(rel, c, texto.len() as u64) {
+                    erros.push(format!("edição {n}: {err}"));
                     continue;
                 }
                 *texto = c.to_string();
@@ -1423,6 +1431,21 @@ mod tests {
             "quatro"
         );
         assert_eq!(s.dados.unwrap()["arquivos"]["a.txt"], 2);
+        // 304: conteúdo vazio não zera um arquivo que tem algo, no disco nem pelo armazém.
+        let pelo_armazem = Contexto {
+            armazem: Some(Arc::new(crate::armazem::Sobreposicao::novo(
+                d.path().canonicalize().unwrap(),
+            ))),
+            ..ctx(d.path())
+        };
+        for c in [&c, &pelo_armazem] {
+            let vazio = json!({"edicoes": [{"caminho": "a.txt", "conteudo": ""}]});
+            let e = EditarVarios::default()
+                .executar(vazio, c)
+                .await
+                .unwrap_err();
+            assert!(e.to_string().contains("nada mudou"), "{e}");
+        }
         let fora = json!({"edicoes": [{"caminho": "../x", "conteudo": "y"}]});
         assert!(EditarVarios::default().executar(fora, &c).await.is_err());
     }

@@ -95,7 +95,7 @@ impl<'de> Deserialize<'de> for SuporteFerramentas {
 }
 
 /// Uma ficha de provedor. Guarda só o NOME da chave, nunca o valor.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Provedor {
     pub nome: String,
@@ -135,6 +135,10 @@ pub struct Provedor {
     /// Teto de saída (max_tokens) máximo que o provedor aceita. `None` = sem teto dito.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_saida: Option<u32>,
+    /// Quanto o modelo varia ao escolher as palavras, de 0 a 2 (304). `None` = o zylos não
+    /// manda nada e vale o padrão do servidor. Com nível de raciocínio pedido, não vai.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperatura: Option<f32>,
     /// Quantos pedidos por minuto o provedor aceita (F61.7). Dito, o zylos espera do lado de
     /// cá em vez de levar 429.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,6 +177,7 @@ impl Provedor {
             devolve_raciocinio: None,
             janela_contexto: None,
             max_saida: None,
+            temperatura: None,
             pedidos_por_minuto: None,
             tokens_por_minuto: None,
             chave_em_x_api_key: false,
@@ -591,6 +596,12 @@ impl Catalogo {
             if p.pedidos_por_minuto == Some(0) || p.tokens_por_minuto == Some(0) {
                 return Err(format!(
                     "ficha \"{}\": pedidos_por_minuto e tokens_por_minuto precisam ser maiores que zero (sem limite: apague a linha)",
+                    p.nome
+                ));
+            }
+            if p.temperatura.is_some_and(|t| !(0.0..=2.0).contains(&t)) {
+                return Err(format!(
+                    "ficha \"{}\": temperatura precisa ficar entre 0 e 2",
                     p.nome
                 ));
             }
@@ -1033,6 +1044,16 @@ mod testes {
             "suporta_ferramentas = \"talvez\"\n",
         );
         assert!(Catalogo::carregar(Some(&ruim)).is_err());
+        for (linha, vale) in [
+            ("0.7", true),
+            ("2.0", true),
+            ("2.1", false),
+            ("-0.1", false),
+            ("nan", false),
+        ] {
+            let t = ficha("http://127.0.0.1:9/v1", &format!("temperatura = {linha}\n"));
+            assert_eq!(Catalogo::carregar(Some(&t)).is_ok(), vale, "{linha}");
+        }
         let zero = ficha("http://127.0.0.1:9/v1", "janela_contexto = 0\n");
         assert!(Catalogo::carregar(Some(&zero)).is_err());
         assert_eq!(

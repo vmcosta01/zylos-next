@@ -222,6 +222,10 @@ pub enum Aviso {
         #[serde(default)]
         audio: Option<String>,
     },
+    /// F102: alguém fala por cima do agente; a voz dele baixa, ou volta se não era com ele.
+    AgenteBaixa { baixa: bool },
+    /// F102: o agente calou para todos.
+    AgenteCala,
     /// F49.20: o agente se apresenta (nome e robô) ou muda de estado.
     AgenteEstado {
         /// Nome do agente, quando ele se apresenta.
@@ -1272,6 +1276,18 @@ mod navegador {
             Aviso::Ata { ata } => {
                 tela.gerando_ata.set(false);
                 tela.ata.set(Some(ata));
+            }
+            Aviso::AgenteBaixa { baixa } => VOZ.with(|v| {
+                if let Some(voz) = v.borrow().as_ref() {
+                    voz.set_volume(if baixa { 0.15 } else { 1.0 });
+                }
+            }),
+            Aviso::AgenteCala => {
+                // Fora do empréstimo: o `pause` chama de volta quem olha esta mesma célula.
+                let voz = VOZ.with(|v| v.borrow().clone());
+                if let Some(voz) = voz {
+                    let _ = voz.pause();
+                }
             }
             Aviso::AgenteFala { nome, texto, audio } => {
                 if let Some(a) = audio {

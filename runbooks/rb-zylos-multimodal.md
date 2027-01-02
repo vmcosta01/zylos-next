@@ -90,13 +90,24 @@ nem para transcrição de vídeo.
 | F39.96 | Sem ffmpeg ou ffprobe, o erro diz o que falta | `crates/zylos-ferramentas/src/video.rs` |
 | 93.2 | `video.editar`: corta, junta, legenda, troca o som e muda formato ou tamanho; grava sempre um arquivo novo | `crates/zylos-ferramentas/src/video/editar.rs` |
 | 93.3 | `blender.criar` (roteiro vira imagem e arquivo 3D) e `godot.rodar` (roda o jogo sem janela, mostra os erros com a linha e exporta), presos e sem rede | `crates/zylos-ferramentas/src/criacao.rs`, `criacao/` |
+| 93.25 | `blender.criar` confere a peça: medidas, volume, malha fechada e pedaços soltos | `crates/zylos-ferramentas/src/criacao/pecas.rs`, `blender_epilogo.py`; skill `skills/pecas-3d` |
+| 93.33, 93.34 e 93.35 | `blender.criar` abre de novo o arquivo salvo e diz o que faltou, faz prévia de quatro lados (`quatro_lados`) e altera um modelo pronto (`partir_de`) | `crates/zylos-ferramentas/src/criacao/blender.rs`, `blender_ler.py`, `blender_prologo.py`, `blender_epilogo.py` |
+| 93.26 | `godot.rodar` com `foto` mostra a tela do jogo (só no Windows) e avisa quando falta o Jolt | `crates/zylos-ferramentas/src/criacao/godot.rs` |
+| 93.27 | `blender.compactar`: .glb menor para a web, ou com menos triângulos para o Godot | `crates/zylos-ferramentas/src/criacao/compactar.rs` |
+| 93.28 | `sculta.criar`: peça exata em .stl, .3mf, .step, .glb ou .obj | `crates/zylos-ferramentas/src/criacao/sculta.rs`; skill `skills/sculta` |
+| 93.29 | `godot.rodar` com `jogadas`: aperta as teclas e confere o resultado de cada passo | `crates/zylos-ferramentas/src/criacao/jogadas.rs`, `jogadas.gd` |
+| 93.30 | `godot.rodar` examina roteiros, cenas, arquivos citados, câmera e luz antes de rodar | `crates/zylos-ferramentas/src/criacao/exame.rs`, `exame.gd` |
+| 93.31 | Guia para o bot fazer jogos que abrem de primeira | skill `skills/jogos-godot` |
+| 93.32 | A versão exportada é aberta numa pasta vazia, e `loja.publicar` ensaia antes de enviar | `crates/zylos-ferramentas/src/criacao/godot.rs`, `crates/zylos-ferramentas/src/loja.rs` |
 | 34.7 | RAG multimodal: figuras, tabelas e equações ligadas à seção, cada uma num trecho próprio | `crates/zylos-rag/src/marcar.rs`, `modal.rs`, `pdf_pagina.rs`; `crates/zylos-word/src/equacao.rs` |
 | F39.91 | Modelo que não vê imagem passa a "enxergar por texto" (legenda automática, opcional), em vez de receber `[imag` | — |
 | F39.92 | Sessão com muitas capturas de tela não estoura o limite de contexto nem o custo: imagens grandes são reduzidas | `zylos-ferramentas/src/orcamento_imagem.rs` |
 
-Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 34.7, F39.91, 93.2 e 93.3.
+Itens marcados 🟡 têm código pronto, mas ainda sem prova em uso real: 34.7, F39.91, 93.2, 93.3 e 93.25 a 93.32.
 
-**Blender e Godot.** O zylos procura o programa no PATH ou em `ZYLOS_BLENDER` e `ZYLOS_GODOT` (e, no Windows, na pasta de instalação do Blender). Exportar para Windows, Linux ou web pede os modelos de exportação, baixados uma vez no próprio Godot, em Editor > Gerenciar modelos de exportação; `pacote` dispensa. A ferramenta do Godot não mostra a tela do jogo. No macOS ela não foi testada.
+**Blender e Godot.** O zylos procura o programa no PATH ou em `ZYLOS_BLENDER` e `ZYLOS_GODOT` (e, no Windows, na pasta de instalação do Blender). Exportar para Windows, Linux ou web pede os modelos de exportação, baixados uma vez no próprio Godot, em Editor > Gerenciar modelos de exportação; `pacote` dispensa. No Windows, aponte para o executável normal do Godot: com o `_console`, a importação falha com "Invalid wrapper executable name". A foto da tela do jogo só sai no Windows; no Linux, a janela exigiria abrir ao jogo os soquetes do sistema. No macOS ela não foi testada.
+
+**Sculta e gltfpack.** São dois programas pequenos, sem instalador: baixe o arquivo do Windows em <https://github.com/wrong-nebula/sculta/releases> e em <https://github.com/zeux/meshoptimizer/releases>, ponha cada um numa pasta só dele e aponte `ZYLOS_SCULTA` e `ZYLOS_GLTFPACK` para o executável (ou deixe a pasta no PATH). O endereço `sculta.cc` não é do projeto. O Sculta muda quase todo dia; o zylos foi testado com a versão 0.6.0.
 
 ## Ver também
 

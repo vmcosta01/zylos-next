@@ -12,7 +12,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`arquivos`](#arquivos) | 9 |
 | [`arte`](#arte) | 1 |
 | [`banco`](#banco) | 1 |
-| [`blender`](#blender) | 1 |
+| [`blender`](#blender) | 2 |
 | [`casa`](#casa) | 3 |
 | [`codigo`](#codigo) | 18 |
 | [`computador`](#computador) | 26 |
@@ -47,6 +47,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
+| [`sculta`](#sculta) | 1 |
 | [`servico`](#servico) | 1 |
 | [`skills`](#skills) | 10 |
 | [`spotify`](#spotify) | 3 |
@@ -92,7 +93,8 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Erro volta com a linha do roteiro. |
+| `blender.compactar` | escrita local | `entrada`*, `para`*, `saida`*, `simplificar` | Deixa um arquivo .glb menor com o gltfpack desta máquina. Para `web`, comprime a malha. O Godot não abre malha comprimida: para `godot`, diminui o número de triângulos com `simplificar`. O arquivo original não muda. |
+| `blender.criar` | escrita local | `altura`, `imagem`, `largura`, `modelo`, `partir_de`, `quatro_lados`, `roteiro`* | Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira e o que ficou fora do arquivo. Para alterar um modelo pronto, use `partir_de`. Erro volta com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`. |
 
 ## casa
 
@@ -226,7 +228,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `godot.rodar` | escrita local | `exportar`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `exportar`, gera também a versão pronta. Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Não mostra a tela do jogo. |
+| `godot.rodar` | escrita local | `exportar`, `foto`, `jogadas`, `projeto`, `saida`, `segundos` | Roda um jogo do Godot desta máquina, sem janela, por alguns segundos, e devolve o que ele imprimiu e os erros com arquivo e linha. Com `jogadas`, aperta as teclas e confere o resultado: jogue antes de dizer que está pronto. Com `exportar`, gera também a versão pronta; com `foto`, mostra a tela no último instante (só no Windows). Escreva antes o projeto (project.godot, cenas .tscn e roteiros .gd). Para criar um jogo, leia antes a skill `jogos-godot`. |
 
 ## google
 
@@ -274,7 +276,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `loja.conferir` | leitura | `pasta`* | Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que loja.publicar pede. Recusa atalhos e arquivos que não deviam sair, como chaves. |
+| `loja.conferir` | leitura | `pasta`* | Confere a pasta de um jogo antes de publicar e devolve o resumo dos arquivos, que loja.publicar pede. Recusa atalhos, arquivos que não deviam sair, como chaves, e pasta sem jogo que abra. |
 | `loja.publicar` | escrita externa, sai (egress), aprovação obrigatória | `destino`*, `loja`*, `pasta`*, `resumo`*, `versao`* | Publica um jogo no itch.io ou manda para a Steam. Use antes loja.conferir: a pessoa aprova cada versão, e só sobe o que bate com o resumo aprovado. |
 
 ## marca
@@ -436,6 +438,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `relogio.agora` | leitura | `deslocamento_horas` | Data e hora atuais. Use antes de responder qualquer coisa que dependa de hoje. |
+
+## sculta
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `sculta.criar` | escrita local | `imagem`, `modelo`, `roteiro`* | Cria peças 3D exatas com o Sculta desta máquina, em menos de um segundo: impressão 3D (.stl, .3mf) e engenharia (.step). Leia antes a skill `sculta`, que ensina a linguagem, e escreva um roteiro .sculta. A resposta confere medidas, volume e malha fechada. Para imagem realista, animação ou cenário, use blender.criar. |
 
 ## servico
 

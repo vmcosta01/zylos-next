@@ -263,6 +263,31 @@ async fn raciocinio_recusado_e_refeito_sem_ele() {
     assert!(assistente_terceiro.get("reasoning_content").is_none());
 }
 
+/// 304: a temperatura da ficha vai no pedido; sem ela, nada é mandado.
+#[tokio::test]
+async fn temperatura_da_ficha_vai_no_pedido() {
+    for temperatura in [None, Some(0.5)] {
+        let s = Estado::default();
+        let end = subir(
+            Router::new()
+                .route("/v1/chat/completions", post(pensador))
+                .with_state(s.clone()),
+        )
+        .await;
+        let mut pronto = bot(end, Lingua::OpenaiChat);
+        pronto.provedor.temperatura = temperatura;
+        let c = CerebroProvedor::novo(reqwest::Client::new(), &pronto);
+        let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+        a.executar(pedido(), CancellationToken::new()).await;
+        let corpos = s.corpos.lock().unwrap();
+        let esperado = temperatura.map(|t| json!(t));
+        assert!(!corpos.is_empty());
+        for corpo in corpos.iter() {
+            assert_eq!(corpo.get("temperature"), esperado.as_ref());
+        }
+    }
+}
+
 #[tokio::test]
 async fn raciocinio_nao_volta_sem_o_campo_ligado() {
     let s = Estado::default();
