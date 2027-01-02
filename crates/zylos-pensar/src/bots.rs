@@ -388,6 +388,11 @@ pub fn validar_ganchos(g: &[Gancho]) -> Result<(), String> {
 /// [pesquisa]
 /// min_fontes = 20   # fontes distintas, lidas com web.ler (por este agente ou um subagente) e citadas
 /// max_rodadas = 2   # quantas vezes o relatório volta ao modelo para corrigir
+/// sem_repetidos = true     # 104.6: resultado que diz o mesmo que outro já mostrado sai da lista
+/// buscas_parecidas = true  # 104.12: a mesma busca com outras palavras avisa e depois não roda
+/// responder_no_limite = true  # 104.10: no limite de voltas, escreve o que achou
+/// trechos = true           # 104.9: a busca já traz os trechos das páginas
+/// buscar_antes = true      # 104.11: pedido de pesquisa não é respondido sem busca
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -399,6 +404,21 @@ pub struct SecaoPesquisa {
     /// Padrão 2, no máximo 5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rodadas: Option<u32>,
+    /// 104.6: o resultado de `web.buscar` que diz o mesmo que outro já mostrado sai da lista.
+    #[serde(default)]
+    pub sem_repetidos: bool,
+    /// 104.12: a mesma busca com outras palavras avisa na segunda vez e depois não roda.
+    #[serde(default)]
+    pub buscas_parecidas: bool,
+    /// 104.10: no limite de voltas, uma última sem ferramentas escreve o que foi achado.
+    #[serde(default)]
+    pub responder_no_limite: bool,
+    /// 104.11: pedido de pesquisa respondido sem busca volta uma vez ao modelo.
+    #[serde(default)]
+    pub buscar_antes: bool,
+    /// 104.9: `web.buscar` traz os trechos das primeiras páginas e `web.ler` aceita `pergunta`.
+    #[serde(default)]
+    pub trechos: bool,
 }
 
 /// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das
@@ -1430,6 +1450,22 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "en").is_err());
+    }
+
+    #[test]
+    fn secao_pesquisa() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("pq");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        let ler = |t: &str| {
+            std::fs::write(b.join("bot.toml"), format!("provedor = \"x\"\n{t}")).unwrap();
+            carregar(d.path(), "pq").map(|b| b.agente.pesquisa)
+        };
+        assert_eq!(ler("").unwrap(), SecaoPesquisa::default());
+        let p = ler("[pesquisa]\nsem_repetidos = true\n").unwrap();
+        assert!(p.sem_repetidos && !p.buscas_parecidas);
+        assert!(ler("[pesquisa]\nsem_repetido = true\n").is_err());
     }
 
     #[test]

@@ -1097,9 +1097,31 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 [pesquisa]
 min_fontes = 20   # fontes distintas lidas e citadas
 max_rodadas = 2   # quantas vezes o relatório volta ao modelo
+trechos = true           # padrão: false (104.9)
+sem_repetidos = true     # padrão: false (104.6)
+buscas_parecidas = true  # padrão: false (104.12)
+responder_no_limite = true  # padrão: false (104.10)
+buscar_antes = true      # padrão: false (104.11)
 ```
 
-Com `[pesquisa]`, o relatório final só é aceito quando cada `[n]` do texto tem a linha
+Com `trechos`, `web.buscar` lê as três primeiras páginas e junta a cada resultado os parágrafos que
+falam da consulta (até 1.500 caracteres por página), e `web.ler` aceita `pergunta`, que numa página
+longa traz só os parágrafos dela. A página que não abre em 12 segundos fica com o resumo do buscador.
+Só vale para o bot que tem `web.ler` e não pede aprovação para ela.
+
+Com `sem_repetidos`, o resultado de `web.buscar` que diz o mesmo que outro já mostrado na execução
+sai da lista antes de o modelo ler, e fica só o endereço. Número ou negação diferente não é
+repetição. Com `buscas_parecidas`, a busca já feita é reconhecida pelos termos (ordem, acento e
+plural não contam) ou por trazer quase os mesmos endereços: na segunda vez ela roda e avisa, depois
+não roda e devolve a lista do que já tinha achado. As duas valem para a chamada direta, não para
+a busca feita dentro de um programa.
+
+Com `responder_no_limite`, quem chega ao limite de passos ganha uma volta a mais, sem ferramentas,
+para responder com o que foi comprovado e dizer o que faltou. A execução continua marcada como parada
+no limite, e a volta respeita os limites de tempo e de custo. Com `buscar_antes`, a resposta a um
+pedido de pesquisa dada sem nenhuma ferramenta volta uma vez ao modelo, com a ordem de buscar antes.
+
+Com `min_fontes`, o relatório final só é aceito quando cada `[n]` do texto tem a linha
 `[n] título — URL` na lista de fontes, cada URL da lista foi lida com `web.ler` (pelo próprio bot
 ou por um subagente) e há pelo menos `min_fontes` fontes assim. Senão, o relatório volta ao
 modelo com o que falta: citação sem entrada, URL que ninguém leu (inventada) ou fontes de menos.

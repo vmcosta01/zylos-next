@@ -79,6 +79,8 @@ tokio::task_local! {
     /// Quantas vezes o laço do agente já esperou por esta chamada (34.10); `None` quando ele não
     /// espera por provedor fora do ar.
     pub static ESPERAS_DO_LACO: Option<u32>;
+    /// 104.10: última volta de quem chegou ao limite de passos; o modelo só escreve.
+    pub static SO_RESPONDER: ();
     /// Ligado pelo [`CerebroComReserva`] enquanto ainda há outro modelo para tentar.
     static HA_RESERVA: ();
 }
@@ -1185,6 +1187,19 @@ impl CerebroProvedor {
         };
         if !nativo {
             return self.pensar_por_texto(sistema, mensagens, ferramentas).await;
+        }
+        // As ferramentas vão junto mesmo assim: há provedor que recusa um histórico com
+        // chamadas sem a lista delas.
+        if SO_RESPONDER.try_with(|()| ()).is_ok() {
+            return self
+                .chamar(
+                    sistema,
+                    mensagens,
+                    ferramentas,
+                    EscolhaFerramenta::Nenhuma,
+                    self.teto_saida(),
+                )
+                .await;
         }
         match self
             .chamar(

@@ -899,6 +899,9 @@ pub struct Execucao {
     /// F56.4: objetivo, achados, hipóteses e pendências anotados pelo modelo.
     #[serde(default, skip_serializing_if = "crate::dobras::GrafoTrabalho::vazio")]
     pub grafo_trabalho: crate::dobras::GrafoTrabalho,
+    /// 104.6 e 104.12: o que já foi buscado na web e mostrado ao modelo.
+    #[serde(default, skip_serializing_if = "crate::buscas::Buscas::vazia")]
+    pub buscas: crate::buscas::Buscas,
     /// 104.2: onde a pesquisa longa recomeçou com contexto limpo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recomeco: Option<crate::recomeco::Recomeco>,

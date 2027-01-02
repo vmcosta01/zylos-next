@@ -29,6 +29,7 @@ pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod briefing;
 pub mod busca_contexto;
+pub mod buscas;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod camadas;
@@ -624,6 +625,7 @@ impl Execucao {
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
             grafo_trabalho: Default::default(),
+            buscas: Default::default(),
             recomeco: None,
             apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
@@ -3855,7 +3857,9 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                     .await;
             }
-            if e.gasto.chamadas_modelo >= e.limites.max_passos {
+            // 104.10: uma volta a mais, só para escrever o que achou.
+            let so_responder = buscas::responde_no_limite(e);
+            if e.gasto.chamadas_modelo >= e.limites.max_passos && !so_responder {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
                     .await;
@@ -3880,7 +3884,9 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
                     .await;
             }
-            if !avisou_fechamento {
+            if so_responder {
+                e.mensagens.push(Mensagem::usuario(buscas::SO_RESPONDER));
+            } else if !avisou_fechamento {
                 if let Some(nota) = aviso_de_fechamento(e) {
                     avisou_fechamento = true;
                     e.mensagens.push(Mensagem::usuario(nota));
@@ -4051,14 +4057,19 @@ impl Agente {
                 let certos =
                     zylos_pensar::governo::Governo::global().certos(cerebro_volta.provedor());
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
+                let pensar = cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta);
+                let pensar = async {
+                    if so_responder {
+                        cerebro::SO_RESPONDER.scope((), pensar).await
+                    } else {
+                        pensar.await
+                    }
+                };
                 let pensar = tokio::time::timeout(
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        cerebro::ESPERAS_DO_LACO.scope(
-                            self.paciencia.map(|_| espera.vez),
-                            cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
-                        ),
+                        cerebro::ESPERAS_DO_LACO.scope(self.paciencia.map(|_| espera.vez), pensar),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -4115,6 +4126,12 @@ impl Agente {
                 }
                 Some(Ok(Err(erro))) => {
                     let classe = zylos_pensar::falhas::classificar(&erro);
+                    if so_responder {
+                        tracing::warn!(execucao = %e.id, ?classe, "sem a resposta do limite de passos");
+                        return self
+                            .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
+                            .await;
+                    }
                     if classe == zylos_pensar::falhas::ClasseFalha::ContextoCheio
                         && !compactou_por_falha
                     {
@@ -4173,6 +4190,9 @@ impl Agente {
                 }
             };
             let mut resposta = resposta;
+            if so_responder {
+                resposta.chamadas.clear();
+            }
             ids_chamada::tornar_unicos(e, &mut resposta.chamadas);
             if self.ferramentas.perfil(subagentes::DELEGAR_ACP).is_some() {
                 for c in resposta.chamadas.iter_mut() {
@@ -4290,6 +4310,12 @@ impl Agente {
             });
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
+            if so_responder {
+                e.resposta = Some(texto);
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
+                    .await;
+            }
 
             // F39.3: resposta cortada no limite de saída não é resposta final. O raciocínio
             // parcial (sem assinatura) sai da conversa, porque o provedor o recusaria de volta;
@@ -4423,6 +4449,15 @@ impl Agente {
                         continue;
                     }
                 }
+            }
+            // 104.11: em pedido de pesquisa, a resposta de memória volta uma vez.
+            if resposta.chamadas.is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+                && self.ferramentas.perfil(buscas::BUSCAR).is_some()
+                && buscas::falta_pesquisar(e)
+            {
+                e.mensagens.push(Mensagem::usuario(buscas::PESQUISE_ANTES));
+                continue;
             }
             // F25.1d: o relatório da pesquisa só sai com as citações conferidas.
             if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
@@ -5942,6 +5977,12 @@ impl Agente {
             if let Some(m) = negar {
                 nao_rodam.insert(c.id.clone());
                 prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+            } else if c.nome == buscas::BUSCAR {
+                let consulta = c.argumentos["consulta"].as_str().unwrap_or_default();
+                if let Some(m) = e.buscas.barrar(e.pesquisa.as_ref(), consulta) {
+                    nao_rodam.insert(c.id.clone());
+                    prontos.insert(c.id.clone(), Ok(Saida::texto(m)));
+                }
             }
             decisoes.insert(c.id.clone(), d);
         }
@@ -6320,8 +6361,13 @@ impl Agente {
             let mut falha_comando = None;
             let mut detalhe_livro = None;
             let mut campos_na_tela = None;
+            let mut aviso_busca = None;
             let (mut partes, mut erro) = match r {
-                Ok(s) => {
+                Ok(mut s) => {
+                    if c.nome == buscas::BUSCAR {
+                        let consulta = c.argumentos["consulta"].as_str().unwrap_or_default();
+                        (s, aviso_busca) = e.buscas.depois(e.pesquisa.as_ref(), consulta, s);
+                    }
                     let k = s.comuns();
                     comando_falhou = saida_comando::falhou(&k);
                     falha_comando = saida_comando::prova(&s);
@@ -6744,6 +6790,7 @@ impl Agente {
                     )));
                 }
             }
+            partes.extend(aviso_busca.map(Parte::texto));
             if vezes >= AVISO_REPETICAO {
                 partes.push(Parte::texto(format!(
                     "Aviso: você fez esta mesma chamada {vezes} vezes seguidas. Mude de abordagem; \

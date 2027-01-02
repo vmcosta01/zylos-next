@@ -3591,6 +3591,7 @@ async fn relatorio_cortado_e_conferido_inteiro() {
         e.pesquisa = Some(zylos_pensar::bots::SecaoPesquisa {
             min_fontes: Some(2),
             max_rodadas: Some(1),
+            ..Default::default()
         });
         e.fontes_lidas = ["a.com/x".into(), "b.com/y".into()].into();
         a.executar_existente(&mut e, CancellationToken::new()).await;
@@ -4692,6 +4693,136 @@ async fn pesquisa_longa_recomeca_com_contexto_limpo() {
             recomeco_tokens: limite,
         };
         assert!(rodar(busca, p).await.0.recomeco.is_none());
+    }
+}
+
+/// 104.6 e 104.12: o resultado repetido não volta ao modelo, e a mesma busca com outras
+/// palavras avisa na segunda vez e não roda na terceira. Sem a opção, roda sempre.
+#[tokio::test]
+async fn busca_repetida_avisa_e_depois_nao_roda() {
+    struct Busca(Perfil, Arc<std::sync::atomic::AtomicUsize>);
+    #[async_trait]
+    impl Ferramenta for Busca {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            let texto = "o prazo para contestar a cobrança na vara cível tem quinze dias úteis";
+            Ok(Saida::texto(texto).com_dados(json!({"resultados": [{
+                "title": "Prazos", "url": "https://a.example/1", "snippet": texto,
+                "provider": "p", "score": 1.0
+            }]})))
+        }
+    }
+    for (ligada, rodadas) in [(true, 2), (false, 3)] {
+        let conta = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let perfil = Perfil::novo("web.buscar", "", json!({"type":"object"}), Efeito::Leitura);
+        let mut r = Registro::default();
+        r.registrar(Busca(perfil, conta.clone())).unwrap();
+        let consultas = [
+            "prazo da contestação",
+            "contestação: prazos",
+            "o prazo de contestação",
+        ];
+        let mut rs: Vec<_> = consultas
+            .iter()
+            .enumerate()
+            .map(|(i, q)| chamadas(&[(&format!("c{i}"), "web.buscar", json!({ "consulta": q }))]))
+            .collect();
+        rs.push(texto("fim"));
+        let a = Agente::novo(Roteiro::com(rs), r);
+        let mut e = Execucao::nova(pedido("qual o prazo?"));
+        e.pesquisa = Some(zylos_pensar::bots::SecaoPesquisa {
+            sem_repetidos: ligada,
+            buscas_parecidas: ligada,
+            ..Default::default()
+        });
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        assert_eq!(conta.load(Ordering::SeqCst), rodadas);
+        let lidos = format!("{:?}", resultados(&e));
+        assert_eq!(lidos.contains("já mostrado: https://a.example/1"), ligada);
+        assert_eq!(lidos.contains("- Prazos: https://a.example/1"), ligada);
+        assert_eq!(e.buscas.vazia(), !ligada);
+    }
+}
+
+/// 104.10: no limite de passos, a última volta escreve o que achou, sem chamar nada. Sem a
+/// opção, ou se ela falhar, fica o resumo mecânico.
+#[tokio::test]
+async fn no_limite_de_passos_escreve_o_que_achou() {
+    let ler = || chamadas(&[("a", "relogio.agora", json!({}))]);
+    let mut teimosa = ler();
+    teimosa.partes = texto("São 10 horas. Faltou o fuso.").partes;
+    for (ligada, ultima, resposta) in [
+        (true, texto("São 10 horas."), "São 10 horas."),
+        (true, teimosa, "São 10 horas. Faltou o fuso."),
+        (false, texto("não devia chegar aqui"), "Não terminei"),
+        (true, texto(" "), "Não terminei"),
+    ] {
+        let roteiro = Roteiro::com(vec![ler(), ler(), ultima]);
+        let a = Agente::novo(roteiro.clone(), Registro::com_embutidas());
+        let mut e = Execucao::nova(pedido("que horas são?"));
+        e.limites.max_passos = 2;
+        e.pesquisa = Some(zylos_pensar::bots::SecaoPesquisa {
+            responder_no_limite: ligada,
+            ..Default::default()
+        });
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.motivo_fim, Some(MotivoFim::LimitePassos));
+        assert_eq!(e.estado, EstadoExecucao::Falhou);
+        assert!(
+            e.resposta.as_ref().unwrap().starts_with(resposta),
+            "{:?}",
+            e.resposta
+        );
+        assert_eq!(e.gasto.chamadas_ferramenta, 2);
+        // Chamada sem resultado na conversa: o provedor recusaria a continuação.
+        assert_eq!(resultados(&e).len(), 2);
+        let pedidas = e.mensagens.iter().map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => chamadas.len(),
+            _ => 0,
+        });
+        assert_eq!(pedidas.sum::<usize>(), 2);
+        assert_eq!(
+            roteiro.vistos.lock().unwrap().len(),
+            2 + usize::from(ligada)
+        );
+    }
+}
+
+/// 104.11: pedido de pesquisa respondido de memória volta uma vez, e só uma.
+#[tokio::test]
+async fn pesquisa_respondida_sem_busca_volta_uma_vez() {
+    struct Busca(Perfil);
+    #[async_trait]
+    impl Ferramenta for Busca {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto("nenhum resultado"))
+        }
+    }
+    for (pergunta, ligada, voltas) in [
+        ("qual a população de Vitória?", true, 2),
+        ("qual a população de Vitória?", false, 1),
+        ("obrigado pela ajuda de ontem", true, 1),
+    ] {
+        let perfil = Perfil::novo("web.buscar", "", json!({"type":"object"}), Efeito::Leitura);
+        let mut r = Registro::default();
+        r.registrar(Busca(perfil)).unwrap();
+        let roteiro = Roteiro::com(vec![texto("um"), texto("dois"), texto("três")]);
+        let a = Agente::novo(roteiro.clone(), r);
+        let mut e = Execucao::nova(pedido(pergunta));
+        e.pesquisa = Some(zylos_pensar::bots::SecaoPesquisa {
+            buscar_antes: ligada,
+            ..Default::default()
+        });
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        assert_eq!(roteiro.vistos.lock().unwrap().len(), voltas, "{pergunta}");
     }
 }
 

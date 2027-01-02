@@ -2492,6 +2492,13 @@ async fn montar(
         &pronto.bot.agente.ferramentas,
         pronto.bot.agente.contexto.recomeco_tokens > 0,
     );
+    // 104.9: a busca lê as primeiras páginas sozinha; se ler a web pede o sim da pessoa, não.
+    let le_sozinho = ferramentas
+        .perfil("web.ler")
+        .is_some_and(|p| !zylos_agente::precisa_aprovacao(p, &pronto.bot.agente.aprovacao));
+    if pronto.bot.agente.pesquisa.trechos && le_sozinho {
+        ferramentas = zylos_rastreador::trechos_web::com_trechos(ferramentas);
+    }
     // F37.26: conversa temporária não lê nem grava a memória.
     if escolha.temporaria {
         ferramentas.remover_prefixo("memoria.");
@@ -4145,9 +4152,9 @@ pub(crate) async fn iniciar_ajustado(
     if prog.ligado() {
         execucao.programador = Some(prog.clone());
     }
-    // F25.1d: `[pesquisa] min_fontes` liga a conferência das citações do relatório.
+    // `[pesquisa]`: conferência das citações (F25.1d) e busca sem repetição (F104).
     let pesq = &m.pronto.bot.agente.pesquisa;
-    if pesq.min_fontes.is_some() {
+    if *pesq != Default::default() {
         execucao.pesquisa = Some(pesq.clone());
     }
     // F25.1h: os ganchos do ciclo de vida vão com a execução.
