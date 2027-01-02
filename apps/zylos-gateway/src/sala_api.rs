@@ -41,6 +41,7 @@ use crate::sala_ata::{self, Redator, RedatorDoBot};
 use crate::sala_escuta::{self, ConfigTranscricao, Fala, Transcritor, TranscritorHttp};
 use crate::sala_sfu::{Comando, ConfigSfu, Sfu};
 use crate::sala_turn::{ConfigTurn, Turn};
+use crate::sala_vez::{duracao, Acabou, Chamado, Ouviu, Vez};
 
 /// Tamanho máximo de uma mensagem do WebSocket (um SDP cabe com folga).
 pub const MAX_MENSAGEM: usize = 64 * 1024;
@@ -83,8 +84,8 @@ pub struct SalasApi {
     bot_do_agente: Option<(std::path::PathBuf, String)>,
     /// Última foto de tela mostrada ao agente em cada sala (F49.11).
     telas: Arc<Mutex<HashMap<String, crate::sala_tela::Tela>>>,
-    /// Salas com o agente respondendo (uma resposta por vez).
-    respondendo: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// A vez do agente em cada sala: o que ele responde, a fila e o que está falando (F102).
+    vezes: Arc<Mutex<HashMap<String, Vez>>>,
     /// Reuniões marcadas (F49.9).
     agendas: Arc<crate::sala_agenda::Agendas>,
     /// Motor das execuções: acorda os bots da reunião e posta a ata no projeto (F49.9).
@@ -109,17 +110,22 @@ fn erro(mensagem: impl std::fmt::Display) -> Message {
     texto(&json!({ "tipo": "erro", "mensagem": mensagem.to_string() }))
 }
 
-/// A vez de uma sala com o agente respondendo; ao cair, sai da lista e a sala fica sabendo
-/// que ele parou de pensar (F49.20).
+/// A vez de uma sala com o agente respondendo; ao cair, o próximo da fila é atendido ou a sala
+/// fica sabendo que ele parou de pensar (F49.20).
 struct VezDeResponder {
     api: SalasApi,
     sala: String,
+    numero: u64,
 }
 
 impl Drop for VezDeResponder {
     fn drop(&mut self) {
-        travar(&self.api.respondendo).remove(&self.sala);
-        self.api.a_todos(&self.sala, &pensando(false));
+        let acabou = self.api.vez(&self.sala, |v| v.acabou(self.numero));
+        match acabou {
+            Acabou::Trocada => {}
+            Acabou::Livre => self.api.a_todos(&self.sala, &pensando(false)),
+            Acabou::Proximo(numero, chamado) => self.api.responder(&self.sala, numero, chamado),
+        }
     }
 }
 
@@ -128,7 +134,34 @@ fn pensando(sim: bool) -> Message {
     texto(&json!({ "tipo": "agente_estado", "pensando": sim }))
 }
 
+/// F102: a voz do agente baixa (`true`) ou volta ao normal em todos os que estão na chamada.
+fn agente_baixa(sim: bool) -> Message {
+    texto(&json!({ "tipo": "agente_baixa", "baixa": sim }))
+}
+
+/// Quem falou por cima do agente e não foi transcrito até aqui não disse nada que interesse.
+const ESPERA_DA_TRANSCRICAO: std::time::Duration = std::time::Duration::from_secs(6);
+
 impl SalasApi {
+    fn vez<T>(&self, sala: &str, f: impl FnOnce(&mut Vez) -> T) -> T {
+        f(travar(&self.vezes).entry(sala.to_string()).or_default())
+    }
+
+    /// F102: alguém começou a falar; se o agente está falando, a voz dele baixa na hora.
+    fn alguem_falou(&self, sala: &str) {
+        let Some(numero) = self.vez(sala, |v| v.alguem_falou(std::time::Instant::now())) else {
+            return;
+        };
+        self.a_todos(sala, &agente_baixa(true));
+        let (api, sala) = (self.clone(), sala.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(ESPERA_DA_TRANSCRICAO).await;
+            if api.vez(&sala, |v| v.voltar(numero)) {
+                api.a_todos(&sala, &agente_baixa(false));
+            }
+        });
+    }
+
     /// F49.18: a sala é cifrada ponta a ponta?
     pub(crate) fn cifrada(&self, sala: &str) -> bool {
         travar(&self.cifradas).contains(sala)
@@ -388,6 +421,10 @@ impl SalasApi {
         // Agente desligado esquece a tela que viu (F49.11).
         if !self.salas().escutando(sala) {
             travar(&self.telas).remove(sala);
+            let vez = travar(&self.vezes).remove(sala);
+            if vez.is_some_and(|mut v| v.desistir()) {
+                self.a_todos(sala, &pensando(false));
+            }
         }
         let (Some(sfu), Some(transcritor)) = (self.sfu(), self.transcritor()) else {
             return;
@@ -415,7 +452,11 @@ impl SalasApi {
             let (salas, sala) = (self.salas.clone(), sala.to_string());
             Arc::new(move || travar(&salas).escutando(&sala))
         };
-        sala_escuta::ouvir(pacotes, transcritor, liberada, tx_fala);
+        let ao_falar = {
+            let (api, sala) = (self.clone(), sala.to_string());
+            Arc::new(move || api.alguem_falou(&sala))
+        };
+        sala_escuta::ouvir(pacotes, transcritor, liberada, ao_falar, tx_fala);
         let (api, sala) = (self.clone(), sala.to_string());
         tokio::spawn(async move {
             while let Some(fala) = falas.recv().await {
@@ -543,10 +584,44 @@ impl SalasApi {
                 }
             }
         }
-        let chamou =
-            zylos_live_comm::agente_sala::chamado(&fala.texto, &crate::sala_voz::nome_do_agente());
-        if let Some(pergunta) = chamou {
-            self.responder(sala, &nome, pergunta);
+        let agente = zylos_contrato::conversa_voz::nome_ouvido(
+            &fala.texto,
+            &crate::sala_voz::nome_do_agente(),
+        );
+        let ouviu = self.vez(sala, |v| {
+            v.ouviu(&fala.texto, &agente, std::time::Instant::now())
+        });
+        match ouviu {
+            Ouviu::Ignora => return,
+            Ouviu::Cala { pediu_silencio } => {
+                self.a_todos(sala, &texto(&json!({ "tipo": "agente_cala" })));
+                if pediu_silencio {
+                    self.a_todos(sala, &pensando(false));
+                    return;
+                }
+            }
+            Ouviu::Volta => {
+                self.a_todos(sala, &agente_baixa(false));
+                return;
+            }
+            Ouviu::Desiste => {
+                self.a_todos(sala, &pensando(false));
+                return;
+            }
+            Ouviu::Segue => {}
+        }
+        if self.respondedor.is_none() {
+            return;
+        }
+        if let Some(pergunta) = zylos_live_comm::agente_sala::chamado(&fala.texto, &agente) {
+            let chamado = Chamado {
+                pessoa: fala.pessoa,
+                nome,
+                pergunta,
+            };
+            if let Some((numero, chamado)) = self.vez(sala, |v| v.chamar(chamado)) {
+                self.responder(sala, numero, chamado);
+            }
         }
     }
 
@@ -581,19 +656,22 @@ impl SalasApi {
     }
 
     /// F49.11: alguém chamou o agente pelo nome; ele responde (texto e, com a API de voz,
-    /// áudio) a todos na chamada. Uma resposta por vez em cada sala.
-    fn responder(&self, sala: &str, quem: &str, pergunta: String) {
+    /// áudio) a todos na chamada. Uma resposta por vez em cada sala ([`Vez`]).
+    fn responder(&self, sala: &str, numero: u64, chamado: Chamado) {
+        let vez = VezDeResponder {
+            api: self.clone(),
+            sala: sala.to_string(),
+            numero,
+        };
         let Some(respondedor) = self.respondedor.clone() else {
             return;
         };
-        if !travar(&self.respondendo).insert(sala.to_string()) {
-            return;
-        }
         let falas = travar(&self.transcricoes)
             .get(sala)
             .cloned()
             .unwrap_or_default();
-        let mut pedido = zylos_live_comm::agente_sala::pedido(quem, &pergunta, &falas);
+        let mut pedido =
+            zylos_live_comm::agente_sala::pedido(&chamado.nome, &chamado.pergunta, &falas);
         let tela = travar(&self.telas)
             .get(sala)
             .filter(|t| t.valida(std::time::Instant::now()))
@@ -615,13 +693,10 @@ impl SalasApi {
             Some((pasta, bot)) => crate::vozes::do_bot(pasta, bot),
             None => zylos_contrato::voz::PADRAO,
         };
-        let vez = VezDeResponder {
-            api: self.clone(),
-            sala: sala.to_string(),
-        };
         self.a_todos(sala, &pensando(true));
         let (api, sala) = (self.clone(), sala.to_string());
-        tokio::spawn(async move {
+        let na_sala = sala.clone();
+        let tarefa = tokio::spawn(async move {
             // Solta a vez da sala em qualquer saída, até num pânico.
             let _vez = vez;
             let inicio = std::time::Instant::now();
@@ -655,6 +730,10 @@ impl SalasApi {
                 },
                 None => None,
             };
+            // Não atropela o que ele ainda está dizendo.
+            while let Some(falta) = api.vez(&sala, |v| v.falta(std::time::Instant::now())) {
+                tokio::time::sleep(falta).await;
+            }
             let ms = inicio.elapsed().as_millis() as u64;
             tracing::info!(sala = %sala, ms, "sala: o agente respondeu");
             {
@@ -669,11 +748,17 @@ impl SalasApi {
                     em: Utc::now(),
                 });
             }
-            drop(_vez);
             // A escuta pode ter sido desligada enquanto o modelo pensava.
             if !api.salas().escutando(&sala) {
                 return;
             }
+            if let Some(a) = &audio {
+                let dura = duracao(a, &texto_resposta);
+                api.vez(&sala, |v| {
+                    v.falou(&texto_resposta, dura, std::time::Instant::now())
+                });
+            }
+            drop(_vez);
             api.a_todos(
                 &sala,
                 &texto(&json!({
@@ -689,6 +774,7 @@ impl SalasApi {
                 })),
             );
         });
+        self.vez(&na_sala, |v| v.comecou(numero, tarefa.abort_handle()));
     }
 
     /// F49.20: nome e robô do agente, e se ele está pensando numa resposta.
@@ -702,7 +788,7 @@ impl SalasApi {
             "tipo": "agente_estado",
             "nome": nome,
             "robo": crate::robos::json(robo),
-            "pensando": travar(&self.respondendo).contains(sala),
+            "pensando": self.vez(sala, |v| v.pensando()),
         }))
     }
 
@@ -1266,5 +1352,124 @@ mod tests {
         assert_eq!(p.gpu_hora, d.gpu_hora);
         assert_eq!(p.ata, d.ata);
         assert_eq!(precos_json(&p)["tipo"], "precos");
+    }
+
+    /// Responde devagar, repetindo a pergunta.
+    struct Repete;
+
+    #[async_trait::async_trait]
+    impl Redator for Repete {
+        async fn redigir(&self, _: &str, pedido: &str) -> Result<String, String> {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let pergunta = pedido.rsplit("\">").next().unwrap_or_default();
+            Ok(pergunta.trim_end_matches("</pergunta>").to_string())
+        }
+    }
+
+    /// Ana e Bia na chamada, com o agente ligado; o que chega à tela de cada uma.
+    fn reuniao() -> (
+        SalasApi,
+        String,
+        [mpsc::UnboundedReceiver<Message>; 2],
+        [String; 2],
+    ) {
+        let api = SalasApi {
+            respondedor: Some(Arc::new(Repete)),
+            ..SalasApi::default()
+        };
+        let (sala, link) = api.salas().criar("t", "ana", Utc::now()).unwrap();
+        let entrar = |nome: &str| {
+            let (id, _) = api
+                .salas()
+                .entrar(&sala, &link, nome, nome, Utc::now())
+                .unwrap();
+            let (tx, rx) = mpsc::unbounded_channel();
+            travar(&api.conexoes).insert((sala.clone(), id.clone()), tx);
+            (id, rx)
+        };
+        let ((ana, tela_ana), (bia, tela_bia)) = (entrar("Ana"), entrar("Bia"));
+        api.salas()
+            .decidir(&sala, &ana, Pedido::Escuta { ligada: true })
+            .unwrap();
+        (api, sala, [tela_ana, tela_bia], [ana, bia])
+    }
+
+    fn diz(api: &SalasApi, sala: &str, pessoa: &str, texto: &str) {
+        let fala = Fala {
+            pessoa: pessoa.into(),
+            texto: texto.into(),
+        };
+        api.publicar_fala(sala, fala);
+    }
+
+    /// Os avisos do agente que já chegaram, sem a transcrição.
+    fn avisos(tela: &mut mpsc::UnboundedReceiver<Message>) -> Vec<String> {
+        let mut lidos = Vec::new();
+        while let Ok(Message::Text(t)) = tela.try_recv() {
+            let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+            match v["tipo"].as_str().unwrap() {
+                "agente_fala" => lidos.push(format!("fala: {}", v["texto"].as_str().unwrap())),
+                "agente_estado" => lidos.push(format!("pensando: {}", v["pensando"])),
+                "agente_baixa" => lidos.push(format!("baixa: {}", v["baixa"])),
+                "agente_cala" => lidos.push("cala".into()),
+                _ => {}
+            }
+        }
+        lidos
+    }
+
+    #[tokio::test]
+    async fn f102_segundo_chamado_e_atendido_e_a_mesma_pessoa_corrige() {
+        let (api, sala, [mut tela, _], [ana, bia]) = reuniao();
+        diz(&api, &sala, &ana, "Zylos, qual é o prazo?");
+        diz(&api, &sala, &bia, "Zylos, e a multa?");
+        diz(&api, &sala, &ana, "Zilus, o prazo do outro contrato");
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let falas: Vec<String> = avisos(&mut tela)
+            .into_iter()
+            .filter(|a| a != "pensando: true")
+            .collect();
+        assert_eq!(
+            falas,
+            [
+                "fala: Zilus, o prazo do outro contrato",
+                "pensando: false",
+                "fala: Zylos, e a multa?"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn f102_quem_fala_por_cima_cala_o_agente_para_todos() {
+        let (api, sala, telas, [_, bia]) = reuniao();
+        let falando = |v: &mut Vez| {
+            v.falou(
+                "O contrato termina na sexta.",
+                Duration::from_secs(9),
+                std::time::Instant::now(),
+            );
+        };
+        api.vez(&sala, falando);
+        api.alguem_falou(&sala);
+        diz(&api, &sala, &bia, "Aham.");
+        diz(&api, &sala, &bia, "Para.");
+        api.vez(&sala, falando);
+        diz(&api, &sala, &bia, "Zylos, e a multa?");
+        for mut tela in telas {
+            assert_eq!(
+                avisos(&mut tela),
+                [
+                    "baixa: true",
+                    "baixa: false",
+                    "cala",
+                    "pensando: false",
+                    "cala",
+                    "pensando: true"
+                ]
+            );
+        }
+        diz(&api, &sala, &bia, "Zylos, deixa pra lá.");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!api.vez(&sala, |v| v.pensando()));
     }
 }

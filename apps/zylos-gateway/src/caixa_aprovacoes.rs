@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use zylos_agente::Execucao;
 use zylos_approval::{ApprovalDecision, ApprovalStore, CreateApprovalRequest};
 use zylos_contrato::aprovacoes::Risco;
+use zylos_egress::tela;
 use zylos_ferramentas::Efeito;
 use zylos_live_comm::approval::{
     aprovacao_criada, aprovacao_decidida, AprovacaoDecidida, TOPICO_CRIADA, TOPICO_DECIDIDA,
@@ -207,11 +208,21 @@ fn canal_da_conversa(conversa_id: Option<&str>) -> Option<zylos_approval::CanalA
 
 fn resumo_args(c: &ChamadaFerramenta) -> String {
     let s = c.argumentos.to_string();
+    let s = tela::escapar_json(&s);
     if s.chars().count() > 160 {
         format!("{}…", s.chars().take(160).collect::<String>())
     } else {
-        s
+        s.into_owned()
     }
+}
+
+/// Resumo e argumentos de um pedido com os caracteres escondidos à vista (F58.5). Os argumentos
+/// seguem o mesmo JSON: quem os lê de volta recebe os valores originais.
+pub(crate) fn a_mostra(resumo: &str, argumentos: &str) -> (String, String) {
+    (
+        tela::marcar(resumo).into_owned(),
+        tela::escapar_json(argumentos).into_owned(),
+    )
 }
 
 /// Fecha o pedido se quem esperava a decisão for interrompido (o cancelamento larga a espera
@@ -320,6 +331,7 @@ impl Ponte {
             }]
         };
         let store = self.store.do_tenant(tenant);
+        let (summary, arguments_json) = a_mostra(&resumo, &args.to_string());
         let id = store
             .create(CreateApprovalRequest {
                 bot_id: bot.to_string(),
@@ -330,8 +342,8 @@ impl Ponte {
                     "low_risk"
                 }
                 .into(),
-                summary: resumo,
-                arguments_json: args.to_string(),
+                summary,
+                arguments_json,
                 tenant: Some(tenant.to_string()),
                 dono: Some(dono.to_string()),
                 motivos,
@@ -533,13 +545,14 @@ impl Ponte {
         });
         // F16: o pedido e a regra que o cobre são do tenant da execução.
         let store = self.store.do_tenant(&e.tenant);
+        let (summary, arguments_json) = a_mostra(&resumo, &args.to_string());
         let id = store
             .create(CreateApprovalRequest {
                 bot_id: e.bot.clone(),
                 tool_name: ferramenta.clone(),
                 action_category: cat.to_string(),
-                summary: resumo,
-                arguments_json: args.to_string(),
+                summary,
+                arguments_json,
                 expires_in_seconds: e.aprovacao.prazo_minutos.map(|m| m.saturating_mul(60)),
                 execucao_id: Some(e.id.clone()),
                 tenant: Some(e.tenant.clone()),
@@ -955,6 +968,26 @@ mod tests {
         assert_eq!(canal_da_conversa(Some("123")), None);
         assert_eq!(canal_da_conversa(Some("desconhecido:1")), None);
         assert_eq!(canal_da_conversa(None), None);
+    }
+
+    /// 305: resumo e argumentos mostram o caractere escondido, e o JSON lido de volta é o original.
+    #[tokio::test]
+    async fn caixa_mostra_o_caractere_escondido() {
+        let p = Ponte::nova(store().await);
+        let mut c = chamada("arquivos.escrever");
+        c.argumentos = json!({"caminho": "rela\u{202E}txt.exe"});
+        p.abrir(&execucao(), &[c.clone()], |_| Some(Efeito::EscritaExterna))
+            .await
+            .unwrap();
+        let pedido = p.store.list_pending().await.unwrap().remove(0);
+        assert!(
+            pedido.summary.contains(r"rela\u202etxt.exe"),
+            "{}",
+            pedido.summary
+        );
+        assert!(!pedido.arguments_json.contains('\u{202E}'));
+        let v: serde_json::Value = serde_json::from_str(&pedido.arguments_json).unwrap();
+        assert_eq!(v["chamadas"][0]["argumentos"], c.argumentos);
     }
 
     #[tokio::test]

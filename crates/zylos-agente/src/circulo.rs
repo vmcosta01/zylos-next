@@ -40,11 +40,18 @@ pub struct Circulo {
     desde_aviso: usize,
 }
 
-/// Impressão digital de uma volta: as chamadas (nome + argumentos), sem ordem.
+/// Impressão digital de uma volta: as chamadas (nome + argumentos), sem ordem. A `intencao` fica
+/// de fora: ela só escolhe o que mostrar da saída, e trocar as palavras dela não muda a chamada.
 pub fn impressao(chamadas: &[ChamadaFerramenta]) -> String {
     let mut partes: Vec<String> = chamadas
         .iter()
-        .map(|c| format!("{}|{}", c.nome, c.argumentos))
+        .map(|c| {
+            let mut a = c.argumentos.clone();
+            if let Some(o) = a.as_object_mut() {
+                o.remove("intencao");
+            }
+            format!("{}|{a}", c.nome)
+        })
         .collect();
     partes.sort();
     hex::encode(&Sha256::digest(partes.join("\n").as_bytes())[..12])
@@ -119,6 +126,19 @@ mod testes {
             nome: nome.into(),
             argumentos: json!({ "caminho": arq }),
         }]
+    }
+
+    #[test]
+    fn trocar_so_a_intencao_nao_esconde_o_circulo() {
+        let volta = |i: &str, arq: &str| {
+            impressao(&[ChamadaFerramenta {
+                id: "x".into(),
+                nome: "arquivos.ler".into(),
+                argumentos: json!({ "caminho": arq, "intencao": i }),
+            }])
+        };
+        assert_eq!(volta("situação", "a"), volta("situação atual", "a"));
+        assert_ne!(volta("situação", "a"), volta("situação", "b"));
     }
 
     #[test]

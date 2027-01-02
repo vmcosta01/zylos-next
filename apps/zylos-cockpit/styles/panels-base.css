@@ -326,3 +326,11 @@
   font: inherit;
 }
 .skill-name-input:focus-visible { outline: 2px solid var(--color-accent-primary); outline-offset: 1px; }
+
+/* Conversa por voz (F102) */
+.voice-panel { display: flex; flex-direction: column; gap: 12px; }
+.voice-panel .voice-dica { margin: 0; color: var(--ink-2); }
+.voice-waveform { display: flex; align-items: center; gap: 3px; height: 64px; }
+.waveform-bar { width: 4px; border-radius: 2px; background: var(--ink-3); }
+.voice-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.voice-btn:disabled { opacity: 0.5; cursor: default; }

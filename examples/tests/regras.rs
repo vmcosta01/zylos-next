@@ -238,6 +238,14 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "crates/zylos-ferramentas/src/criacao/blender_epilogo.py",
         "roteiro que o Blender roda no fim da cena para exportar o modelo e fotografar; o Blender só aceita Python e o zylos só o entrega (F93, #655; exceção aprovada pelo Victor em 30/12)",
     ),
+    (
+        "crates/zylos-ferramentas/src/criacao/blender_ler.py",
+        "abre arquivo 3D pronto dentro do Blender, para o prólogo e o epílogo (F93.33 e F93.35, #662; exceção aprovada pelo Victor em 01/01/2027)",
+    ),
+    (
+        "crates/zylos-ferramentas/src/criacao/blender_prologo.py",
+        "roda no Blender antes do roteiro do bot e abre o modelo de partida (F93.35, #662; exceção aprovada pelo Victor em 01/01/2027)",
+    ),
 ];
 
 #[test]

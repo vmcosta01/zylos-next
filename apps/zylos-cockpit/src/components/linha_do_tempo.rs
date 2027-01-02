@@ -8,6 +8,7 @@
 use leptos::prelude::*;
 use serde_json::{json, Value};
 
+use crate::components::execucao_ao_vivo::a_mostra;
 use crate::components::rastro_visual::{ComparacaoExecucoes, RastroVisual};
 
 /// Uma linha da lista de execuções.
@@ -145,7 +146,7 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                                 "Programa em {linguagem} com {n} chamada(s){erro}",
                                 "Program in {linguagem} with {n} call(s){erro}"
                             ),
-                            d["argumentos"]["codigo"].as_str().map(str::to_string),
+                            d["argumentos"]["codigo"].as_str().map(a_mostra),
                         )
                     } else if let Some(pai) = d["pai"].as_u64() {
                         (
@@ -154,12 +155,12 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                                 "↳ Tool {}{erro} (in the program of step {pai})",
                                 txt(&d["nome"])
                             ),
-                            Some(d["argumentos"].to_string()),
+                            Some(a_mostra(&d["argumentos"].to_string())),
                         )
                     } else {
                         (
                             crate::tf!("Ferramenta {}{erro}", "Tool {}{erro}", txt(&d["nome"])),
-                            Some(d["argumentos"].to_string()),
+                            Some(a_mostra(&d["argumentos"].to_string())),
                         )
                     }
                 }
