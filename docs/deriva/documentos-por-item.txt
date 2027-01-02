@@ -1264,3 +1264,9 @@ F39.108 runbooks/rb-zylos-documentos.md
 101.2 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
 101.3 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
 101.4 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
+102.1 pendente # documento da F102 por escrever; hoje só no PLANO-100
+102.2 pendente # documento da F102 por escrever; hoje só no PLANO-100
+102.3 pendente # documento da F102 por escrever; hoje só no PLANO-100
+102.4 pendente # documento da F102 por escrever; hoje só no PLANO-100
+102.5 pendente # documento da F102 por escrever; hoje só no PLANO-100
+102.6 pendente # documento da F102 por escrever; hoje só no PLANO-100
