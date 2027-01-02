@@ -429,14 +429,27 @@ falta_en = "A bot that can see images."
 id = "ler-imagem-com-modelo"
 variavel = "ZYLOS_VLM_OCR_URL"
 botao = false
-nome_pt = "Ler imagem com modelo"
-nome_en = "Read image with model"
-faz_pt = "Lê documento digitalizado com um modelo que enxerga."
-faz_en = "Reads scanned documents with a model that can see."
+nome_pt = "Ler a tela com modelo"
+nome_en = "Read the screen with model"
+faz_pt = "Lê o texto da tela do computador e do celular com um modelo que enxerga."
+faz_en = "Reads the text on the computer and phone screens with a model that can see."
 porque_pt = "Precisa de um serviço."
 porque_en = "Needs a service."
 falta_pt = "Endereço do serviço."
 falta_en = "Service address."
+
+[[recurso]]
+id = "ler-pagina-dificil"
+variavel = "ZYLOS_OCR_MODELO"
+botao = false
+nome_pt = "Ler página difícil com modelo"
+nome_en = "Read hard pages with model"
+faz_pt = "Lê com um modelo no próprio computador a página escaneada que saiu com dúvida."
+faz_en = "Uses a model on this computer to read scanned pages that came out uncertain."
+porque_pt = "Ocupa uns 3 GB de memória e leva minutos por página."
+porque_en = "Uses about 3 GB of memory and takes minutes per page."
+falta_pt = "Pasta com o programa e o modelo."
+falta_en = "Folder with the program and the model."
 
 [[recurso]]
 id = "cacador-de-defeitos"

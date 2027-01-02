@@ -143,6 +143,28 @@ De páginas HTML saem só as tabelas e as legendas. PowerPoint continua só com 
 O texto escrito na imagem vem do `tesseract`, no próprio computador; sem ele instalado, ficam a
 legenda e o texto alternativo.
 
+### Página escaneada
+
+Cada página do PDF decide por si: a que é digitalização ou foto vai inteira para o `tesseract`, mesmo com o
+carimbo do tribunal por cima. Se a leitura sai incerta, o zylos clareia, limpa e endireita a imagem e lê de
+novo. O texto entra marcado com `[texto via OCR]`; se ainda restou dúvida, também com
+`[leitura incerta: confira os valores no original]`. Instale o `tesseract` com o português. A leitura de
+autos e de contratos usa o mesmo caminho e marca a página como "lida da imagem".
+
+Para a página que continua incerta, um modelo pequeno pode ler no próprio computador. Nasce desligado:
+
+1. Ponha numa pasta o `llama-mtmd-cli` do [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) e os
+   dois arquivos do [GLM-OCR](https://huggingface.co/ggml-org/GLM-OCR-GGUF) (`GLM-OCR-Q8_0.gguf` e
+   `mmproj-GLM-OCR-Q8_0.gguf`, 1,4 GB).
+2. Aponte a pasta em `ZYLOS_OCR_MODELO`.
+
+A página que ele lê continua com o aviso de conferir: o modelo também troca um número de vez em quando.
+
+Ele usa só o processador, abre para uma página e fecha em seguida. Ocupa uns 3 GB de memória, e só abre se
+sobrarem 4 GB para o resto do computador. Na nuvem, com 4 núcleos, levou de um minuto e meio a dois por
+página; uma planilha fotografada com sombra passou de 30 para 52 números certos, de 52. A importação tem 10
+minutos, então um documento com muitas páginas ruins fica com a leitura comum nas últimas.
+
 Para um bot também descrever as figuras, ponha o nome dele em `ZYLOS_RAG_FIGURAS_BOT`. O modelo
 dele precisa enxergar imagens. **As imagens do documento vão para o provedor desse bot**, até 20 por
 documento e US$ 0,05, sem a máscara que os textos sigilosos ganham. Sem a variável nada sai do computador.
