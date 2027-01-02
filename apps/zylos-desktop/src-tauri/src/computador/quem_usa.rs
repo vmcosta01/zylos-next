@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Até quantos arquivos de uma pasta entram na pergunta.
 const MAX_ARQUIVOS: usize = 500;
+#[cfg(windows)]
 const MAX_PROGRAMAS: usize = 5;
 
 /// O arquivo, ou os arquivos dentro da pasta (sem seguir links). `true` = a lista foi cortada.
