@@ -47,6 +47,20 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
+      # Primeiro passo: o log é público, e erro de compilação ou de programa no PC mostra a pasta do
+      # usuário do Windows. Daqui em diante ela sai como ***. Não dá para usar `uses: ./...`: o
+      # checkout ainda não aconteceu.
+      - name: Esconder a pasta do usuário no log
+        shell: powershell
+        run: |
+          $p = $env:USERPROFILE
+          if (-not $p) { Write-Output "::error::USERPROFILE vazio: nao da para esconder a pasta do usuario."; exit 1 }
+          $barra = $p.Replace('\', '/')
+          # A máscara diferencia maiúsculas, e há programa que escreve a letra do disco minúscula.
+          $letra = $p.Substring(0, 1).ToLower()
+          $formas = @($p, $barra, $p.Replace('\', '\\'), ('/' + $letra + $barra.Substring(2)))
+          $formas += @(($letra + $p.Substring(1)), ($letra + $barra.Substring(1)))
+          foreach ($v in $formas) { Write-Output "::add-mask::$v" }
       - name: Tem chave?
         id: pronto
         run: |
