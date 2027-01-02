@@ -58,6 +58,8 @@ struct Opcoes {
     placa_max_mb: Option<usize>,
     /// Especialistas mais usados (pelo perfil) fixos na placa, em MB (0: não).
     placa_especialistas_mb: usize,
+    /// Troca os especialistas fixos na placa conforme o assunto (108.3).
+    placa_rodizio: bool,
     /// Temperatura em que o vigia pausa a placa (volta 10 graus abaixo).
     placa_teto_graus: f32,
     cortar: Option<(usize, usize)>,
@@ -93,6 +95,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
         placa_folga_mb: 512,
         placa_max_mb: None,
         placa_especialistas_mb: 0,
+        placa_rodizio: false,
         placa_teto_graus: 80.0,
         cortar: None,
         confianca: None,
@@ -138,6 +141,7 @@ fn ler_opcoes() -> Result<Opcoes, String> {
             "--placa-folga-mb" => o.placa_folga_mb = numero(valor()?)?,
             "--placa-max-mb" => o.placa_max_mb = Some(numero(valor()?)?),
             "--placa-especialistas-mb" => o.placa_especialistas_mb = numero(valor()?)?,
+            "--placa-rodizio" => o.placa_rodizio = true,
             "--placa-teto-graus" => {
                 let v = valor()?;
                 o.placa_teto_graus = v
@@ -332,6 +336,10 @@ fn rodar(o: Opcoes) -> Result<(), String> {
     let mut gerador = GeradorTronco::novo(modelo, ple, o.comecos_mb.saturating_mul(1 << 20))
         .map_err(|e| e.to_string())?
         .com_juntas(o.juntas);
+    if o.placa && o.placa_rodizio {
+        gerador = gerador.com_rodizio(&perfil);
+        eprintln!("placa: especialistas trocados conforme o assunto");
+    }
     if let Some(n) = o.nucleos {
         gerador = gerador.com_nucleos(n);
     }
@@ -395,7 +403,7 @@ fn main() -> ExitCode {
     match ler_opcoes().and_then(rodar) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.is_empty() => {
-            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-teto-graus 80] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
+            eprintln!("uso: zylos-motor-servidor --modelo <arquivo.gguf> [--tabela-ple <arquivo>] [--porta 8090] [--cache-mb auto] [--folga-mb 5120] [--perfil <arquivo>] [--aquecer 32] [--max-gerar 4096] [--max-ler 32768] [--comecos-mb 1024] [--conversas <pasta>] [--conversas-gb 20] [--gravar-por-dia-gb 10] [--nucleos <n>] [--conta-exata] [--placa] [--placa-folga-mb 512] [--placa-max-mb <n>] [--placa-especialistas-mb <n>] [--placa-rodizio] [--placa-teto-graus 80] [--cortar-especialistas 4,16] [--especialistas-confianca 4,0.9] [--sem-prebusca] [--rascunho 3 | --repeticao 4] [--juntas 4]");
             ExitCode::SUCCESS
         }
         Err(e) => {

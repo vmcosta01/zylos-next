@@ -2824,3 +2824,18 @@ Em 2026-12-27 o Victor incluiu quatro itens tirados da releitura de 82 repositó
 **Ordem.** 95.1, 95.2, 95.4 e, por último, 95.3, que depende da medida da 95.1.
 
 **Fora da fase.** Tela de bloqueio e pedido de administrador do Windows (pediriam um serviço com poder total sobre o PC), iPhone, som, controle de jogo e telas virtuais.
+
+## F108. Motor do Qwen4: menos espera, rascunho que não atrapalha e placa que acompanha o assunto (aprovada pelo Victor em 2027-01-02, 4 itens, ~9 dias)
+
+**Objetivo.** Aproveitar no nosso motor quatro ideias do DeepInfer (DeepSeek, Apache-2.0), reescritas em Rust. O DeepInfer em si não roda nesta máquina: pede Linux e placas de servidor. Só fica ligado por padrão o que mostrar ganho no PC.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 108.1 | Rascunho por repetição que mede o próprio tempo e acerto e escolhe quantas palavras propor, ou nenhuma. Aceite: conversa comum no máximo 2% mais lenta que sem rascunho; cópia de texto mantém 25% de ganho ou mais | Alta | 2 |
+| 108.2 | Conferência do rascunho na placa, pelo mesmo caminho da escrita comum. Aceite: 20 pedidos com o mesmo texto com e sem rascunho; passada de 2 palavras abaixo de 1,5 vez a de 1 | Alta | 3 |
+| 108.3 | Especialistas da placa trocados conforme o assunto. Aceite: acerto em assunto novo sobe 5 pontos ou mais e a escrita não fica mais lenta | Média | 2,5 |
+| 108.4 | Leitura de pedido longo em partes do tamanho que cabe na espera de quem está escrevendo. Aceite: quem escreve espera até 1 s por palavra; leitura no máximo 10% mais lenta | Alta | 1,5 |
+
+**Ordem.** 108.4, 108.1, 108.2 e 108.3. As medições no PC vêm juntas, num roteiro só.
+
+**Fora da fase.** Saída forçada a um formato para as chamadas de ferramenta (fica para quando o motor as usar) e o atendimento de dezenas de conversas por placa, que o PC não comporta.

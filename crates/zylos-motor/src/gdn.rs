@@ -186,6 +186,38 @@ impl EstadoGdnMotor {
         .map_err(erro_placa)
     }
 
+    /// [`Self::meia_camada_na_placa`] de várias palavras seguidas, numa ida e volta.
+    pub(crate) fn meia_camada_varias(
+        &mut self,
+        g: &Arc<dyn GdnNaPlaca>,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [Vec<f32>],
+    ) -> Result<Option<Vec<EntradaMisturada>>, ErroPassada> {
+        if !self.levar_para(g)? {
+            return Ok(None);
+        }
+        crate::acelerador::contar_se(
+            |r| u64::from(!matches!(r, Ok(None))),
+            || g.meia_camada_varias(self.id, hc_a, hc_f, fluxos),
+        )
+        .map_err(erro_placa)
+    }
+
+    /// Leva o estado para a camada `g` e guarda lá uma cópia dele, sem descer à RAM.
+    /// `false`: a camada está com outra conversa ou a placa não guarda cópias.
+    pub(crate) fn marcar_na_placa(&mut self, g: &Arc<dyn GdnNaPlaca>) -> Result<bool, ErroPassada> {
+        Ok(self.levar_para(g)? && g.marcar(self.id).map_err(erro_placa)?)
+    }
+
+    /// Volta à cópia de [`Self::marcar_na_placa`]. Erro se o estado saiu da placa.
+    pub(crate) fn voltar_na_placa(&self) -> Result<(), ErroPassada> {
+        let g = self.placa.as_ref().ok_or_else(|| {
+            ErroPassada::Placa("o estado saiu da placa com um rascunho aberto".into())
+        })?;
+        g.voltar(self.id).map_err(erro_placa)
+    }
+
     /// Deixa o estado na camada `g` da placa. `false`: ela está com outra
     /// conversa, e o estado fica na RAM.
     fn levar_para(&mut self, g: &Arc<dyn GdnNaPlaca>) -> Result<bool, ErroPassada> {

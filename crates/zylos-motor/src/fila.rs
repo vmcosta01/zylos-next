@@ -7,6 +7,7 @@
 //! quem escreva, cada lado fica com metade do tempo.
 
 use crate::leitura::BLOCO_PADRAO;
+use crate::medidor::guardar;
 use crate::servidor::{ErroServidor, Gerador};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -19,9 +20,14 @@ const PARADO: Duration = Duration::from_secs(600);
 /// uns 200 ms; escolher a palavra, uns poucos.
 const JUNTAR: Duration = Duration::from_millis(10);
 
-/// Palavras por parte da leitura, quando outra conversa está escrevendo ou lendo. Partes
-/// maiores rendem um pouco mais, e quem escreve para por mais tempo.
-const PARTE: usize = 32;
+/// Quanto uma parte da leitura pode levar quando outra conversa está escrevendo ou lendo:
+/// quem escreve espera no máximo 1 s, com folga. Partes maiores rendem um pouco mais.
+const ESPERA: Duration = Duration::from_millis(800);
+/// Palavras por parte enquanto o ritmo desta máquina não foi medido.
+const PARTE_INICIAL: usize = 8;
+const PARTE_MINIMA: usize = 4;
+/// Partes lembradas para saber o ritmo.
+const AMOSTRAS: usize = 4;
 /// Um pedido que começa com estas tantas palavras de outro do mesmo dono, que está sendo
 /// lido, espera por ele para aproveitar o que ficar guardado.
 const COMUNS: usize = 64;
@@ -194,6 +200,40 @@ struct Vaga {
     esquecida: bool,
 }
 
+/// O ritmo da leitura, medido nas últimas partes.
+#[derive(Default)]
+struct Ritmo {
+    /// Segundos por palavra.
+    amostras: VecDeque<f64>,
+    /// Palavras pedidas na última parte medida.
+    ultima: usize,
+}
+
+impl Ritmo {
+    /// Um resto curto custa mais por palavra e não conta.
+    fn anotar(&mut self, pedidas: usize, lidas: usize, tempo: Duration) {
+        if lidas == 0 || lidas * 2 < pedidas {
+            return;
+        }
+        let por_palavra = tempo.as_secs_f64() / lidas as f64;
+        guardar(&mut self.amostras, por_palavra, AMOSTRAS);
+        self.ultima = pedidas;
+    }
+
+    /// Quantas palavras cabem em [`ESPERA`] no pior ritmo recente, sem passar do dobro da
+    /// última parte.
+    fn parte(&self) -> usize {
+        let Some(pior) = self.amostras.iter().copied().reduce(f64::max) else {
+            return PARTE_INICIAL;
+        };
+        // Ritmo zero dá infinito, que vira o maior `usize`.
+        let cabem = (ESPERA.as_secs_f64() / pior) as usize;
+        cabem
+            .min(self.ultima.saturating_mul(2))
+            .clamp(PARTE_MINIMA, BLOCO_PADRAO)
+    }
+}
+
 struct Fila<'g> {
     gerador: &'g mut dyn Gerador,
     vagas: Vec<Option<Vaga>>,
@@ -205,6 +245,7 @@ struct Fila<'g> {
     vez_da_escrita: Instant,
     /// Palavras para a próxima passada.
     prontas: Vec<(usize, u32, Resposta)>,
+    ritmo: Ritmo,
 }
 
 impl Fila<'_> {
@@ -289,17 +330,27 @@ impl Fila<'_> {
             return;
         };
         let sozinha = self.lendo.len() == 1 && self.escrevendo() == 0;
-        let max = if sozinha { BLOCO_PADRAO } else { PARTE };
+        let max = if sozinha {
+            BLOCO_PADRAO
+        } else {
+            self.ritmo.parte()
+        };
         let Some((vaga, mut pedido)) = self.lendo.remove(da_vez) else {
             return;
         };
+        // A primeira parte pode trazer a conversa do SSD, que não é ritmo de leitura.
+        let medir = pedido.comecou && !sozinha;
         pedido.comecou = true;
         let inicio = Instant::now();
         self.gerador.trocar(vaga);
         let lido = self
             .gerador
             .ler_parte(pedido.dono.as_deref(), &pedido.tokens, max);
-        self.vez_da_escrita = Instant::now() + inicio.elapsed();
+        let tempo = inicio.elapsed();
+        self.vez_da_escrita = Instant::now() + tempo;
+        if medir && lido.is_ok() {
+            self.ritmo.anotar(max, self.gerador.lidas_na_parte(), tempo);
+        }
         let passo = match lido {
             Ok(None) => return self.lendo.push_back((vaga, pedido)),
             Ok(Some(logits)) => Ok(self.passo(vaga, logits)),
@@ -347,6 +398,7 @@ pub(crate) fn rodar(
         lendo: VecDeque::new(),
         vez_da_escrita: Instant::now(),
         prontas: Vec::new(),
+        ritmo: Ritmo::default(),
     };
     let mut descansou = true;
     loop {
@@ -404,6 +456,8 @@ mod testes {
         guardadas: Vec<String>,
         /// Palavras lidas em cada parte, e zero em cada passada de escrita.
         ordem: Vec<usize>,
+        /// A vaga de cada parte lida.
+        vagas_lidas: Vec<usize>,
     }
 
     impl Falso {
@@ -414,6 +468,7 @@ mod testes {
                 passadas: Vec::new(),
                 guardadas: Vec::new(),
                 ordem: Vec::new(),
+                vagas_lidas: Vec::new(),
             }
         }
 
@@ -443,6 +498,7 @@ mod testes {
             let lidas = self.vagas[self.atual].len();
             let ate = tokens.len().min(lidas + max);
             self.ordem.push(ate - lidas);
+            self.vagas_lidas.push(self.atual);
             // Ler demora, para haver uma vez da escrita.
             std::thread::sleep(Duration::from_millis(2));
             self.vagas[self.atual].extend(&tokens[lidas..ate]);
@@ -457,6 +513,9 @@ mod testes {
         }
         fn esquecer(&mut self, _: &str, _: Option<&str>) -> Result<(), ErroServidor> {
             Ok(())
+        }
+        fn lidas_na_parte(&self) -> usize {
+            self.ordem.last().copied().unwrap_or(0)
         }
         fn vagas(&self) -> usize {
             self.vagas.len()
@@ -576,8 +635,8 @@ mod testes {
                 }
             });
         });
-        let primeira = falso.ordem.iter().position(|&n| n == PARTE).unwrap();
-        let ultima = falso.ordem.iter().rposition(|&n| n == PARTE).unwrap();
+        let primeira = falso.ordem.iter().position(|&n| n > 1).unwrap();
+        let ultima = falso.ordem.iter().rposition(|&n| n > 1).unwrap();
         // Quantas palavras cabem no meio depende da máquina; lida de uma vez, nenhuma.
         let escreveu = falso.ordem[primeira..ultima].contains(&0);
         assert!(escreveu, "a escrita parou durante a leitura");
@@ -604,11 +663,11 @@ mod testes {
                 recebe.recv().unwrap().unwrap();
             })
         };
-        let (resto, p) = (101 % PARTE, PARTE);
         // Outro dono não aproveita nada, então os dois andam juntos.
-        assert_eq!(ler(["ana", "bia"]).ordem, [p, p, p, p, p, p, resto, resto]);
+        assert_eq!(ler(["ana", "bia"]).vagas_lidas[..4], [0, 1, 0, 1]);
         // O segundo só começa depois do primeiro.
-        assert_eq!(ler(["ana", "ana"]).ordem, [p, p, p, resto, p, p, p, resto]);
+        let vagas = ler(["ana", "ana"]).vagas_lidas;
+        assert!(vagas.contains(&1) && vagas.is_sorted(), "{vagas:?}");
     }
 
     #[test]
@@ -619,5 +678,77 @@ mod testes {
             assert!(g.avancar(1).is_err());
             assert_eq!(Remoto::novo(&canal).comecar(None, &[7]).unwrap(), [7.0]);
         });
+    }
+
+    /// A primeira parte pode trazer a conversa do SSD, e a de quem lê sozinho não faz
+    /// ninguém esperar: nenhuma das duas diz o ritmo.
+    #[test]
+    fn so_mede_o_ritmo_de_parte_seguinte_com_outra_conversa() {
+        let mut falso = Falso::novo(2);
+        let (resposta, _fim) = std::sync::mpsc::channel();
+        let pedido = |vaga| {
+            let pedido = ALer {
+                dono: None,
+                tokens: (0..2000).map(|t| t + 5000 * vaga as u32).collect(),
+                resposta: resposta.clone(),
+                comecou: false,
+                esquecido: false,
+            };
+            (vaga, pedido)
+        };
+        let vaga = || {
+            Some(Vaga {
+                dono: None,
+                esquecida: false,
+            })
+        };
+        let mut fila = Fila {
+            gerador: &mut falso,
+            vagas: vec![vaga(), None],
+            esperando: VecDeque::new(),
+            lendo: [pedido(0)].into(),
+            vez_da_escrita: Instant::now(),
+            prontas: Vec::new(),
+            ritmo: Ritmo::default(),
+        };
+        let mut medidas = |outra: Option<(usize, ALer)>| {
+            if outra.is_some() {
+                fila.vagas[1] = vaga();
+            }
+            fila.lendo.extend(outra);
+            fila.ler_um();
+            fila.ritmo.amostras.len()
+        };
+        assert_eq!(medidas(None), 0, "sozinha");
+        assert_eq!(medidas(None), 0, "sozinha");
+        assert_eq!(medidas(Some(pedido(1))), 1, "a 0 já tinha começado");
+        assert_eq!(medidas(None), 1, "a primeira parte da 1");
+        assert_eq!(medidas(None), 2);
+    }
+
+    #[test]
+    fn a_parte_cabe_na_espera_no_pior_ritmo_recente() {
+        let ms = Duration::from_millis;
+        let mut r = Ritmo::default();
+        assert_eq!(r.parte(), PARTE_INICIAL);
+        r.anotar(8, 8, ms(640));
+        assert_eq!(r.parte(), 10);
+        // Ficou lento: encolhe na hora, e a parte boa seguinte não apaga a ruim.
+        r.anotar(10, 10, ms(1600));
+        assert_eq!(r.parte(), 5);
+        r.anotar(5, 5, ms(100));
+        assert_eq!(r.parte(), 5);
+        // O resto curto não conta.
+        r.anotar(5, 2, ms(2000));
+        assert_eq!(r.parte(), 5);
+        // Ficou rápido de vez: cresce até o dobro por vez, com teto.
+        for _ in 0..AMOSTRAS {
+            r.anotar(20, 20, ms(20));
+        }
+        assert_eq!(r.parte(), 40);
+        r.anotar(BLOCO_PADRAO, BLOCO_PADRAO, Duration::ZERO);
+        assert_eq!(r.parte(), BLOCO_PADRAO);
+        r.anotar(8, 8, ms(60_000));
+        assert_eq!(r.parte(), PARTE_MINIMA);
     }
 }

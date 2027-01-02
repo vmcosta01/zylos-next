@@ -5,6 +5,7 @@
 //! matemática do gabarito `zylos_gabarito::especialistas::CamadaMoe`.
 use crate::acelerador::EspecialistasNaPlaca;
 use crate::blocos::MatrizBlocos;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use crate::feixe;
@@ -98,6 +99,15 @@ static USADOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 /// Palpites da pré-busca (68.6) conferidos e quantos deles foram escolhidos.
 static PREVISTOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PREVISTOS_CERTOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Escolhas feitas com a placa à disposição, e quantas delas a placa fez.
+static POSSIVEIS: AtomicU64 = AtomicU64::new(0);
+static DA_PLACA: AtomicU64 = AtomicU64::new(0);
+
+/// `(possíveis, feitos)`: das escolhas que podiam ir para a placa, quantas moravam nela.
+pub fn acerto_da_placa() -> (u64, u64) {
+    (POSSIVEIS.load(Relaxed), DA_PLACA.load(Relaxed))
+}
 
 /// `(palavras, especialistas)` usados nas contas desde o último
 /// [`zerar_contagem_de_especialistas`], somando todas as camadas.
@@ -271,6 +281,17 @@ pub trait FonteEspecialistas: Send + Sync + std::fmt::Debug {
     fn contar_usos(&self, _indices: &[usize]) {}
 }
 
+/// Trocas por camada em cada [`CamadaMoeQ4k::revezar`].
+const TROCAS: usize = 4;
+
+/// Quantas vezes mais usado tem de ser quem entra, para a troca pagar a cópia.
+const FOLGA_DA_TROCA: f32 = 1.25;
+
+/// Um contador zerado por especialista.
+fn zerados(n: usize) -> Vec<AtomicU32> {
+    (0..n).map(|_| AtomicU32::new(0)).collect()
+}
+
 /// Saída do compartilhado e parciais dos escolhidos (`None` nos da placa).
 type ParteDaCpu = (Vec<f32>, Vec<Option<Vec<f32>>>);
 
@@ -301,6 +322,8 @@ pub struct CamadaMoeQ4k {
     portao: Vec<f32>,
     dim: usize,
     na_placa: Arc<std::sync::RwLock<Option<Arc<dyn EspecialistasNaPlaca>>>>,
+    /// Quantas palavras escolheram cada especialista desde o último [`Self::revezar`].
+    recentes: Vec<AtomicU32>,
     /// Último palpite da pré-busca para esta camada, conferido na conta.
     palpite: std::sync::Mutex<Vec<usize>>,
 }
@@ -326,6 +349,7 @@ impl Clone for CamadaMoeQ4k {
             portao: self.portao.clone(),
             dim: self.dim,
             na_placa: Arc::clone(&self.na_placa),
+            recentes: zerados(self.recentes.len()),
             palpite: std::sync::Mutex::default(),
         }
     }
@@ -426,6 +450,7 @@ impl CamadaMoeQ4k {
             portao,
             dim,
             na_placa: Arc::default(),
+            recentes: zerados(n),
             palpite: std::sync::Mutex::default(),
         })
     }
@@ -545,6 +570,10 @@ impl CamadaMoeQ4k {
                 .collect(),
             None => Vec::new(),
         };
+        if placa.is_some() {
+            POSSIVEIS.fetch_add(escolhidos.len() as u64, Relaxed);
+            DA_PLACA.fetch_add(da_placa.len() as u64, Relaxed);
+        }
         if !da_placa.is_empty() {
             let dela: Vec<usize> = da_placa.iter().map(|&(i, _)| i).collect();
             self.especialistas.contar_usos(&dela);
@@ -640,6 +669,11 @@ impl CamadaMoeQ4k {
         use std::sync::atomic::Ordering::Relaxed;
         PALAVRAS.fetch_add(1, Relaxed);
         USADOS.fetch_add(escolhidos.len() as u64, Relaxed);
+        for &(i, _) in escolhidos {
+            if let Some(n) = self.recentes.get(i) {
+                n.fetch_add(1, Relaxed);
+            }
+        }
         let palpite = std::mem::take(
             &mut *self
                 .palpite
@@ -656,8 +690,6 @@ impl CamadaMoeQ4k {
         }
     }
 
-    /// A peça desta camada na placa, se houver. Com a placa pausada, nenhuma;
-    /// com a placa solta, a peça é largada aqui, para a memória dela voltar.
     /// Larga a peça desta camada na placa (os especialistas fixos lá), se houver.
     pub fn soltar_da_placa(&self) {
         self.na_placa
@@ -666,6 +698,8 @@ impl CamadaMoeQ4k {
             .take();
     }
 
+    /// A peça desta camada na placa, se houver. Com a placa pausada, nenhuma;
+    /// com a placa solta, a peça é largada aqui, para a memória dela voltar.
     fn placa(&self) -> Option<Arc<dyn EspecialistasNaPlaca>> {
         if !crate::acelerador::placa_em_uso() {
             if crate::acelerador::placa_solta() {
@@ -738,6 +772,49 @@ impl CamadaMoeQ4k {
         }
     }
 
+    /// Quantos especialistas cada palavra escolhe, no máximo.
+    pub fn escolhidos_por_palavra(&self) -> usize {
+        self.k
+    }
+
+    /// Troca os especialistas da placa que ficaram sem uso pelos mais usados há pouco
+    /// (108.3). `notas` tem o uso recente de cada especialista: encolhe por `decaimento` e
+    /// ganha as escolhas feitas desde a última chamada. Só entra quem já está na RAM, para
+    /// a escrita não esperar o disco. Devolve quantos trocou. Só entre duas passadas.
+    pub fn revezar(&self, notas: &mut [f32], decaimento: f32) -> usize {
+        for (nota, n) in notas.iter_mut().zip(&self.recentes) {
+            *nota = *nota * decaimento + n.swap(0, Relaxed) as f32;
+        }
+        let Some(placa) = self.placa() else {
+            return 0;
+        };
+        let (mut saem, mut entram): (Vec<usize>, Vec<usize>) =
+            (0..notas.len()).partition(|&i| placa.tem(i));
+        saem.sort_by(|&a, &b| notas[a].total_cmp(&notas[b]));
+        entram.sort_by(|&a, &b| notas[b].total_cmp(&notas[a]));
+        let prontos = entram
+            .into_iter()
+            .filter(|&i| self.especialistas.pronto(i))
+            .take(TROCAS);
+        let mut trocas = 0;
+        for (sai, entra) in saem.into_iter().zip(prontos) {
+            if notas[entra] <= FOLGA_DA_TROCA * notas[sai] {
+                break;
+            }
+            let Ok(especialista) = self.especialistas.especialista(entra) else {
+                break;
+            };
+            let trocou = especialista
+                .matrizes()
+                .is_some_and(|pesos| placa.trocar(sai, entra, pesos).is_ok());
+            if !trocou {
+                break;
+            }
+            trocas += 1;
+        }
+        trocas
+    }
+
     /// Avalia a camada em vários `xs` (tokens seguidos de um lote), sem dividir o
     /// trabalho. Igual a [`Self::aplicar_lote_com`] com uma tarefa.
     pub fn aplicar_lote(&self, xs: &[&[f32]]) -> Result<Vec<Vec<f32>>, ErroPassada> {
@@ -779,6 +856,9 @@ impl CamadaMoeQ4k {
                 .map(|&(i, _)| i)
                 .filter(|&i| p.tem(i))
                 .collect();
+            let possiveis: usize = escolhas.iter().map(Vec::len).sum();
+            POSSIVEIS.fetch_add(possiveis as u64, Relaxed);
+            DA_PLACA.fetch_add(dela.len() as u64, Relaxed);
             dela.sort_unstable();
             dela.dedup();
             if !dela.is_empty() {
@@ -1117,6 +1197,7 @@ mod testes {
             // O clone compartilha a peça da placa: esta camada começa sem nenhuma.
             let com_placa = CamadaMoeQ4k {
                 na_placa: Arc::default(),
+                recentes: zerados(N_ESPECIALISTAS),
                 palpite: std::sync::Mutex::default(),
                 ..com_placa
             };
@@ -1155,6 +1236,148 @@ mod testes {
         }
     }
 
+    /// Placa que só anota quem mora nela e as trocas pedidas.
+    struct PlacaDeTroca {
+        moram: std::sync::Mutex<Vec<usize>>,
+        falhar: bool,
+    }
+
+    impl EspecialistasNaPlaca for PlacaDeTroca {
+        fn bytes(&self) -> usize {
+            0
+        }
+        fn tem(&self, i: usize) -> bool {
+            self.moram.lock().unwrap().contains(&i)
+        }
+        fn aplicar(
+            &self,
+            _x: &[f32],
+            _escolhidos: &[(usize, f32)],
+        ) -> Result<Vec<f32>, crate::acelerador::ErroPlaca> {
+            Err(crate::acelerador::ErroPlaca::Indisponivel("falsa".into()))
+        }
+        fn trocar(
+            &self,
+            sai: usize,
+            entra: usize,
+            _pesos: [&MatrizBlocos; 3],
+        ) -> Result<(), crate::acelerador::ErroPlaca> {
+            if self.falhar {
+                return Err(crate::acelerador::ErroPlaca::Indisponivel("falsa".into()));
+            }
+            let mut moram = self.moram.lock().unwrap();
+            assert!(!moram.contains(&entra));
+            let lugar = moram.iter().position(|&i| i == sai).unwrap();
+            moram[lugar] = entra;
+            Ok(())
+        }
+    }
+
+    /// Especialistas em blocos, com alguns ainda no disco.
+    #[derive(Debug)]
+    struct FonteComDisco {
+        quantos: usize,
+        no_disco: Vec<usize>,
+    }
+
+    impl FonteEspecialistas for FonteComDisco {
+        fn quantos(&self) -> usize {
+            self.quantos
+        }
+        fn especialista(&self, i: usize) -> Result<Arc<EspecialistaQ4k>, ErroPassada> {
+            assert!(!self.no_disco.contains(&i), "a troca não espera o disco");
+            let m = || {
+                let tipo = crate::blocos::TipoBloco::F32;
+                let bytes = vec![0u8; DIM * DIM * 4];
+                Linear::Blocos(MatrizBlocos::nova(tipo, DIM, DIM, bytes).unwrap())
+            };
+            Ok(Arc::new(EspecialistaQ4k {
+                porta: m(),
+                cima: m(),
+                baixo: m(),
+            }))
+        }
+        fn pronto(&self, i: usize) -> bool {
+            !self.no_disco.contains(&i)
+        }
+    }
+
+    /// Camada de 12 com 0 a 5 na placa, e os usos dados desde a última troca.
+    fn camada_para_trocar(
+        no_disco: Vec<usize>,
+        falhar: bool,
+        usos: &[u32],
+    ) -> (CamadaMoeQ4k, Arc<PlacaDeTroca>) {
+        let (_, base) = montar();
+        let camada = CamadaMoeQ4k {
+            especialistas: Arc::new(FonteComDisco {
+                quantos: 12,
+                no_disco,
+            }),
+            na_placa: Arc::default(),
+            recentes: usos.iter().map(|&n| AtomicU32::new(n)).collect(),
+            palpite: std::sync::Mutex::default(),
+            ..base
+        };
+        let placa = Arc::new(PlacaDeTroca {
+            moram: std::sync::Mutex::new((0..6).collect()),
+            falhar,
+        });
+        camada.instalar_placa(Arc::clone(&placa) as Arc<dyn EspecialistasNaPlaca>);
+        (camada, placa)
+    }
+
+    #[test]
+    fn revezar_troca_os_sem_uso_pelos_mais_usados_que_estao_na_ram() {
+        let usos = [9, 1, 9, 2, 3, 4, 0, 20, 30, 5, 10, 40];
+        let (camada, placa) = camada_para_trocar(vec![8], false, &usos);
+        let mut notas = vec![0.0; 12];
+        // 11, 7 e 10 entram no lugar de 1, 3 e 4; o 9 só empata com a folga sobre o 5
+        // (5 = 1,25 x 4); o 8 é muito usado, mas está no disco.
+        assert_eq!(camada.revezar(&mut notas, 1.0), 3);
+        assert_eq!(*placa.moram.lock().unwrap(), vec![0, 11, 2, 7, 10, 5]);
+        // Os usos contam uma vez só, e os antigos vão perdendo valor.
+        assert_eq!(camada.revezar(&mut notas, 0.5), 0);
+        assert_eq!(notas[11], 20.0);
+    }
+
+    #[test]
+    fn revezar_tem_limite_por_vez_e_para_se_a_placa_falhar() {
+        let usos = [0, 0, 0, 0, 0, 0, 7, 7, 7, 7, 7, 7];
+        let (camada, placa) = camada_para_trocar(vec![], false, &usos);
+        assert_eq!(camada.revezar(&mut [0.0; 12], 1.0), TROCAS);
+        assert_eq!(*placa.moram.lock().unwrap(), vec![6, 7, 8, 9, 4, 5]);
+        let (camada, placa) = camada_para_trocar(vec![], true, &usos);
+        assert_eq!(camada.revezar(&mut [0.0; 12], 1.0), 0);
+        assert_eq!(*placa.moram.lock().unwrap(), (0..6).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn cada_palavra_conta_os_escolhidos_dela_sozinha_ou_em_lote() {
+        let (_, camada) = montar();
+        let mut lcg = Lcg::novo(0x1357_9bdf_0246_8ace);
+        let xs: Vec<Vec<f32>> = (0..5)
+            .map(|_| (0..DIM).map(|_| lcg.proximo() / 4.0).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+        let mut esperado = vec![0.0f32; N_ESPECIALISTAS];
+        for x in &refs {
+            for (i, _) in camada.escolher(x).unwrap() {
+                esperado[i] += 1.0;
+            }
+        }
+        let mut notas = vec![0.0; N_ESPECIALISTAS];
+        camada.aplicar_lote_com(&refs, 2).unwrap();
+        camada.revezar(&mut notas, 1.0);
+        assert_eq!(notas, esperado);
+        let mut notas = vec![0.0; N_ESPECIALISTAS];
+        for x in &refs {
+            camada.aplicar(x).unwrap();
+        }
+        camada.revezar(&mut notas, 1.0);
+        assert_eq!(notas, esperado);
+    }
+
     /// O servidor passa por `aplicar_lote_com`, também com uma palavra só.
     #[test]
     fn lote_pequeno_usa_a_placa_e_bloco_de_leitura_nao() {
@@ -1178,6 +1401,7 @@ mod testes {
             for (n, tarefas, usa) in [(1, 1, true), (1, 4, true), (3, 4, true), (8, 4, false)] {
                 let com_placa = CamadaMoeQ4k {
                     na_placa: Arc::default(),
+                    recentes: zerados(N_ESPECIALISTAS),
                     palpite: std::sync::Mutex::default(),
                     ..sem_placa.clone()
                 };
