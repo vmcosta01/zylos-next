@@ -899,6 +899,9 @@ pub struct Execucao {
     /// F56.4: objetivo, achados, hipóteses e pendências anotados pelo modelo.
     #[serde(default, skip_serializing_if = "crate::dobras::GrafoTrabalho::vazio")]
     pub grafo_trabalho: crate::dobras::GrafoTrabalho,
+    /// 104.2: onde a pesquisa longa recomeçou com contexto limpo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recomeco: Option<crate::recomeco::Recomeco>,
     /// 44.8 (aposta perdida): chaves de depósito CCR que o modelo paginou com
     /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]

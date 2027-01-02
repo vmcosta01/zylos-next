@@ -125,6 +125,8 @@ impl Default for SecaoEncerrar {
 /// ```toml
 /// [contexto]
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
+/// resultados_inteiros = 5      # 104.2: só os 5 últimos resultados ficam inteiros (0 = os das 2 últimas voltas)
+/// recomeco_tokens = 32000      # 104.2: acima disto, recomeça com contexto limpo (0 = desligado)
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
 /// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
 /// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros, pendências e memórias do trabalho anterior
@@ -134,6 +136,13 @@ impl Default for SecaoEncerrar {
 pub struct SecaoContexto {
     #[serde(default)]
     pub observacoes_apos_turnos: u32,
+    /// 104.2: só os N últimos resultados de ferramenta ficam inteiros (0 = os das duas
+    /// últimas voltas).
+    #[serde(default)]
+    pub resultados_inteiros: u32,
+    /// 104.2: acima destes tokens, a conversa recomeça com contexto limpo (0 = desligado).
+    #[serde(default)]
+    pub recomeco_tokens: u32,
     #[serde(default)]
     pub experiencia: bool,
     #[serde(default)]
@@ -1434,11 +1443,13 @@ mod testes_agente {
         assert_eq!(bot.agente.contexto, SecaoContexto::default());
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\nrecuperacao = true\n",
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nresultados_inteiros = 5\nrecomeco_tokens = 32000\nexperiencia = true\ncatalogo_memoria = true\nrecuperacao = true\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "cx").unwrap();
         assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
+        assert_eq!(bot.agente.contexto.resultados_inteiros, 5);
+        assert_eq!(bot.agente.contexto.recomeco_tokens, 32_000);
         assert!(bot.agente.contexto.experiencia);
         assert!(bot.agente.contexto.catalogo_memoria);
         assert!(bot.agente.contexto.recuperacao);

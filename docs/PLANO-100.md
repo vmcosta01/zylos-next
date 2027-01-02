@@ -2884,9 +2884,9 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
 
-## F104. Ideias de cinco artigos de 2026 (aprovada pelo Victor em 2027-01-02, 8 itens, ~20 dias)
+## F104. Ideias de cinco artigos de 2026 (aprovada pelo Victor em 2027-01-02, 12 itens, ~26 dias)
 
-Vem da leitura de Kimi K2.5 (arXiv 2602.02276), GLM-5 (2602.15763), DeepSeek-V4 (2606.19348), Gemma 4 (2607.02770) e DreamZero (2602.15922), e de dez artigos parecidos que ajustaram as provas. Nada aqui exige treinar modelo. A 104.2, a 104.3, a 104.6, a 104.7 e a 104.8 só ficam ligadas se a medição no zylos mostrar ganho.
+Vem da leitura de Kimi K2.5 (arXiv 2602.02276), GLM-5 (2602.15763), DeepSeek-V4 (2606.19348), Gemma 4 (2607.02770) e DreamZero (2602.15922), de dez artigos parecidos que ajustaram as provas e do estudo do Odysseus (AGPL-3.0, só ideias, nenhum código). Nada aqui exige treinar modelo. A 104.2, a 104.3 e as da 104.6 à 104.12 só ficam ligadas se a medição no zylos mostrar ganho.
 
 | # | Tarefa | Prioridade | Dias |
 |---|---|---|---|
@@ -2898,7 +2898,11 @@ Vem da leitura de Kimi K2.5 (arXiv 2602.02276), GLM-5 (2602.15763), DeepSeek-V4 
 | 104.6 | **Tirar resultados repetidos logo depois da busca.** Antes de o bot ler, saem os que dizem o mesmo que outro já escolhido (arXiv 2608.08389). Aceite: nas mesmas 20 pesquisas da 104.2, os tokens diminuem e o acerto não cai. | P1 | 2 |
 | 104.7 | **Conferência separada na pesquisa.** Outra chamada, sem ver a conversa, escolhe as páginas e confere a resposta (arXiv 2608.23045). Aceite: nas mesmas 20 pesquisas, mais respostas certas sem gastar mais tokens. | P2 | 2 |
 | 104.8 | **O bot volta atrás quando erra o caminho.** Volta arquivos e conversa juntos a um ponto anterior, levando a anotação do que não deu certo (arXiv 2608.14380). Reaproveita os pontos da 37.5 e só desfaz arquivos que o próprio bot mudou naquela tarefa. Aceite: em 10 tarefas com um caminho errado montado de propósito, termina mais vezes do que sem voltar. | P2 | 3 |
+| 104.9 | **Busca na web que já traz o texto.** `web.buscar` devolve trechos das primeiras páginas, escolhidos pela pergunta, e `web.ler` aceita uma pergunta. O texto de fora chega marcado como dado, nunca como ordem. Aceite: 20 perguntas em português com resposta conhecida, com a mudança ligada e desligada, contando acertos, tempo e texto lido. | P1 | 3 |
+| 104.10 | **Responder com o que achou.** No limite de voltas, uma última chamada sem ferramentas escreve o que foi comprovado e diz o que faltou. Aceite: as 20 perguntas da 104.9. | P1 | 1 |
+| 104.11 | **Pesquisar antes de responder.** Em pedido de pesquisa, a primeira busca é obrigatória, e o bot pensa depois de ler a web. Aceite: as 20 perguntas da 104.9. | P1 | 1 |
+| 104.12 | **Reconhecer a mesma busca com outras palavras.** Avisa uma vez e depois barra. Hoje só a chamada idêntica é reconhecida. Junto com a 104.6. Aceite: as 20 perguntas da 104.9. | P2 | 1 |
 
-**Ordem.** 104.1, 104.2, 104.6, 104.3, 104.4, 104.5, 104.7 e 104.8.
+**Ordem.** 104.1, 104.2, 104.6 com 104.12, 104.9, 104.10, 104.11, 104.3, 104.4, 104.5, 104.7 e 104.8.
 
 **Fora da fase.** Economia de memória que exige treino (Gemma 4, DeepSeek-V4), modelo de robótica (DreamZero) e devolver o raciocínio antigo ao modelo, que piorou na 80.8.

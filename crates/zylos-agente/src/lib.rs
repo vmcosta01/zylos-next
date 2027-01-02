@@ -85,6 +85,7 @@ pub mod f52_sombra;
 pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
 mod trechos_a_vista;
+pub use recomeco::PesquisaLonga;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
 pub mod forma;
@@ -142,6 +143,7 @@ pub mod prompt_juiz;
 pub mod rastro;
 pub mod rastro_pedidos;
 pub mod recibos;
+pub mod recomeco;
 pub mod recompensa;
 pub mod recuperacao;
 pub mod reforcos;
@@ -622,6 +624,7 @@ impl Execucao {
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
             grafo_trabalho: Default::default(),
+            recomeco: None,
             apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
             modelo_economico: false,
@@ -849,6 +852,7 @@ pub struct Agente {
     porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
+    pesquisa_longa: PesquisaLonga,
     /// Regras da tarefa: o plano é conferido por outro modelo antes de mexer nos arquivos.
     regras_tarefa: Option<RegrasTarefa>,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
@@ -1130,6 +1134,7 @@ impl Agente {
             porte: None,
             regras_tarefa: None,
             observacoes_turnos: 0,
+            pesquisa_longa: PesquisaLonga::default(),
             experiencia: false,
             catalogo_memoria: false,
             recuperacao: None,
@@ -1215,7 +1220,7 @@ impl Agente {
         let chave = leituras::chave(&c.argumentos)?;
         let passo = e.passos.len() as u32;
         let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
-        let ainda_visivel = e.mensagens.iter().any(|m| match m {
+        let ainda_visivel = recomeco::a_vista(e).any(|m| match m {
             Mensagem::ResultadoFerramenta { partes, .. } => partes
                 .iter()
                 .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
@@ -1734,6 +1739,13 @@ impl Agente {
     /// modelo depois dele fica só com o começo e o fim. `0` desliga.
     pub fn com_observacoes_antigas(mut self, turnos: usize) -> Self {
         self.observacoes_turnos = turnos;
+        self
+    }
+
+    /// Contexto enxuto da pesquisa longa (104.2, `[contexto] resultados_inteiros` e
+    /// `recomeco_tokens`). Zero em cada um desliga.
+    pub fn com_pesquisa_longa(mut self, p: PesquisaLonga) -> Self {
+        self.pesquisa_longa = p;
         self
     }
 
@@ -3883,6 +3895,7 @@ impl Agente {
             e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e, cancelar).await;
             self.compactar_ocioso(e, cancelar).await;
+            self.recomecar_se_longa(e);
             self.compactar_se_preciso(e, cancelar).await;
             degradacao::proteger_execucao("compactar_observacoes", e, |e| {
                 self.compactar_observacoes(e)
@@ -3903,9 +3916,15 @@ impl Agente {
                 .await;
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
-            degradacao::proteger_execucao("dobras", e, dobras::encurtar_reversivel);
+            degradacao::proteger_execucao("dobras", e, |e| {
+                dobras::encurtar_reversivel(e, self.pesquisa_longa.resultados_inteiros)
+            });
             degradacao::proteger_execucao("economia", e, |e| {
-                economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos)
+                economia::encurtar_resultados_antigos_exceto(
+                    &mut e.mensagens,
+                    &e.dobras.abertos,
+                    self.pesquisa_longa.resultados_inteiros,
+                )
             });
             degradacao::proteger_execucao("trechos_a_vista", e, trechos_a_vista::renovar);
             // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
@@ -3936,7 +3955,9 @@ impl Agente {
             }
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
-                !e.arquivo_contexto.vazio() || ccr::tem_marcador(&e.mensagens),
+                !e.arquivo_contexto.vazio()
+                    || e.recomeco.is_some()
+                    || ccr::tem_marcador(&e.mensagens),
             );
             let mut definicoes = economia::definicoes_da_volta(
                 &todas,
@@ -3986,7 +4007,8 @@ impl Agente {
                 .await;
 
             // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
-            let historico = nomes.no_historico(&e.mensagens);
+            let a_vista = recomeco::historico(e);
+            let historico = nomes.no_historico(&a_vista);
             let historico = if imagens_pedido::contar_imagens(&historico)
                 > imagens_pedido::MAX_IMAGENS_NO_PEDIDO
             {
@@ -7882,6 +7904,27 @@ impl Agente {
         }
     }
 
+    /// 104.2: pesquisa longa recomeça com contexto limpo. Sem `contexto.buscar` o bot não
+    /// teria como voltar ao que saiu, então nada muda.
+    fn recomecar_se_longa(&self, e: &mut Execucao) {
+        let limite = self.pesquisa_longa.recomeco_tokens;
+        let pode_buscar = self
+            .ferramentas
+            .perfil(zylos_ferramentas::CONTEXTO_BUSCAR)
+            .is_some();
+        let antes = tokens_estimados(e);
+        if !pode_buscar || !recomeco::recomecar(e, limite) {
+            return;
+        }
+        tirar_raciocinio(e);
+        let depois = tokens_estimados(e);
+        let i = e.novo_passo(
+            TipoPasso::Compactacao,
+            json!({ "camada": "recomeco", "tokens_antes": antes, "tokens_depois": depois }),
+        );
+        e.fechar_passo(i);
+    }
+
     /// F40.4: observações antigas em começo+fim, pela idade e não pelo tamanho do contexto.
     fn compactar_observacoes(&self, e: &mut Execucao) {
         let n = observacoes::compactar_antigas(
@@ -8593,8 +8636,9 @@ pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
 }
 
 pub fn tokens_estimados(e: &Execucao) -> usize {
-    let mut c = e.sistema.len();
-    for m in &e.mensagens {
+    let nota = e.recomeco.as_ref().map_or(0, |r| r.nota.len());
+    let mut c = e.sistema.len() + nota;
+    for m in recomeco::a_vista(e) {
         c += match m {
             Mensagem::Usuario { partes } => caracteres_partes(partes),
             Mensagem::Assistente { partes, chamadas } => {

@@ -4614,6 +4614,87 @@ async fn observacoes_antigas_viram_cabeca_e_cauda() {
         .any(|p| p.tipo == TipoPasso::Compactacao && p.detalhe["camada"] == "cabeca_cauda"));
 }
 
+/// 104.2: pesquisa longa. Ao passar do limite, as voltas lidas saem do pedido ao modelo, a
+/// nota diz o que já foi consultado, `contexto.buscar` ainda acha o que saiu e a execução
+/// guarda tudo.
+#[tokio::test]
+async fn pesquisa_longa_recomeca_com_contexto_limpo() {
+    struct Pagina(Perfil);
+    #[async_trait]
+    impl Ferramenta for Pagina {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            let n = a["n"].as_i64().unwrap();
+            let enchimento = "palavra ".repeat(250);
+            Ok(Saida::texto(format!(
+                "{enchimento}\nsegredo{n} vale {n}{n}{n}"
+            )))
+        }
+    }
+    async fn rodar(busca: bool, p: PesquisaLonga) -> (Execucao, Vec<Vec<Mensagem>>) {
+        let so_busca = |n: &str| busca && n == "contexto.buscar";
+        let mut r = Registro::com_embutidas().filtrar(so_busca);
+        let ler = Perfil::novo("web.ler", "", json!({"type":"object"}), Efeito::Leitura);
+        r.registrar(Pagina(ler)).unwrap();
+        let mut rs: Vec<_> = (1..=6)
+            .map(|n| chamadas(&[(&format!("c{n}"), "web.ler", json!({"n": n}))]))
+            .collect();
+        rs.push(chamadas(&[(
+            "b",
+            "contexto.buscar",
+            json!({"consulta": "segredo1"}),
+        )]));
+        rs.push(texto("fim"));
+        let roteiro = Roteiro::com(rs);
+        let a = Agente::novo(roteiro.clone(), r).com_pesquisa_longa(p);
+        let e = a
+            .executar(pedido("ache o segredo"), CancellationToken::new())
+            .await;
+        let vistos = roteiro.vistos.lock().unwrap().clone();
+        (e, vistos)
+    }
+    let p = PesquisaLonga {
+        resultados_inteiros: 5,
+        recomeco_tokens: 2_000,
+    };
+    let (e, pedidos) = rodar(true, p).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let ultimo = format!("{:?}", pedidos.last().unwrap());
+    assert!(ultimo.contains("ache o segredo"));
+    assert!(ultimo.contains(recomeco::NOTA));
+    assert!(ultimo.contains("- web.ler {\\\"n\\\":1}"), "{ultimo}");
+    // A volta 1 saiu da vista; a busca trouxe só o trecho dela.
+    assert!(ultimo.contains("segredo1 vale 111"), "{ultimo}");
+    assert!(!ultimo.contains("segredo2 vale"), "{ultimo}");
+    assert_eq!(resultados(&e).len(), 7, "a execução guarda tudo");
+    let recomecos = e
+        .passos
+        .iter()
+        .filter(|p| p.detalhe["camada"] == "recomeco");
+    assert!(recomecos.count() >= 1);
+    // Cada chamada vai com o resultado dela: sem par, o provedor recusa o pedido.
+    for m in &pedidos {
+        let feitas = m.iter().filter_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => Some(chamadas.len()),
+            _ => None,
+        });
+        let prontas = m
+            .iter()
+            .filter(|m| matches!(m, Mensagem::ResultadoFerramenta { .. }));
+        assert_eq!(feitas.sum::<usize>(), prontas.count());
+    }
+    // Sem `contexto.buscar`, ou com o limite em zero, nada sai da vista.
+    for (busca, limite) in [(false, 2_000), (true, 0)] {
+        let p = PesquisaLonga {
+            resultados_inteiros: 0,
+            recomeco_tokens: limite,
+        };
+        assert!(rodar(busca, p).await.0.recomeco.is_none());
+    }
+}
+
 /// F40.4: memória experiencial. A execução que termina grava uma nota com a etiqueta
 /// `experiencia`; a próxima parecida começa com ela como pista. Sem a opção, nada; e numa
 /// conversa de outro escopo a barreira do F35.6 retém a nota.
@@ -6143,6 +6224,30 @@ async fn releitura_sem_mudanca_devolve_ja_lido() {
     assert!(resultados[2].starts_with("[já lido] a.txt"));
     let total: usize = resultados.iter().map(String::len).sum();
     assert!(total * 10 <= resultados[0].len() * 12, "{total}");
+}
+
+/// 104.2: o que saiu da vista no recomeço não conta como "já lido".
+#[tokio::test]
+async fn releitura_depois_do_recomeco_volta_inteira() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    std::fs::write(raiz.join("a.txt"), "linha do arquivo a\n".repeat(160)).unwrap();
+    std::fs::write(raiz.join("b.txt"), "outro\n").unwrap();
+    let ler = |id: &str, arq: &str| chamadas(&[(id, "arquivos.ler", json!({"caminho": arq}))]);
+    let roteiro = vec![ler("1", "a.txt"), ler("2", "b.txt"), ler("3", "a.txt")];
+    let c = Roteiro::com(roteiro.into_iter().chain([texto("pronto")]).collect());
+    let a = Agente::novo(c, Registro::com_nativas())
+        .com_pasta_fixa(raiz)
+        .com_pesquisa_longa(PesquisaLonga {
+            resultados_inteiros: 5,
+            recomeco_tokens: 700,
+        });
+    let mut p = pedido("leia a.txt");
+    p.aprovacao.nunca = vec!["arquivos.ler".into()];
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert!(e.recomeco.is_some());
+    let ultimo = &resultados(&e)[2].1;
+    assert!(ultimo.contains("linha do arquivo a"), "{ultimo}");
 }
 
 /// 147: com outra chamada no meio, a cópia antiga é encurtada e a releitura volta inteira. A

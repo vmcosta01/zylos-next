@@ -2212,13 +2212,22 @@ fn ferramentas_do_bot(
     tenant: &str,
     cofre: &crate::cofre_tenant::Valores,
     secao: &zylos_pensar::bots::SecaoFerramentas,
+    recomeca: bool,
 ) -> Registro {
     let Ok(r) = st.ferramentas.read() else {
         return Registro::novo();
     };
     let mut base = ferramentas_do_tenant(st, &r, tenant, cofre);
     crate::composio_api::acrescentar(&mut base, tenant, cofre);
-    base.para_bot(secao)
+    // 104.2: o bot que recomeça com contexto limpo precisa procurar no que saiu da vista. Só lê
+    // o que esta execução já recebeu, e `negadas` continua valendo.
+    let mut secao = secao.clone();
+    if recomeca {
+        secao
+            .permitidas
+            .push(zylos_ferramentas::CONTEXTO_BUSCAR.into());
+    }
+    base.para_bot(&secao)
 }
 
 /// A pasta fixa do bot (`[espaco] pasta`), se este tenant e a lista de aprovadas deixam.
@@ -2310,7 +2319,13 @@ pub(crate) async fn alcance_do_bot(
     })?;
     let cofre = cofre.map_err(erro)?;
     let mut agente = bot.agente;
-    let mut ferramentas = ferramentas_do_bot(st, tenant, &cofre, &agente.ferramentas);
+    let mut ferramentas = ferramentas_do_bot(
+        st,
+        tenant,
+        &cofre,
+        &agente.ferramentas,
+        agente.contexto.recomeco_tokens > 0,
+    );
     let pasta = pasta_do_bot(tenant, agente.espaco.pasta.as_deref())?;
     if pasta.is_some() {
         let so_le = agente.espaco.somente_leitura;
@@ -2470,7 +2485,13 @@ async fn montar(
         }
         pronto.bot.agente.modelos.rapido = Some(r);
     }
-    let mut ferramentas = ferramentas_do_bot(st, tenant, &cofre, &pronto.bot.agente.ferramentas);
+    let mut ferramentas = ferramentas_do_bot(
+        st,
+        tenant,
+        &cofre,
+        &pronto.bot.agente.ferramentas,
+        pronto.bot.agente.contexto.recomeco_tokens > 0,
+    );
     // F37.26: conversa temporária não lê nem grava a memória.
     if escolha.temporaria {
         ferramentas.remover_prefixo("memoria.");
@@ -2821,6 +2842,10 @@ async fn montar(
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
         .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
+        .com_pesquisa_longa(zylos_agente::PesquisaLonga {
+            resultados_inteiros: pronto.bot.agente.contexto.resultados_inteiros as usize,
+            recomeco_tokens: pronto.bot.agente.contexto.recomeco_tokens as usize,
+        })
         .com_memoria_experiencial(pronto.bot.agente.contexto.experiencia)
         .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
     // F71.1: a fonte de recuperação só entra quando o interruptor do bot está ligado,

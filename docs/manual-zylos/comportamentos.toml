@@ -57,8 +57,8 @@ ancoras = ["Agente::ganchos_reescrever", "Agente::ganchos_pedido", "Agente::ganc
 [[comportamento]]
 id = "contexto"
 nome = "Contexto e memória"
-descricao = "Compacta a conversa quando cresce, resume observações antigas em começo e fim, lembra experiências e mostra o catálogo da memória e os limites do ambiente no começo. Compactar também zera as instruções de pasta já entregues, para voltarem quando a pasta for tocada de novo."
-ancoras = ["Agente::compactar_se_preciso", "Agente::compactar_observacoes", "Agente::lembrar_experiencias", "Agente::mostrar_catalogo_memoria", "Agente::mostrar_limites_ambiente"]
+descricao = "Compacta a conversa quando cresce, resume observações antigas em começo e fim, recomeça a pesquisa longa com contexto limpo (104.2), lembra experiências e mostra o catálogo da memória e os limites do ambiente no começo. Compactar também zera as instruções de pasta já entregues, para voltarem quando a pasta for tocada de novo."
+ancoras = ["Agente::compactar_se_preciso", "Agente::compactar_observacoes", "Agente::recomecar_se_longa", "Agente::lembrar_experiencias", "Agente::mostrar_catalogo_memoria", "Agente::mostrar_limites_ambiente"]
 
 [[comportamento]]
 id = "subagentes"

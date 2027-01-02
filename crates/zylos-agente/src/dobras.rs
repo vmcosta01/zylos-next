@@ -403,6 +403,28 @@ impl Dobras {
         ))
     }
 
+    /// Os resultados desta dobra saíram da vista no recomeço?
+    fn fora_da_vista(&self, e: &crate::Execucao, chave: &str) -> bool {
+        self.originais(&chave_normalizada(chave)).is_some_and(|d| {
+            let mut ids = d.originais.iter().map(|o| &o.id_chamada);
+            ids.all(|id| crate::recomeco::saiu(e, id))
+        })
+    }
+
+    /// O texto exato de uma dobra, que continua dobrada.
+    fn inteiro(&self, chave: &str) -> Result<String, String> {
+        let chave = chave_normalizada(chave);
+        let dobra = &self.itens[self.posicao(&chave)?];
+        let partes = dobra.originais.iter().flat_map(|o| &o.partes);
+        let textos: Vec<&str> = partes
+            .filter_map(|p| match p {
+                Parte::Texto { texto } => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect();
+        Ok(format!("Texto exato de {chave}:\n{}", textos.join("\n")))
+    }
+
     /// Tira de `abertos` o que foi desdobrado há `VOLTAS_ABERTO` voltas ou mais, para o
     /// encurtamento poder dobrar de novo. Devolve quantos saíram.
     pub fn liberar_abertos(&mut self, msgs: &[Mensagem]) -> usize {
@@ -1200,6 +1222,8 @@ pub fn executar(e: &mut crate::Execucao, nome: &str, args: &Value) -> Result<Str
                 .unwrap_or_default();
             match args.get("buscar").and_then(Value::as_str) {
                 Some(termo) => e.dobras.trecho(chave, termo),
+                // Depois do recomeço (104.2), abrir no lugar não mostraria nada ao modelo.
+                None if e.dobras.fora_da_vista(e, chave) => e.dobras.inteiro(chave),
                 None => e.dobras.desdobrar(&mut e.mensagens, chave),
             }
         }
@@ -1264,12 +1288,12 @@ fn encurtado_com_marca(texto: &str, chave: &str, com_fatos: bool) -> Option<Stri
 /// inteiro numa dobra e põe o marcador no fim, para o modelo pedir `contexto.desdobrar`
 /// em vez de reler a fonte (o que a trava de F56.16 contava como volta sem fato novo).
 /// Sem dobras ligadas ou com o limite de dobras cheio, deixa para a economia comum.
-pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
+pub fn encurtar_reversivel(e: &mut crate::Execucao, inteiros: usize) -> usize {
     if !dobras_ligadas() || !crate::economia::ligada() {
         return 0;
     }
     e.dobras.liberar_abertos(&e.mensagens);
-    let Some(limite) = crate::economia::limite_antigo(&e.mensagens) else {
+    let Some(limite) = crate::economia::limite_antigo(&e.mensagens, inteiros) else {
         return 0;
     };
     let mut n = 0;
@@ -1407,7 +1431,7 @@ mod testes_laco {
             });
         }
         assert_eq!(
-            encurtar_reversivel(&mut e),
+            encurtar_reversivel(&mut e, 0),
             1,
             "só o que ficou duas voltas para trás"
         );
@@ -1461,16 +1485,17 @@ mod testes_laco {
         for i in 0..3 {
             volta(&mut e, i);
         }
-        assert_eq!(encurtar_reversivel(&mut e), 1);
+        assert_eq!(encurtar_reversivel(&mut e, 0), 1);
         executar(&mut e, DESDOBRAR, &json!({"chave": "[dobrado d1]"})).unwrap();
         // Fica inteiro por VOLTAS_ABERTO - 1 voltas novas (o teste de baixo cobre a volta
         // em que ele pode encolher de novo).
         for i in 3..3 + VOLTAS_ABERTO - 1 {
             volta(&mut e, i);
-            encurtar_reversivel(&mut e);
+            encurtar_reversivel(&mut e, 0);
             crate::economia::encurtar_resultados_antigos_exceto(
                 &mut e.mensagens,
                 &e.dobras.abertos,
+                0,
             );
         }
         let texto = e
@@ -1525,7 +1550,7 @@ mod testes_laco {
                 erro: false,
             });
         }
-        assert_eq!(encurtar_reversivel(&mut e), 1);
+        assert_eq!(encurtar_reversivel(&mut e, 0), 1);
         let historico = e.dobras.conversa_desdobrada(&e.mensagens);
         assert!(historico.iter().all(|m| !matches!(m,
             Mensagem::ResultadoFerramenta { partes, .. }
@@ -1626,15 +1651,19 @@ mod testes_laco {
         volta(&mut e, "c0", &grande);
         volta(&mut e, "c1", "ok");
         volta(&mut e, "c2", "ok");
-        assert_eq!(encurtar_reversivel(&mut e), 1);
+        assert_eq!(encurtar_reversivel(&mut e, 0), 1);
         executar(&mut e, DESDOBRAR, &json!({"chave": "d1"})).unwrap();
         for i in 0..VOLTAS_ABERTO - 1 {
             volta(&mut e, &format!("x{i}"), "ok");
-            assert_eq!(encurtar_reversivel(&mut e), 0, "volta {i}: ainda aberto");
+            assert_eq!(encurtar_reversivel(&mut e, 0), 0, "volta {i}: ainda aberto");
             assert_eq!(texto_de(&e, "c0"), grande);
         }
         volta(&mut e, "fim", "ok");
-        assert_eq!(encurtar_reversivel(&mut e), 1, "liberado encolhe de novo");
+        assert_eq!(
+            encurtar_reversivel(&mut e, 0),
+            1,
+            "liberado encolhe de novo"
+        );
         assert!(e.dobras.abertos.is_empty() && e.dobras.abertos_desde.is_empty());
         assert_ne!(texto_de(&e, "c0"), grande);
         executar(&mut e, DESDOBRAR, &json!({"chave": "d2"})).unwrap();
@@ -1670,7 +1699,7 @@ mod testes_laco {
         volta(&mut e, "c0", &grande);
         volta(&mut e, "c1", "ok");
         volta(&mut e, "c2", "ok");
-        assert_eq!(encurtar_reversivel(&mut e), 1);
+        assert_eq!(encurtar_reversivel(&mut e, 0), 1);
         let antes = texto_de(&e, "c0");
         let r = executar(&mut e, DESDOBRAR, &json!({"chave": "d1", "buscar": "R150"})).unwrap();
         assert!(r.starts_with("Trecho de d1 com \"R150\""), "{r}");
