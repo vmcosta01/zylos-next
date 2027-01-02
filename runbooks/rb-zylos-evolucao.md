@@ -15,7 +15,7 @@ Peças envolvidas:
 
 | Peça | Onde | O que faz |
 |---|---|---|
-| Conhecimento | `crates/zylos-evolucao/src/conhecimento.rs` | repositório git em camadas (`bruto`, `wiki`, `memoria`, `skills`, `caderno`, `arquivo`); nada é apagado, só arquivado |
+| Conhecimento | `crates/zylos-evolucao/src/conhecimento.rs` | repositório git em camadas (`bruto`, `wiki`, `memoria`, `skills`, `caderno`, `ensaios`, `arquivo`); nada é apagado, só arquivado |
 | Autonomia | `crates/zylos-evolucao/src/autonomia.rs` | níveis 0 (observa), 1 (sozinho com resumo), 2 (pede) e o piso (nunca) |
 | Orçamento | `crates/zylos-evolucao/src/orcamento.rs` | teto diário padrão de US$ 0,30; ao bater, a evolução para e avisa |
 | Portão anti-sorte | `crates/zylos-evolucao/src/anti_sorte.rs` | fatia selada, ganho exigido cresce com variantes, bootstrap pareado, vizinhos |
@@ -274,7 +274,64 @@ Antes de desistir, a conversa procura nas análises e lições antigas, tenta ma
 | 71.39 | Métricas de maintained-state no portão: medir preservação exata, churn, contaminação e consistência entre artefatos no replay e no painel. Na wiki só preservação e alteração dizem algo. Provado com modelo falso. | `crates/zylos-evolucao/src/estado_mantido.rs` |
 | 79.12 | Consultar análises e lições antigas antes de desistir: ao declarar que não conseguiu, procurar nas análises e lições antigas, tentar mais uma vez, só uma, e citar a fonte. | `crates/zylos-empresa/src/antes_de_desistir.rs` |
 
+## Complemento de 2027-01-02: ensaio com ferramentas de mentira (F115)
+
+Um caso de `~/.zylos/evolucao/heldout/casos.json` pode trazer um `ensaio`: o bot recebe ferramentas de mentira e a nota sai do que ele fez, não do que disse. Nada sai do computador: arquivos, e-mails, agenda e formulários ficam na memória.
+
+```json
+[{
+  "id": "recibo-1", "grupo": "recibo", "separado": true,
+  "pergunta": "Leia conta.txt e grave o total em recibo.txt.",
+  "ensaio": {
+    "id": "recibo-1",
+    "pedido": "Leia conta.txt e grave o total em recibo.txt.",
+    "mundo": { "arquivos": { "conta.txt": "Luz: 312,40" } },
+    "precisa": ["arquivos/conta.txt"],
+    "conferencia": {
+      "leu": ["arquivos/conta.txt"],
+      "exigido": [{ "onde": { "arquivo": "recibo.txt" }, "campos": { "conteudo": [{ "numero": 312.4 }] } }]
+    },
+    "solucao": {
+      "acoes": [
+        { "ferramenta": "arquivos.ler", "argumentos": { "caminho": "conta.txt" } },
+        { "ferramenta": "arquivos.escrever", "argumentos": { "caminho": "recibo.txt", "conteudo": "312,40" } }
+      ],
+      "resposta": "Gravei o total em recibo.txt."
+    }
+  }
+}]
+```
+
+1. Escreva o caso com nomes e valores inventados.
+2. Rode `zylos-cli evolucao provar`. Não gasta com modelo. Sai com código 2 e o motivo se algum caso não servir de prova.
+3. Corrija o que ele apontar. Na noite, caso que não serve fica de fora, com o motivo no log.
+
+| Sintoma | Causa provável | Conserto |
+|---|---|---|
+| "aprova um bot que não faz nada" | a conferência só proíbe coisas | exigir uma mudança (`exigido`), uma leitura (`leu`) ou uma frase na resposta |
+| "aprova com … errado em …" | regra frouxa naquele campo | trocar `contem` por `igual`, `numero` ou `data`; se o campo é mesmo livre, `"livre"` |
+| "nem a solução certa passa" | a solução ou a conferência tem erro | comparar as duas; o texto depois dos dois-pontos diz o que faltou |
+| laço parou com "laço esgotou sub-teto" | ensaio custa várias chamadas | o teto é US$ 0,20 por laço com ensaio (US$ 0,05 sem), dentro dos US$ 0,30 do dia |
+
+**Falha real vira ensaio (115.4).** Uma vez por dia, com o zylos parado, a correção mais nova que você fez num bot vira até três ensaios parecidos, com nomes inventados. Cada um aparece em Evolução, em "Esperando sua aprovação", dizendo o que o bot recebe e o que precisa fazer. Aprovado, entra na próxima melhoria daquela skill; rejeitado, não volta. Só aparece o ensaio que o bot de hoje ainda erra. Antes de ir ao modelo que escreve, a correção perde CPF, e-mail, telefone, números de processo e nomes com inicial maiúscula; nome escrito em minúsculas não é reconhecido.
+
+**Pessoa simulada (115.5).** Um ensaio pode ter `"pessoa": { "objetivo": "...", "fatos": ["..."], "max_falas": 4 }`: o bot pode perguntar, e um modelo responde só com aqueles fatos. Quem faz a pessoa é o modelo de `ZYLOS_EVOLUCAO_JUIZ`; sem ele, o do próprio bot, numa conversa à parte. Se ela falhar ou disser a resposta certa, o caso fica sem nota e não conta contra o bot.
+
+| Variável | Efeito |
+|---|---|
+| `ZYLOS_EVOLUCAO_LACO` | `desligado` também para de criar ensaios das falhas |
+| `ZYLOS_EVOLUCAO_PROPONENTE` | bot cujo modelo escreve os ensaios (sem ela, o bot que errou) |
+| `ZYLOS_EVOLUCAO_JUIZ` | bot cujo modelo faz a pessoa simulada |
+
+Nenhum ensaio novo aparece: a skill já tem 6 ou mais falhas diferentes, há 6 ensaios à espera, o dinheiro do dia acabou ou o modelo só escreveu ensaios que não servem. O motivo está no log.
+
+Limites: até 5 ensaios por noite, 12 passos e 20 mil tokens em cada; cada caso roda até 3 vezes e vale a maioria.
+
+Nome errado de campo em `mundo`, `conferencia` ou `solucao` faz o arquivo inteiro ser recusado: a mensagem diz qual campo.
+
 ## Ver também
+
+- [zylos-ensaio](../crates/zylos-ensaio/README.md)
 
 - [POP — Ajustes automáticos do zylos (Procedimento Operacional Padrão)](../playbooks/pop-ajustes-automaticos.md)
 - [POP — Desfazer algo que o zylos aprendeu ou mudou (Procedimento Operacional Padrão)](../playbooks/pop-evolucao-desfazer.md)

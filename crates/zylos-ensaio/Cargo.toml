@@ -1,0 +1,22 @@
+[package]
+name = "zylos-ensaio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ensaio do bot com ferramentas de mentira: a nota sai do que mudou num mundo em memória, e cada teste prova antes que presta (F115)"
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zylos-agente = { workspace = true }
+zylos-pensar = { workspace = true }
+
+[dev-dependencies]
+async-trait = "0.1"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

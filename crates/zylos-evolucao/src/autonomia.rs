@@ -43,6 +43,8 @@ pub enum Acao {
     MemoriaExterna,
     /// Pôr uma lição nova no caderno da construção (90.3).
     LicaoConstrucao,
+    /// Pôr um ensaio tirado de uma falha real entre os casos da melhoria noturna (115.4).
+    Ensaio,
     /// Instalar um plugin (inclui os convertidos para WASM na trilha B).
     Plugin,
     /// Mudar permissões ou ferramentas de um bot.
@@ -82,6 +84,7 @@ impl Acao {
             | Acao::SkillExterna
             | Acao::MemoriaExterna
             | Acao::LicaoConstrucao
+            | Acao::Ensaio
             | Acao::Plugin
             | Acao::Permissao
             | Acao::PrCodigo => Exigencia::Nivel2,
@@ -100,6 +103,7 @@ impl Acao {
             Acao::SkillExterna => "skill_externa",
             Acao::MemoriaExterna => "memoria_externa",
             Acao::LicaoConstrucao => "licao_construcao",
+            Acao::Ensaio => "ensaio",
             Acao::Plugin => "plugin",
             Acao::Permissao => "permissao",
             Acao::PrCodigo => "pr_codigo",
@@ -159,7 +163,7 @@ impl Politica {
 mod testes {
     use super::*;
 
-    const TODAS: [Acao; 15] = [
+    const TODAS: [Acao; 16] = [
         Acao::MemoriaPropria,
         Acao::Wiki,
         Acao::SkillPropria,
@@ -168,6 +172,7 @@ mod testes {
         Acao::SkillExterna,
         Acao::MemoriaExterna,
         Acao::LicaoConstrucao,
+        Acao::Ensaio,
         Acao::Plugin,
         Acao::Permissao,
         Acao::PrCodigo,
@@ -196,6 +201,7 @@ mod testes {
                 Acao::SkillExterna,
                 Acao::MemoriaExterna,
                 Acao::LicaoConstrucao,
+                Acao::Ensaio,
                 Acao::Plugin,
                 Acao::Permissao,
                 Acao::PrCodigo,

@@ -236,6 +236,14 @@ impl Mascara {
         saida
     }
 
+    /// O texto traz, em claro, algum valor que esta máscara já escondeu?
+    pub fn vazou(&self, texto: &str) -> bool {
+        let baixo = texto.to_lowercase();
+        self.de_marca
+            .values()
+            .any(|v| baixo.contains(&v.to_lowercase()))
+    }
+
     /// Troca as marcas conhecidas pelos valores. Marca desconhecida fica como está.
     pub fn desmascarar(&self, texto: &str) -> String {
         if self.de_marca.is_empty() || !texto.contains("[[") {

@@ -182,6 +182,7 @@ async fn gerar_casos(
                 deve_conter: vec![],
                 nao_pode_conter: vec![],
                 rubrica: Some(c.rubrica),
+                ensaio: None,
             })
             .collect();
         if let Ok(t) = serde_json::to_string_pretty(&casos) {

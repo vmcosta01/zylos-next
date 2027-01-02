@@ -23,6 +23,13 @@ fn recortar(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
+/// De que falha um caso veio, e de que lado da prova ele fica. Tudo o que nasce da mesma
+/// pergunta cai do mesmo lado: uma variação nunca entrega o caso separado ao proponente.
+pub fn familia(pergunta: &str) -> (String, bool) {
+    let hash = Sha256::digest(pergunta.trim().to_lowercase().as_bytes());
+    (hex::encode(&hash[..4]), hash[0] % 2 == 0)
+}
+
 /// Casos de prova das falhas de uma skill, das mais novas para as mais velhas, sem perguntas
 /// repetidas, no máximo [`MAX_CASOS`]. Devolve também um exemplo curto por caso não separado,
 /// para o proponente entender o que deu errado.
@@ -40,19 +47,19 @@ pub fn casos_das_falhas(skill: &str, falhas: &[Falha]) -> (Vec<CasoHeldout>, Vec
             break;
         }
         let normalizada = f.pergunta.trim().to_lowercase();
-        if !vistas.insert(normalizada.clone()) {
+        if !vistas.insert(normalizada) {
             continue;
         }
-        let hash = Sha256::digest(normalizada.as_bytes());
-        let separado = hash[0] % 2 == 0;
+        let (familia, separado) = familia(&f.pergunta);
         let caso = CasoHeldout {
-            id: format!("{skill}-f{}", hex::encode(&hash[..4])),
+            id: format!("{skill}-f{familia}"),
             grupo: skill.to_string(),
             separado,
             pergunta: f.pergunta.trim().to_string(),
             deve_conter: Vec::new(),
             nao_pode_conter: Vec::new(),
             rubrica: Some(f.correcao.clone()),
+            ensaio: None,
         };
         // A correção também é a rubrica do caso; por isso só casos não separados viram
         // exemplo, e o corte limita o quanto do gabarito o proponente vê.

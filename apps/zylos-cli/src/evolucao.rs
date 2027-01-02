@@ -152,6 +152,13 @@ pub enum EvolucaoAcao {
         #[arg(long)]
         descartar: Option<String>,
     },
+    /// F115.1: confere, sem gastar com modelo, se cada caso da melhoria noturna serve de prova:
+    /// aprova quem faz certo e reprova quem não faz nada, troca um valor ou mexe no que ninguém
+    /// pediu. Sai com código 2 se algum não servir
+    Provar {
+        /// Pasta com o casos.json (padrão: evolucao/heldout na pasta do zylos)
+        pasta: Option<std::path::PathBuf>,
+    },
     /// F43.14: roda agora um experimento de evolução, local, sem gateway: propõe, mede e
     /// mantém só o que melhora a nota; com --pr, abre PR rascunho se algo foi mantido
     Experimento(crate::experimento::Opcoes),
@@ -409,6 +416,15 @@ pub fn texto_melhorias(v: &Value) -> String {
     s
 }
 
+/// Quantos casos servem de prova e por que os outros não.
+fn texto_provar(servem: usize, recusados: &[(String, Vec<String>)]) -> String {
+    let mut s = format!("{servem} caso(s) servem de prova\n");
+    for (id, motivos) in recusados {
+        s.push_str(&format!("{id} não serve: {}\n", motivos.join("; ")));
+    }
+    s
+}
+
 /// O veredito da O2 em palavras.
 pub fn texto_revisao(r: &zylos_evolucao::trilha_d::Revisao) -> String {
     match r {
@@ -578,6 +594,25 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
                     .filter(|s| **s == zylos_evolucao::linha_base::StatusTeste::Passou)
                     .count()
             );
+            return Ok(());
+        }
+        EvolucaoAcao::Provar { pasta } => {
+            let pasta = pasta
+                .unwrap_or_else(|| zylos_evolucao::Pastas::na_casa(&crate::mods::casa()).heldout());
+            if !pasta.join("casos.json").is_file() {
+                bail!("não achei casos.json em {}", pasta.display());
+            }
+            let casos = zylos_evolucao::proponente::ler_casos(&pasta)?;
+            let (servem, recusados) = zylos_evolucao::proponente::separar_casos(casos);
+            if json_saida {
+                let servem: Vec<&str> = servem.iter().map(|c| c.id.as_str()).collect();
+                println!("{}", json!({"servem": servem, "recusados": recusados}));
+            } else {
+                print!("{}", texto_provar(servem.len(), &recusados));
+            }
+            if !recusados.is_empty() {
+                std::process::exit(2);
+            }
             return Ok(());
         }
         EvolucaoAcao::Candidato {

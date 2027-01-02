@@ -727,6 +727,7 @@ fn precisa_gateway(c: &Commands) -> bool {
                     | evolucao::EvolucaoAcao::Sessoes { .. }
                     | evolucao::EvolucaoAcao::Candidato { .. }
                     | evolucao::EvolucaoAcao::Revisao { .. }
+                    | evolucao::EvolucaoAcao::Provar { .. }
                     | evolucao::EvolucaoAcao::Experimento(_)
             }
     )

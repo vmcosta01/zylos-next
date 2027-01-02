@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-1352 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1354 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 101 | plano 8, trackrecord 8, testes 1, avaliação 14, benchmark 10, auditoria 60 |
 | Manifesto | 49 | manifesto 1, regras do agente 2, skill 46 |
-| Referência (fora das famílias) | 913 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 915 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,11 +34,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (45)
 - [Skills documentais](#skills-documentais) (46)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (239)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (240)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (411)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (110)
-- [Outros documentos](#outros-documentos) (42)
+- [Outros documentos](#outros-documentos) (43)
 
 ## Manifesto e regras do agente
 
@@ -722,6 +722,7 @@ README de cada pacote do workspace.
 - [Fluxo TDD](../crates/zylos-empresa/bots-prontos/tdd-workflow/ALMA.md) · `crates/zylos-empresa/bots-prontos/tdd-workflow/ALMA.md`
 - [Tradutor Técnico para Leigos](../crates/zylos-empresa/bots-prontos/tradutor-tecnico/ALMA.md) · `crates/zylos-empresa/bots-prontos/tradutor-tecnico/ALMA.md`
 - [Tutor Personalizado](../crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md) · `crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md`
+- [zylos-ensaio](../crates/zylos-ensaio/README.md) · `crates/zylos-ensaio/README.md`
 - [zylos-estudos](../crates/zylos-estudos/README.md) · `crates/zylos-estudos/README.md`
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
@@ -1480,4 +1481,5 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [claude-project-thread-k1awvc.md](trackrecord.d/claude-project-thread-k1awvc.md) · `docs/trackrecord.d/claude-project-thread-k1awvc.md`
 - [ALMA.md](../integracoes/github-action/ALMA.md) · `integracoes/github-action/ALMA.md`

@@ -33,7 +33,9 @@ mod esquecer;
 pub use esquecer::{Limpar, Trecho};
 
 /// As camadas graváveis, na ordem em que aparecem no repositório.
-pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "caderno", "arquivo"];
+pub const CAMADAS: &[&str] = &[
+    "bruto", "wiki", "memoria", "skills", "caderno", "ensaios", "arquivo",
+];
 
 /// Quem fez a mudança.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

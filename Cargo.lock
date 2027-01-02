@@ -19075,6 +19075,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-ensaio"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "zylos-agente",
+ "zylos-pensar",
+]
+
+[[package]]
 name = "zylos-estudos"
 version = "1.0.0"
 dependencies = [
@@ -19126,6 +19140,7 @@ dependencies = [
  "zylos-agente",
  "zylos-decisor",
  "zylos-egress",
+ "zylos-ensaio",
  "zylos-ferramentas",
  "zylos-licoes",
  "zylos-medicao",
