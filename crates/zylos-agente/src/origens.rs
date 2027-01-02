@@ -19,7 +19,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zylos_pensar::conversa::{Mensagem, UsoConversa};
+use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, UsoConversa};
 use zylos_verification::citacao::numeros;
 use zylos_verification::confronto;
 use zylos_verification::sentido::{self, Juizo, Par};
@@ -57,6 +57,9 @@ pub struct Trecho {
     pub data: String,
     #[serde(default)]
     pub trecho: String,
+    /// Veio da internet ou de um documento lido direto, e não de uma busca nos registros.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direto: bool,
 }
 
 /// O que a execução sabe das buscas que fez, guardado com ela.
@@ -96,15 +99,71 @@ impl Origens {
                     .map_or_else(|| s("documento"), String::from),
                 data: s("data"),
                 trecho: s("trecho"),
+                direto: false,
             };
-            // Achado de novo: vai para o fim, e sai por último.
-            self.trechos.retain(|x| x.marca != t.marca);
             if !t.marca.is_empty() {
-                self.trechos.push(t);
+                self.juntar(t);
             }
         }
-        let sobra = self.trechos.len().saturating_sub(MAX_TRECHOS);
-        self.trechos.drain(..sobra);
+        self.caber();
+    }
+
+    /// Guarda os trechos que o laço marcou numa página ou num documento lido. `obriga`: a
+    /// resposta tem de citar.
+    pub fn guardar_diretos(&mut self, trechos: Vec<Trecho>, obriga: bool) {
+        self.buscas += u32::from(obriga);
+        trechos.into_iter().for_each(|t| self.juntar(t));
+        self.caber();
+    }
+
+    /// Achado de novo: vai para o fim, e sai por último.
+    fn juntar(&mut self, t: Trecho) {
+        self.trechos.retain(|x| x.marca != t.marca);
+        self.trechos.push(t);
+    }
+
+    /// Uma página longa tem muitos trechos: eles saem antes dos registros da pessoa.
+    fn caber(&mut self) {
+        while self.trechos.len() > MAX_TRECHOS {
+            let i = self.trechos.iter().position(|t| t.direto).unwrap_or(0);
+            self.trechos.remove(i);
+        }
+    }
+
+    /// Só o que veio dos registros. Página da internet traz muitos valores parecidos, e comparar
+    /// um por um encheria a resposta de avisos.
+    fn dos_registros(&self) -> Origens {
+        let mut o = self.clone();
+        o.trechos.retain(|t| !t.direto);
+        o
+    }
+
+    /// Tira dos argumentos as marcas de página e de documento, que não podem ir parar num arquivo
+    /// ou num recado.
+    pub fn limpar_chamadas(&self, chamadas: &mut [ChamadaFerramenta]) {
+        if self.trechos.iter().any(|t| t.direto) {
+            chamadas
+                .iter_mut()
+                .for_each(|c| self.limpar(&mut c.argumentos));
+        }
+    }
+
+    fn limpar(&self, v: &mut Value) {
+        match v {
+            Value::String(s) if GRUPO.is_match(s) => {
+                *s = trocar(s, |g| {
+                    let direta = |m: &&str| self.achar(m).is_some_and(|t| t.direto);
+                    if marcas_de(g).iter().all(direta) {
+                        String::new()
+                    } else {
+                        g.to_string()
+                    }
+                });
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| self.limpar(x)),
+            Value::Object(m) => m.values_mut().for_each(|x| self.limpar(x)),
+            _ => {}
+        }
     }
 
     fn achar(&self, marca: &str) -> Option<&Trecho> {
@@ -329,7 +388,12 @@ pub fn conferir(
         }
     }
     if so_a_busca && o.buscas > 0 {
-        p.sem_origem = !citou && !NAO_ACHEI.is_match(texto);
+        // Dizer o endereço da página também é dizer de onde veio.
+        let deu_endereco = o
+            .trechos
+            .iter()
+            .any(|t| t.lugar.starts_with("http") && texto.contains(&t.lugar));
+        p.sem_origem = !citou && !deu_endereco && !NAO_ACHEI.is_match(texto);
         let mut sabido = format!("{conhecido}\n{pergunta}");
         for t in &o.trechos {
             sabido.push_str(&format!("\n{}\n{}\n{}", t.titulo, t.data, t.trecho));
@@ -337,7 +401,7 @@ pub fn conferir(
         }
         p.sem_fonte = fato_sem_fonte::sem_origem(pergunta, &sem_citacao(o, texto), &sabido);
     }
-    p.outros = outros(o, texto, pergunta);
+    p.outros = outros(&o.dos_registros(), texto, pergunta);
     p
 }
 
@@ -485,6 +549,7 @@ pub async fn conferir_valores(
     pergunta: &str,
     ja_achados: &[Outro],
 ) -> Option<Conferencia<Outro>> {
+    let o = &o.dos_registros();
     let resposta = sem_marcas(texto);
     let trechos: Vec<&str> = o.trechos.iter().map(|t| t.trecho.as_str()).collect();
     let citado = citados(o, texto);
@@ -676,7 +741,7 @@ fn nao_achei(texto: &str) -> String {
         .map(|l| format!("> {l}").trim_end().to_string())
         .collect();
     format!(
-        "Não achei a resposta nos registros em que procurei.\n\n⚠️ Aviso: o modelo respondeu isto \
+        "Não achei a resposta onde procurei.\n\n⚠️ Aviso: o modelo respondeu isto \
          sem fonte, e não está confirmado:\n\n{}",
         dito.join("\n")
     )
@@ -764,6 +829,9 @@ pub fn entregar(o: &Origens, texto: &str, p: &Problemas) -> String {
                 linha(&t.titulo, 120),
                 if t.lugar == t.titulo {
                     String::new()
+                } else if t.lugar.starts_with("http") {
+                    // Endereço cortado não abre.
+                    t.lugar.clone()
                 } else {
                     linha(&t.lugar, 60)
                 },
@@ -799,6 +867,13 @@ pub fn decidir(o: &mut Origens, texto: &str, p: Problemas) -> Decisao {
         return Decisao::Voltar(nota(&p, o), p);
     }
     Decisao::Entregar(entregar(o, texto, &p), p)
+}
+
+/// A marca de um texto lido num lugar: a mesma se ele for lido de novo.
+pub fn marca(lugar: &str, texto: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(format!("{lugar}\n{texto}"));
+    format!("c-{:02x}{:02x}{:02x}", h[0], h[1], h[2])
 }
 
 /// Ferramentas que não trazem informação de fora dos registros da pessoa.

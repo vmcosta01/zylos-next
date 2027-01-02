@@ -84,6 +84,7 @@ pub mod f52_poda;
 pub mod f52_sombra;
 pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
+mod fontes_diretas;
 mod trechos_a_vista;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
@@ -4152,6 +4153,7 @@ impl Agente {
             };
             let mut resposta = resposta;
             ids_chamada::tornar_unicos(e, &mut resposta.chamadas);
+            e.origens.limpar_chamadas(&mut resposta.chamadas);
             if self.ferramentas.perfil(subagentes::DELEGAR_ACP).is_some() {
                 for c in resposta.chamadas.iter_mut() {
                     if let Some(n) = subagentes::destino_acp(c) {
@@ -4685,11 +4687,14 @@ impl Agente {
                     if e.formato.is_some() {
                         texto = origens::sem_marcas(&texto);
                     } else {
+                        // Em pergunta de fato, a internet e o documento lido também são busca.
+                        let fato = fato_sem_fonte::pergunta_de_fato(&e.tarefa);
                         let so_a_busca = e
                             .passos
                             .iter()
                             .filter(|p| p.tipo == TipoPasso::Ferramenta)
-                            .all(|p| p.detalhe["nome"].as_str().is_none_or(origens::so_memoria));
+                            .filter_map(|p| p.detalhe["nome"].as_str())
+                            .all(|n| origens::so_memoria(n) || (fato && fontes_diretas::so_le(n)));
                         let achados = self.conferir_origens(e, &texto, so_a_busca, cancelar).await;
                         if cancelar.is_cancelled() {
                             // O topo do laço encerra.
@@ -6280,6 +6285,7 @@ impl Agente {
             let mut skill_usada: Option<SkillUsada> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
+            let mut direta = None;
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
@@ -6349,6 +6355,7 @@ impl Agente {
                     if let Some(d) = s.dados.as_ref() {
                         e.origens.guardar(d);
                     }
+                    direta = fontes_diretas::fonte(&c.nome, &c.argumentos, s.dados.as_ref());
                     fontes = s
                         .dados
                         .as_ref()
@@ -6653,6 +6660,21 @@ impl Agente {
                     ));
                 }
             }
+            // F89.5: a página, o resultado da busca na web e o documento lido ganham marcas para
+            // citar. Quem programa ou responde em JSON não cita.
+            let citar = direta
+                .filter(|_| !erro && e.formato.is_none() && e.programador.is_none())
+                .is_some_and(|f| {
+                    let Some(Parte::Texto { texto }) = partes.first_mut() else {
+                        return false;
+                    };
+                    let trechos = fontes_diretas::marcar(&f, texto);
+                    let obriga = fato_sem_fonte::pergunta_de_fato(&e.tarefa);
+                    !trechos.is_empty() && {
+                        e.origens.guardar_diretos(trechos, obriga);
+                        true
+                    }
+                });
             for n in notas {
                 partes.push(Parte::texto(n));
             }
@@ -6706,6 +6728,9 @@ impl Agente {
             } else {
                 None
             };
+            if citar {
+                partes.push(Parte::texto(fontes_diretas::COMO_CITAR));
+            }
             // F40.1: o começo do erro (antes dos avisos), para agrupar assinaturas de falha.
             let erro_texto = erro.then(|| assinaturas::texto_erro_do_passo(&resumo(&partes)));
             // F40.1: erros de ferramenta seguidos são assinatura de falha; avisa a cada 3.
