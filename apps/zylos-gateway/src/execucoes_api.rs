@@ -3645,7 +3645,7 @@ pub(crate) fn cerebros_do_bot(
     let revisor = pronto.bot.agente.aprovacao.revisor.as_deref().and_then(um);
     let resumidor = resumidor.map(envolver);
     let juizes = juizes.into_iter().map(envolver).collect();
-    let revisor = revisor.map(&envolver);
+    let revisor = revisor.map(envolver);
     (principal, resumidor, juizes, revisor)
 }
 
