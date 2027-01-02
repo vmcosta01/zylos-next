@@ -128,8 +128,10 @@ impl Leitor for NvidiaSmi {
                     thread::sleep(Duration::from_millis(50));
                 }
                 Ok(None) => {
+                    // Não espera ali: um processo preso no driver pode não morrer, e esperar
+                    // por ele travaria o vigia de novo. Outra linha recolhe.
                     let _ = filho.kill();
-                    let _ = filho.wait();
+                    recolher(filho);
                     return Err(format!(
                         "{} não respondeu em {} ms",
                         self.programa,
@@ -138,7 +140,7 @@ impl Leitor for NvidiaSmi {
                 }
                 Err(erro) => {
                     let _ = filho.kill();
-                    let _ = filho.wait();
+                    recolher(filho);
                     return Err(format!("esperar {}: {erro}", self.programa));
                 }
             }
@@ -159,6 +161,17 @@ impl Leitor for NvidiaSmi {
         }
         Self::analisar(linha)
     }
+}
+
+/// Espera o fim de um processo morto numa linha à parte, sem prender quem chamou.
+fn recolher(mut filho: std::process::Child) {
+    let recolhe = move || {
+        let _ = filho.wait();
+    };
+    // Sem linha nova, o processo fica sem recolher (no Linux, um zumbi até o fim).
+    let _ = thread::Builder::new()
+        .name("zylos-vigia-recolhe".to_string())
+        .spawn(recolhe);
 }
 
 /// Limites que o vigia usa para decidir.
