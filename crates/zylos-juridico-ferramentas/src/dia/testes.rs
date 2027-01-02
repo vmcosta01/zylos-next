@@ -51,7 +51,7 @@ async fn servidor(respostas: Vec<(u16, String)>) -> Api {
     let mut respostas = respostas.into_iter();
     servidor_que(move |pedido| {
         // A OAB com final ("123456-A") não traz nada e não gasta a lista.
-        if pedido.contains("numeroOab=123456-") {
+        if pedido.contains("numeroOab=123456") && !pedido.contains("numeroOab=123456&") {
             return ok(&[]);
         }
         let (status, corpo) = respostas.next().unwrap_or((500, String::new()));
@@ -162,7 +162,7 @@ async fn trocar_a_oab_nao_herda_a_consulta_da_outra() {
 #[tokio::test]
 async fn publicacao_com_final_na_oab_aparece_uma_vez() {
     let api = servidor_que(|pedido| {
-        if pedido.contains("numeroOab=123456-A&") {
+        if pedido.contains("numeroOab=123456%2FA&") {
             ok(&[publicacao(2)])
         } else if pedido.contains("numeroOab=123456&") || pedido.contains("numeroOab=123456-O&") {
             ok(&[publicacao(1)])
@@ -176,7 +176,7 @@ async fn publicacao_com_final_na_oab_aparece_uma_vez() {
         .await
         .unwrap();
     assert_eq!(c.itens.len(), 2);
-    assert_eq!(c.so_com_final, [("A".to_string(), 1)]);
+    assert_eq!(c.so_com_final, [("/A".to_string(), 1)]);
 }
 
 #[tokio::test]

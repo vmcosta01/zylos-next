@@ -90,7 +90,7 @@ Os prazos e as datas são sempre estimativas. O calendário forense não conhece
 | `ZYLOS_DJEN_ESTADO` | Pasta de estado do DJEN |
 | `ZYLOS_DJEN_FERIADOS` | Feriados usados na contagem do DJEN |
 | `ZYLOS_DJEN_OAB` | Número da OAB para a consulta do DJEN |
-| `ZYLOS_DJEN_SUFIXOS` | Finais da OAB a procurar no DJEN além de A, B, E, N, O e S, separados por vírgula |
+| `ZYLOS_DJEN_SUFIXOS` | Finais da OAB a procurar no DJEN além de A, B, E, N, O e S, separados por vírgula; cada letra é procurada como "123456-A", "123456A" e "123456/A" |
 | `ZYLOS_DJEN_UF` | UF usada na consulta do DJEN |
 | `ZYLOS_DJEN_AMOSTRA` | Amostra usada na lógica do DJEN |
 | `ZYLOS_DATAJUD_CHAVE` | Chave de acesso à API pública do DataJud |

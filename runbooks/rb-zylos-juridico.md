@@ -50,9 +50,9 @@
 
 ## 5. As ferramentas dos bots (F82.7)
 
-O crate `zylos-juridico-ferramentas` dá aos bots doze ferramentas, registradas pelo gateway:
+O crate `zylos-juridico-ferramentas` dá aos bots as ferramentas abaixo, registradas pelo gateway:
 
-- **Sem rede:** `juridico.citacoes`, `juridico.prazo`, `juridico.prescricao`, `juridico.ficha`,
+- **Sem rede:** `juridico.lei`, `juridico.citacoes`, `juridico.prazo`, `juridico.prescricao`, `juridico.ficha`,
   `juridico.estrategia`, `juridico.autos`, `juridico.tabela_autos` (seção 7), `juridico.caso` e
   `juridico.protocolo` (seção 8).
 - **Com consulta a tribunais:** `juridico.processo` (DataJud), `juridico.djen` e
@@ -60,6 +60,15 @@ O crate `zylos-juridico-ferramentas` dá aos bots doze ferramentas, registradas 
 
 Configuração: `ZYLOS_CORPUS_LEIS` (acervo), `ZYLOS_DATAJUD_CHAVE`, `ZYLOS_DJEN_OAB` e
 `ZYLOS_DJEN_UF`. A chave do DataJud nunca é argumento da ferramenta.
+
+**O texto da lei vem antes (F107.2).** Quando o pedido cita um artigo, o bot já recebe o texto dele
+do acervo; `juridico.lei` traz os outros, e `juridico.ficha` traz os da peça. Sem o texto, o bot
+recebe a ordem de não afirmar de memória e de avisar.
+
+**A frase contra o artigo (F107.3).** `juridico.citacoes` manda cada frase, com o artigo que ela
+cita, ao modelo de `[modelos] resumo` do bot, que precisa ser outro que não o que escreve. Só vale
+o parecer com trecho literal da lei. 🟠 é frase a corrigir; "não comparada" não é aprovação. Na
+linha de comando: `zylos citacoes peca.md --bot <conferente>`.
 
 Quando algo parece errado:
 

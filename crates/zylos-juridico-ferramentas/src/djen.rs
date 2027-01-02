@@ -34,7 +34,7 @@ pub struct ArgsDjen {
     #[arg(long, env = "ZYLOS_DJEN_UF")]
     pub uf: Option<String>,
     /// Sufixos da inscrição a consultar além do número puro, separados por vírgula (alguns
-    /// tribunais gravam "123456-A"; a busca da API é por texto exato)
+    /// tribunais gravam "123456-A", "123456A" ou "123456/A"; a busca da API é por texto exato)
     #[arg(long, env = "ZYLOS_DJEN_SUFIXOS", value_delimiter = ',')]
     pub sufixos: Vec<String>,
     /// Menor janela de busca, em dias (ela cresce sozinha depois de dias sem consulta)
@@ -52,20 +52,24 @@ pub struct ArgsDjen {
     pub certidoes: bool,
 }
 
-/// Os finais que alguns tribunais gravam depois do número da OAB ("123456-A").
-const FINAIS: [&str; 6] = ["A", "B", "E", "N", "O", "S"];
+/// As letras que alguns tribunais gravam depois do número da OAB.
+const LETRAS: [&str; 6] = ["A", "B", "E", "N", "O", "S"];
+/// O que vem antes da letra, conforme o tribunal: "123456-A", "123456A" e "123456/A" (vistos no
+/// DJEN em dezembro de 2026). A API não acha uma grafia pela outra.
+const GRAFIAS: [&str; 3] = ["-", "", "/"];
 
-/// Os finais procurados: os de sempre e os que a pessoa configurou.
+/// Os finais procurados, em cada grafia: os de sempre e os que a pessoa configurou.
 pub(crate) fn finais(sufixos: &[String]) -> Vec<String> {
-    let mut lista: Vec<String> = FINAIS.map(String::from).to_vec();
+    let mut letras: Vec<String> = LETRAS.map(String::from).to_vec();
     for s in sufixos {
         let s: String = s.chars().filter(|c| c.is_alphanumeric()).collect();
         let s = s.to_uppercase();
-        if !s.is_empty() && !lista.contains(&s) {
-            lista.push(s);
+        if !s.is_empty() && !letras.contains(&s) {
+            letras.push(s);
         }
     }
-    lista
+    let grafias = |l: &String| GRAFIAS.map(|g| format!("{g}{l}"));
+    letras.iter().flat_map(grafias).collect()
 }
 
 pub(crate) fn pasta_padrao() -> Result<PathBuf> {
@@ -184,7 +188,7 @@ pub(crate) async fn consultar(
         api.pausar().await;
         let achadas: Vec<Comunicacao> = api
             .periodo(
-                &filtro(format!("{oab}-{f}")),
+                &filtro(format!("{oab}{f}")),
                 inicio,
                 fim,
                 recibo,
@@ -216,7 +220,7 @@ fn como_procurei(finais: &[String], so_com_final: &[(String, usize)]) -> String 
     if !so_com_final.is_empty() {
         let achados: Vec<String> = so_com_final
             .iter()
-            .map(|(f, n)| format!("-{f}: {n}"))
+            .map(|(f, n)| format!("{f}: {n}"))
             .collect();
         linha.push_str(&format!(
             " Publicações do período que só apareceram com final: {}.",
@@ -410,13 +414,15 @@ mod tests {
     #[test]
     fn finais_de_sempre_e_os_configurados() {
         let meus = ["-a", " x- ", "-", "X"].map(String::from);
-        assert_eq!(finais(&meus), ["A", "B", "E", "N", "O", "S", "X"]);
+        let f = finais(&meus);
+        assert_eq!(f[..3], ["-A", "A", "/A"]);
+        assert_eq!(f[18..], ["-X", "X", "/X"]);
     }
 
     #[test]
     fn relatorio_diz_o_que_so_apareceu_com_final() {
         let f = finais(&[]);
-        assert!(como_procurei(&f, &[("A".into(), 3)]).contains("com final: -A: 3."));
+        assert!(como_procurei(&f, &[("-A".into(), 3)]).contains("com final: -A: 3."));
         assert!(!como_procurei(&f, &[]).contains("só apareceram"));
     }
 
