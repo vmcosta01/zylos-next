@@ -8,6 +8,7 @@
 //!   candidato) como instrução de sistema e confere a resposta por marcas: passa se contém
 //!   todas as de `deve_conter` e nenhuma de `nao_pode_conter`. Modelo fora do ar vira
 //!   [`AvaliadorIndisponivel`] (36.2), não reprovação.
+//!   Caso com `ensaio` (115.3) dá ferramentas de mentira ao bot, e a nota sai do que ele fez.
 //! - [`ler_alvo`] e [`ler_casos`]: `alvo.json` e `casos.json` da pasta separada (`heldout`),
 //!   fora da área que a evolução escreve.
 
@@ -17,8 +18,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use zylos_agente::prompt_juiz::{ler_notas, CachePassos, Escala, PedidoJuiz};
 use zylos_agente::Cerebro;
+use zylos_ensaio::{CasoEnsaio, Limites};
 use zylos_pensar::conversa::{Mensagem, RespostaConversa};
 
 use crate::arquivo::ler_json;
@@ -71,13 +74,29 @@ pub struct CasoHeldout {
     /// A correção que a pessoa deu quando o bot errou; a resposta nova deve respeitá-la.
     #[serde(default)]
     pub rubrica: Option<String>,
+    /// 115.3: o mundo de mentira e o que tem de mudar nele. O pedido é o `pergunta` do caso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ensaio: Option<CasoEnsaio>,
 }
+
+/// Até onde vai cada ensaio da melhoria noturna.
+pub const LIMITES_ENSAIO: Limites = Limites {
+    passos: 12,
+    tokens: 20_000,
+};
 
 impl CasoHeldout {
     /// O caso no formato do portão; as marcas servem ao crítico (anti-vazamento de gabarito).
     pub fn para_aval(&self) -> CasoAval {
         let mut marcas = vec![self.pergunta.clone()];
         marcas.extend(self.deve_conter.iter().cloned());
+        if let Some(e) = &self.ensaio {
+            marcas.push(e.solucao.resposta.clone());
+            for a in &e.solucao.acoes {
+                textos(&a.argumentos, &mut marcas);
+            }
+            marcas.extend(e.pessoa.iter().flat_map(|p| p.fatos.iter().cloned()));
+        }
         CasoAval {
             id: self.id.clone(),
             grupo: self.grupo.clone(),
@@ -85,6 +104,61 @@ impl CasoHeldout {
             marcas,
         }
     }
+
+    /// 115.1: por que o caso não serve de prova. Vazio = serve.
+    pub fn problemas(&self) -> Vec<String> {
+        let sem_rubrica = self.rubrica.as_deref().is_none_or(|r| r.trim().is_empty());
+        let Some(e) = &self.ensaio else {
+            let aprova_vazio = sem_rubrica && self.deve_conter.iter().all(|m| m.is_empty());
+            return aprova_vazio
+                .then(|| "aprova até uma resposta vazia".to_string())
+                .into_iter()
+                .collect();
+        };
+        let mut p: Vec<String> = zylos_ensaio::provar(e)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        if e.pedido != self.pergunta {
+            p.push("a pergunta do caso é diferente do pedido do ensaio".into());
+        }
+        if !self.marcas_certas(&e.solucao.resposta) {
+            p.push("a resposta da solução certa não passa nas marcas do caso".into());
+        }
+        p
+    }
+
+    /// A resposta contém todas as de `deve_conter` e nenhuma de `nao_pode_conter`.
+    fn marcas_certas(&self, resposta: &str) -> bool {
+        let resposta = resposta.to_lowercase();
+        let tem = |m: &String| resposta.contains(&m.to_lowercase());
+        self.deve_conter.iter().all(tem) && !self.nao_pode_conter.iter().any(tem)
+    }
+}
+
+/// Todos os textos de um JSON.
+fn textos(v: &Value, saida: &mut Vec<String>) {
+    match v {
+        Value::String(s) => saida.push(s.clone()),
+        Value::Array(itens) => itens.iter().for_each(|i| textos(i, saida)),
+        Value::Object(campos) => campos.values().for_each(|i| textos(i, saida)),
+        _ => {}
+    }
+}
+
+/// Separa os casos que servem de prova dos que não servem, com o motivo de cada um.
+pub fn separar_casos(casos: Vec<CasoHeldout>) -> (Vec<CasoHeldout>, Vec<(String, Vec<String>)>) {
+    let mut servem = Vec::new();
+    let mut recusados = Vec::new();
+    for c in casos {
+        let p = c.problemas();
+        if p.is_empty() {
+            servem.push(c);
+        } else {
+            recusados.push((c.id, p));
+        }
+    }
+    (servem, recusados)
 }
 
 /// Um nome de skill que vira pasta `skills/<skill>/`: só `[A-Za-z0-9_-]`, sem `..` nem `/`.
@@ -164,7 +238,7 @@ struct RespostaBruta {
 }
 
 /// Recorta o objeto JSON da resposta, mesmo dentro de um bloco de código ou com texto em volta.
-fn extrair_json(texto: &str) -> Option<&str> {
+pub(crate) fn extrair_json(texto: &str) -> Option<&str> {
     let ini = texto.find('{')?;
     let fim = texto.rfind('}')?;
     (fim > ini).then(|| &texto[ini..=fim])
@@ -172,7 +246,7 @@ fn extrair_json(texto: &str) -> Option<&str> {
 
 /// Tokens da chamada; sem `uso` (alguns provedores não informam), estima ~4 caracteres por
 /// token, para o sub-teto nunca contar a chamada como grátis.
-fn tokens_usados(r: &RespostaConversa, entrada: &str, saida: &str) -> u64 {
+pub(crate) fn tokens_usados(r: &RespostaConversa, entrada: &str, saida: &str) -> u64 {
     match &r.uso {
         Some(u) => u.entrada + u.saida,
         None => ((entrada.chars().count() + saida.chars().count()) as u64).div_ceil(4),
@@ -383,6 +457,10 @@ impl Avaliador for AvaliadorModelo {
         };
         self.rodar_com_skill(h, "").await
     }
+
+    fn por_maioria(&self, caso: &CasoAval) -> bool {
+        self.casos.get(&caso.id).is_some_and(|h| h.ensaio.is_some())
+    }
 }
 
 impl AvaliadorModelo {
@@ -397,25 +475,38 @@ impl AvaliadorModelo {
         } else {
             format!("Siga a skill abaixo para responder.\n\n{skill}")
         };
-        let r = self
-            .cerebro
-            .pensar(&sistema, &[Mensagem::usuario(h.pergunta.clone())], &[])
-            .await
-            .map_err(|e| AvaliadorIndisponivel::new(format!("modelo indisponível: {e:?}")))?;
-        let texto = r.texto();
-        let mut tokens = tokens_usados(&r, &format!("{sistema}{}", h.pergunta), &texto);
-        let resposta = texto.to_lowercase();
-        let passou_marcas = h
-            .deve_conter
-            .iter()
-            .all(|m| resposta.contains(&m.to_lowercase()))
-            && !h
-                .nao_pode_conter
-                .iter()
-                .any(|m| resposta.contains(&m.to_lowercase()));
+        let fora = |e: String| AvaliadorIndisponivel::new(format!("modelo indisponível: {e}"));
+        let (texto, mut tokens, fez) = match &h.ensaio {
+            Some(caso) => {
+                // A pessoa simulada é o modelo do juiz; sem ele, o do bot, noutra conversa.
+                let outro = self.juiz.as_ref().unwrap_or(&self.cerebro);
+                let e = zylos_ensaio::rodar(
+                    self.cerebro.as_ref(),
+                    outro.as_ref(),
+                    &sistema,
+                    caso,
+                    LIMITES_ENSAIO,
+                )
+                .await
+                .map_err(|e| AvaliadorIndisponivel::new(format!("ensaio sem nota: {e}")))?;
+                (e.visto.resposta, e.tokens, e.veredito.passou)
+            }
+            None => {
+                let r = self
+                    .cerebro
+                    .pensar(&sistema, &[Mensagem::usuario(h.pergunta.clone())], &[])
+                    .await
+                    .map_err(|e| fora(format!("{e:?}")))?;
+                let texto = r.texto();
+                let tokens = tokens_usados(&r, &format!("{sistema}{}", h.pergunta), &texto);
+                (texto, tokens, true)
+            }
+        };
+        let passou_marcas = fez && h.marcas_certas(&texto);
         // Rubrica: pede ao juiz (o dedicado, se houver; senão o próprio modelo) uma nota.
+        // Quem não fez o pedido do ensaio já reprovou: não gasta com o juiz.
         let mut passou_juiz = true;
-        if let Some(rubrica) = h.rubrica.as_deref().filter(|r| !r.trim().is_empty()) {
+        if let Some(rubrica) = h.rubrica.as_deref().filter(|r| fez && !r.trim().is_empty()) {
             let juiz = self.juiz.as_ref().unwrap_or(&self.cerebro);
             // Passos vêm do cache por grupo; falha ao gerar segue sem eles.
             let passos = self
@@ -606,6 +697,7 @@ mod testes {
             deve_conter: vec!["OLÁ".into()],
             nao_pode_conter: vec!["tchau".into()],
             rubrica: None,
+            ensaio: None,
         }
     }
 

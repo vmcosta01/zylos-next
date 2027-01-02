@@ -65,6 +65,7 @@ pub mod curador;
 pub mod decisor;
 pub mod decisor_versoes;
 pub mod desvio;
+pub mod ensaios_da_falha;
 mod erro;
 pub mod estado_mantido;
 pub mod evolucao;

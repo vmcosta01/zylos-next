@@ -67,8 +67,8 @@ use zylos_evolucao::pesquisador::{Buscador, Pesquisador, ResultadoBusca, Rodada}
 use zylos_evolucao::regras_com_prova::Ocorrencia;
 use zylos_evolucao::regras_vigor;
 use zylos_evolucao::{
-    Conversa, ErroEvolucao, LivroEmMemoria, LivroEvolucao, Motor, Nivel, Pastas, RegistroEvolucao,
-    ResumoDiario, Revisor, TIPO_EVIDENCIA,
+    Acao, Conversa, ErroEvolucao, EstadoProposta, LivroEmMemoria, LivroEvolucao, Motor, Nivel,
+    Pastas, RegistroEvolucao, ResumoDiario, Revisor, TIPO_EVIDENCIA,
 };
 use zylos_prs::forja::Forja;
 
@@ -351,6 +351,7 @@ pub async fn volta_ociosa(
             "laço de melhoria rodou"
         );
     }
+    ensaiar_falha(evo, st, agora).await;
     manter_wiki(evo, st, agora).await;
     let rodada = evo
         .pesquisar_proximo(agora, |item| async move {
@@ -389,6 +390,13 @@ pub async fn volta_ociosa(
 pub const INTERVALO_LACO: chrono::Duration = chrono::Duration::hours(24);
 /// Sub-teto de um laço ocioso (dentro do teto diário da evolução).
 pub const SUB_TETO_LACO_USD: f64 = 0.05;
+
+/// O sub-teto do laço com ensaio (115.3): cada ensaio são várias chamadas ao modelo. Cabe no
+/// orçamento do dia ([`zylos_evolucao::orcamento::TETO_PADRAO_USD`]), que continua valendo.
+pub const SUB_TETO_ENSAIO_USD: f64 = 0.20;
+
+/// Quantos ensaios no máximo entram numa noite.
+const MAX_ENSAIOS: usize = 5;
 
 /// Onde fica a skill melhorada que não conseguiu ser gravada: `estado/laco-pendente/<skill>.md`.
 fn caminho_pendente(estado: &Path, skill: &str) -> PathBuf {
@@ -540,7 +548,8 @@ async fn preparo_manual(
         return Err(());
     }
     let casos = zylos_evolucao::proponente::ler_casos(&evo.evolucao().pastas().heldout())
-        .map_err(|_| ())?;
+        .map_err(|e| tracing::warn!(erro = %e, "casos.json não abriu; laço não roda"))?;
+    let casos = casos_da_noite(casos);
     if casos.is_empty() {
         return Err(());
     }
@@ -565,6 +574,27 @@ async fn preparo_manual(
     })
 }
 
+/// Os casos que servem de prova (115.1), com no máximo [`MAX_ENSAIOS`] ensaios. O que fica de
+/// fora vai para o log com o motivo; `zylos evolucao provar` mostra o mesmo à pessoa.
+fn casos_da_noite(
+    casos: Vec<zylos_evolucao::proponente::CasoHeldout>,
+) -> Vec<zylos_evolucao::proponente::CasoHeldout> {
+    let (mut servem, recusados) = zylos_evolucao::proponente::separar_casos(casos);
+    for (id, motivos) in recusados {
+        tracing::warn!(caso = %id, motivos = %motivos.join("; "), "caso não serve de prova");
+    }
+    let mut ensaios = 0;
+    servem.retain(|c| {
+        ensaios += usize::from(c.ensaio.is_some());
+        let cabe = c.ensaio.is_none() || ensaios <= MAX_ENSAIOS;
+        if !cabe {
+            tracing::warn!(caso = %c.id, "ensaio fica de fora: passou de {MAX_ENSAIOS} na noite");
+        }
+        cabe
+    });
+    servem
+}
+
 /// O preparo que o orquestrador escolheu sozinho, das falhas anotadas de todos os bots.
 fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Preparo> {
     use zylos_evolucao::falhas::RegistroFalhas;
@@ -574,7 +604,10 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
     let reg = RegistroFalhas::abrir(pastas.falhas());
     let mut estado = EstadoOrquestrador::abrir(pastas.estado.join("orquestrador.json"));
     let tipo = |nome: &str| skill_e_texto(pastas, nome).map(|(p, _)| p);
-    let escolha = match escolher(&reg, &estado, agora, &tipo) {
+    let ensaios = |nome: &str| {
+        zylos_evolucao::ensaios_da_falha::aprovados(evo.evolucao().conhecimento(), nome)
+    };
+    let escolha = match escolher(&reg, &estado, agora, &tipo, &ensaios) {
         Ok(e) => e?,
         Err(e) => {
             tracing::warn!(erro = %e, "orquestrador não conseguiu escolher");
@@ -599,11 +632,136 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
     );
     Some(Preparo {
         alvo,
-        casos: escolha.casos,
+        casos: casos_da_noite(escolha.casos),
         bot: escolha.bot,
         atual,
         marca: None,
     })
+}
+
+/// O que se reserva por noite para escrever e medir ensaios novos.
+const TETO_ENSAIOS_NOVOS_USD: f64 = 0.15;
+
+/// Com tantos ensaios à espera da pessoa, não escreve mais.
+const MAX_ENSAIOS_ESPERANDO: usize = 6;
+
+/// 115.4: uma vez por dia, transforma a falha mais nova de uma skill com poucas falhas em até
+/// três ensaios, que esperam a aprovação da pessoa. Quem escreve é `ZYLOS_EVOLUCAO_PROPONENTE`,
+/// ou o próprio bot; quem é medido é o bot que errou. `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
+async fn ensaiar_falha(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    agora: DateTime<Utc>,
+) {
+    use zylos_evolucao::ensaios_da_falha::MAX_VARIACOES;
+    use zylos_evolucao::ensaios_da_falha::{gerar, mudanca, tokens_no_pior_caso, Andamento};
+
+    if std::env::var("ZYLOS_EVOLUCAO_LACO").is_ok_and(|v| v.trim() == "desligado") {
+        return;
+    }
+    let pastas = evo.evolucao().pastas();
+    let caminho = pastas.estado.join("ensaios-das-falhas.json");
+    let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(pastas.falhas());
+    let achada = Andamento::abrir(&caminho).and_then(|a| {
+        let f = a.proxima(&reg, agora, &|s| skill_e_texto(pastas, s).is_some())?;
+        Ok((a, f))
+    });
+    let (mut andamento, (skill, falha)) = match achada {
+        Ok((a, Some(f))) => (a, f),
+        Ok((_, None)) => return,
+        Err(e) => {
+            tracing::warn!(erro = %e, "as falhas não abriram; nenhum ensaio novo");
+            return;
+        }
+    };
+    let esperando = evo.evolucao().propostas().map(|ps| {
+        ps.iter()
+            .filter(|p| p.acao == Acao::Ensaio && p.estado == EstadoProposta::Pendente)
+            .count()
+    });
+    if !esperando.is_ok_and(|n| n < MAX_ENSAIOS_ESPERANDO) {
+        return;
+    }
+    let Some((_, texto)) = skill_e_texto(pastas, &skill) else {
+        return;
+    };
+    let Some(bot) = cerebro_local(st, &falha.bot, "ensaio").await else {
+        return;
+    };
+    let escritor = match env_bot("ZYLOS_EVOLUCAO_PROPONENTE") {
+        Some(b) => match cerebro_local(st, &b, "escritor de ensaios").await {
+            Some(c) => c,
+            None => return,
+        },
+        None => bot.clone(),
+    };
+    let preco = preco_por_milhao(st, &bot).max(preco_por_milhao(st, &escritor));
+    // Reserva que não cabe para a evolução pelo resto do dia: confere antes de pedir.
+    let livre = evo
+        .evolucao()
+        .orcamento()
+        .situacao(zylos_evolucao::orcamento::hoje_local())
+        .map_or(0.0, |s| s.restante_usd.min(TETO_ENSAIOS_NOVOS_USD));
+    let custo = |n: usize| custo_tokens(tokens_no_pior_caso(n), preco);
+    let Some(quantos) = (1..=MAX_VARIACOES).rev().find(|n| custo(*n) <= livre) else {
+        tracing::info!(skill = %skill, "ensaio novo não cabe no orçamento de hoje");
+        return;
+    };
+    let Some(reserva) = reservar(evo, custo(quantos), "ensaios de uma falha") else {
+        return;
+    };
+    if let Err(e) = andamento.marcar(&caminho, &skill, &falha, agora) {
+        tracing::warn!(erro = %e, "a falha não foi marcada; nenhum ensaio novo");
+        cancelar(evo, reserva);
+        return;
+    }
+    let segredos = crate::segredos_operador::do_processo(&zylos_pensar::Config::do_ambiente());
+    let gerados = match gerar(
+        escritor.as_ref(),
+        bot,
+        (&skill, &texto),
+        &falha,
+        segredos,
+        quantos,
+    )
+    .await
+    {
+        Ok(g) => g,
+        Err(e) => {
+            tracing::warn!(erro = %e, skill = %skill, "a falha não virou ensaio");
+            confirmar(evo, reserva, None, preco);
+            return;
+        }
+    };
+    confirmar(evo, reserva, Some(gerados.tokens), preco);
+    for motivo in &gerados.descartados {
+        tracing::info!(skill = %skill, %motivo, "ensaio descartado");
+    }
+    for caso in &gerados.casos {
+        let m = match mudanca(&skill, caso) {
+            Ok(m) => m,
+            Err(e) => {
+                tracing::warn!(erro = %e, "o ensaio não virou proposta");
+                continue;
+            }
+        };
+        if let Err(e) = evo.evolucao().propor(Acao::Ensaio, m).await {
+            tracing::warn!(erro = %e, "o ensaio não virou proposta");
+        }
+    }
+}
+
+/// Dólares por milhão de tokens do modelo, meio a meio entre ler e escrever. Sem preço (local,
+/// assinatura) conta como barato, e o teto ainda limita.
+fn preco_por_milhao(
+    st: &crate::execucoes_api::ExecucoesState,
+    c: &Arc<dyn zylos_agente::Cerebro>,
+) -> f64 {
+    let custo = |e, s| st.precos.custo_usd(c.provedor(), c.modelo(), e, s);
+    match (custo(1_000_000, 0), custo(0, 1_000_000)) {
+        (Some(e), Some(s)) => (e + s) / 2.0,
+        _ => 1.0,
+    }
 }
 
 /// Mapa de modos por domínio (36.8): `evolucao/estado/modos.json`, `{"dominio":"sequencial"}`.
@@ -903,32 +1061,31 @@ pub async fn laco_ocioso(
     let texto = Arc::new(Mutex::new(atual.clone()));
     let suporte = casos.iter().filter(|c| c.grupo == alvo.falha_alvo).count();
     // Preço do mais caro dos modelos usados, para o sub-teto não ser estourado.
-    let preco = |c: &Arc<dyn zylos_agente::Cerebro>| {
-        let (p, m) = (c.provedor().to_string(), c.modelo().to_string());
-        let e = st.precos.custo_usd(&p, &m, 1_000_000, 0);
-        let s = st.precos.custo_usd(&p, &m, 0, 1_000_000);
-        match (e, s) {
-            (Some(e), Some(s)) => (e + s) / 2.0,
-            // Sem preço (local, assinatura): conta como barato, o sub-teto ainda limita.
-            _ => 1.0,
-        }
-    };
+    let preco = |c: &Arc<dyn zylos_agente::Cerebro>| preco_por_milhao(st, c);
     let usd_por_milhao = juiz_rubrica
         .iter()
         .map(&preco)
         .fold(preco(&juiz).max(preco(&proponente)), f64::max);
+    let regras = zylos_evolucao::portao::Regras::default();
+    let ensaios = casos.iter().filter(|c| c.ensaio.is_some()).count() as u64;
     let cfg = ConfigLaco {
         id: format!("skill-{}", alvo.skill),
         dominio: alvo.skill.clone(),
         modo: alvo.modo,
-        sub_teto_usd: SUB_TETO_LACO_USD,
+        sub_teto_usd: if ensaios > 0 {
+            SUB_TETO_ENSAIO_USD
+        } else {
+            SUB_TETO_LACO_USD
+        },
         usd_por_milhao,
         suporte_do_alvo: suporte,
         regras: zylos_evolucao::portao::Regras {
             rodadas_total: 6,
+            teto_tokens: regras.teto_tokens
+                + ensaios * u64::from(regras.k) * zylos_evolucao::proponente::LIMITES_ENSAIO.tokens,
             anti_sorte: zylos_evolucao::anti_sorte::RegrasAntiSorte::do_ambiente(),
             exigir_ganho_sobre_vazio: zylos_evolucao::portao::Regras::vazio_do_ambiente(),
-            ..Default::default()
+            ..regras
         },
     };
     let alvo = agregar_exemplos(evo, &alvo, &proponente, usd_por_milhao).await;
@@ -2640,6 +2797,34 @@ mod testes_orcamento {
         let s = situacao(&evo);
         assert_eq!(s.gasto_usd, 0.002);
         assert_eq!(s.reservado_usd, 0.0);
+    }
+
+    #[test]
+    fn noite_tem_teto_de_ensaios_e_recusa_caso_que_nao_prova() {
+        let pedido = "Grave 42 em nota.txt";
+        let mut casos: Vec<_> = (0..MAX_ENSAIOS + 2)
+            .map(|i| {
+                serde_json::json!({
+                    "id": format!("e{i}"), "grupo": "g", "pergunta": pedido,
+                    "ensaio": {
+                        "id": "e", "pedido": pedido,
+                        "conferencia": { "exigido": [{ "onde": { "arquivo": "nota.txt" },
+                            "campos": { "conteudo": [{ "numero": 42.0 }] } }] },
+                        "solucao": { "resposta": "Gravei.", "acoes": [{
+                            "ferramenta": "arquivos.escrever",
+                            "argumentos": { "caminho": "nota.txt", "conteudo": "42" } }] }
+                    }
+                })
+            })
+            .collect();
+        casos.push(serde_json::json!({"id": "vazio", "grupo": "g", "pergunta": "oi?"}));
+        casos.push(
+            serde_json::json!({"id": "texto", "grupo": "g", "pergunta": "oi?", "deve_conter": ["olá"]}),
+        );
+        let casos = serde_json::from_value(serde_json::Value::Array(casos)).expect("casos");
+        let ficam = casos_da_noite(casos);
+        assert_eq!(ficam.len(), MAX_ENSAIOS + 1);
+        assert!(ficam.iter().any(|c| c.id == "texto") && ficam.iter().all(|c| c.id != "vazio"));
     }
 
     #[tokio::test]

@@ -96,11 +96,13 @@ fn bot_mais_frequente(falhas: &[Falha]) -> String {
 /// `tipo_da_skill(nome)` diz de onde a skill vem: `Some(true)` = escrita pela própria
 /// evolução (melhoria aplicada direto), `Some(false)` = embutida no zylos (melhoria vira
 /// proposta para a pessoa aprovar), `None` = instalada pela pessoa ou não achada (nunca mexer).
+/// `ensaios(nome)` traz os ensaios da skill que a pessoa aprovou (115.4).
 pub fn escolher(
     reg: &RegistroFalhas,
     estado: &EstadoOrquestrador,
     agora: DateTime<Utc>,
     tipo_da_skill: &dyn Fn(&str) -> Option<bool>,
+    ensaios: &dyn Fn(&str) -> Vec<CasoHeldout>,
 ) -> Resultado<Option<Escolha>> {
     if estado.tentativas_em_24h(agora) >= MAX_POR_DIA {
         return Ok(None);
@@ -122,7 +124,8 @@ pub fn escolher(
                 continue;
             }
         };
-        let (casos, exemplos) = casos_das_falhas(&skill, &falhas);
+        let (mut casos, exemplos) = casos_das_falhas(&skill, &falhas);
+        casos.extend(ensaios(&skill));
         if casos.len() < SUPORTE_MINIMO || !casos.iter().any(|c| c.separado) || exemplos.is_empty()
         {
             continue;
@@ -200,9 +203,15 @@ mod testes {
         a.push(falha(20, "alfa", "outra?"));
         anotar(&reg, "skill-a", &a);
         anotar(&reg, "skill-b", &falhas_distintas(0, "alfa"));
-        let e = escolher(&reg, &estado(&dir, "o.json"), agora(), &|_| Some(true))
-            .expect("ok")
-            .expect("escolha");
+        let e = escolher(
+            &reg,
+            &estado(&dir, "o.json"),
+            agora(),
+            &|_| Some(true),
+            &|_| vec![],
+        )
+        .expect("ok")
+        .expect("escolha");
         assert_eq!((e.skill.as_str(), e.bot.as_str()), ("skill-a", "beta"));
         assert_eq!(e.falhas, 13);
         assert!(e.alvo.propria);
@@ -222,9 +231,15 @@ mod testes {
         b.push(falha(50, "x", "pergunta 1?")); // repetida: mesma quantidade de casos
         b.push(falha(51, "x", "pergunta 2?"));
         anotar(&reg, "skill-b", &b);
-        let e = escolher(&reg, &estado(&dir, "o.json"), agora(), &|_| Some(false))
-            .expect("ok")
-            .expect("escolha");
+        let e = escolher(
+            &reg,
+            &estado(&dir, "o.json"),
+            agora(),
+            &|_| Some(false),
+            &|_| vec![],
+        )
+        .expect("ok")
+        .expect("escolha");
         assert_eq!((e.skill.as_str(), e.bot.as_str()), ("skill-b", "alfa"));
         assert!(!e.alvo.propria);
     }
@@ -241,7 +256,7 @@ mod testes {
         anotar(&reg, "da-pessoa", &falhas_distintas(0, "b"));
         let tipo = |s: &str| (s == "poucas").then_some(true);
         assert_eq!(
-            escolher(&reg, &estado(&dir, "o.json"), agora(), &tipo).expect("ok"),
+            escolher(&reg, &estado(&dir, "o.json"), agora(), &tipo, &|_| vec![]).expect("ok"),
             None
         );
     }
@@ -254,11 +269,11 @@ mod testes {
         let est = estado(&dir, "o.json");
         let fora = momento(0) + Duration::days(JANELA_DIAS + 1);
         assert_eq!(
-            escolher(&reg, &est, fora, &|_| Some(true)).expect("ok"),
+            escolher(&reg, &est, fora, &|_| Some(true), &|_| vec![]).expect("ok"),
             None
         );
         let dentro = momento(0) + Duration::days(JANELA_DIAS - 1);
-        assert!(escolher(&reg, &est, dentro, &|_| Some(true))
+        assert!(escolher(&reg, &est, dentro, &|_| Some(true), &|_| vec![])
             .expect("ok")
             .is_some());
     }
@@ -271,15 +286,15 @@ mod testes {
         anotar(&reg, "skill-b", &falhas_distintas(0, "b"));
         let mut est = estado(&dir, "o.json");
         est.marcar("skill-a", agora()).expect("marcar");
-        let e = escolher(&reg, &est, agora(), &|_| Some(true)).expect("ok");
+        let e = escolher(&reg, &est, agora(), &|_| Some(true), &|_| vec![]).expect("ok");
         assert_eq!(e.map(|e| e.skill), Some("skill-b".into()));
         est.marcar("skill-b", agora()).expect("marcar");
         assert_eq!(
-            escolher(&reg, &est, agora(), &|_| Some(true)).expect("ok"),
+            escolher(&reg, &est, agora(), &|_| Some(true), &|_| vec![]).expect("ok"),
             None
         );
         let depois = agora() + Duration::days(DESCANSO_DIAS) + Duration::hours(1);
-        let e = escolher(&reg, &est, depois, &|_| Some(true)).expect("ok");
+        let e = escolher(&reg, &est, depois, &|_| Some(true), &|_| vec![]).expect("ok");
         assert_eq!(e.map(|e| e.skill), Some("skill-a".into()));
     }
 
@@ -294,7 +309,7 @@ mod testes {
                 .expect("marcar");
         }
         assert_eq!(
-            escolher(&reg, &est, agora(), &|_| Some(true)).expect("ok"),
+            escolher(&reg, &est, agora(), &|_| Some(true), &|_| vec![]).expect("ok"),
             None
         );
         let mut velho = estado(&dir, "velho.json");
@@ -303,9 +318,11 @@ mod testes {
                 .marcar(&format!("outra-{i}"), agora() - Duration::hours(25))
                 .expect("marcar");
         }
-        assert!(escolher(&reg, &velho, agora(), &|_| Some(true))
-            .expect("ok")
-            .is_some());
+        assert!(
+            escolher(&reg, &velho, agora(), &|_| Some(true), &|_| vec![])
+                .expect("ok")
+                .is_some()
+        );
     }
 
     #[test]

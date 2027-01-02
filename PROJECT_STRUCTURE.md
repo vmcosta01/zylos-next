@@ -188,6 +188,7 @@ zylos-next/
 | Pacote | O que faz |
 |---|---|
 | `zylos-avaliacao` | datasets, juízes e portão de qualidade |
+| `zylos-ensaio` | ensaio dos bots com ferramentas de mentira; a nota sai do que mudou |
 | `zylos-evolucao` | aprendizado dos bots, com orçamento e volta atrás |
 | `zylos-regressao` | falha real que vira teste |
 | `zylos-medicao` | tokens, custo e desempenho |

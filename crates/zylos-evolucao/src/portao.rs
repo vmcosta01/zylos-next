@@ -129,6 +129,11 @@ pub trait Avaliador: Send + Sync {
             "este avaliador não mede sem a skill",
         ))
     }
+    /// 115.3: o caso passa com a maioria das k rodadas, e não com todas. Só para ensaio com
+    /// ferramentas, em que um passo a mais ou a menos muda o resultado sem mudar o bot.
+    fn por_maioria(&self, _caso: &CasoAval) -> bool {
+        false
+    }
     /// Como o código do candidato é executado. Quem executa código tem de dizer `Sandbox`.
     fn execucao(&self) -> Execucao {
         Execucao::SemCodigo
@@ -250,7 +255,7 @@ pub fn critico(c: &Candidato, casos: &[CasoAval]) -> Result<(), String> {
 /// Resultado por caso (pass^k).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Placar {
-    /// caso → passou nas k rodadas.
+    /// caso → passou nas k rodadas (ou na maioria, [`Avaliador::por_maioria`]).
     pub passou: BTreeMap<String, bool>,
     pub tokens: u64,
     /// Rodadas feitas (o caso que falha para cedo, então tokens/rodagens é o custo justo).
@@ -337,26 +342,7 @@ pub async fn medir_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) -> 
 /// Roda todos os casos k vezes sem a skill (F71.33). Caso em que o juiz falha vai
 /// para `indisponiveis`.
 pub async fn placar_vazio(av: &dyn Avaliador, casos: &[CasoAval], r: &Regras) -> Placar {
-    let mut p = Placar::default();
-    'casos: for caso in casos {
-        let mut ok = true;
-        for _ in 0..r.k.max(1) {
-            let g = match av.rodar_vazio(caso).await {
-                Ok(g) => g,
-                Err(e) => {
-                    p.indisponivel(&caso.id, e);
-                    continue 'casos;
-                }
-            };
-            if !p.somar(&caso.id, &g) {
-                ok = false;
-                break;
-            }
-        }
-        p.passou.insert(caso.id.clone(), ok);
-    }
-    p.cobertura = cobertura(casos, &p);
-    p
+    medir(av, casos, Quem::SemSkill, r).await
 }
 
 /// Roda todos os casos k vezes. Caso em que o juiz falha vai para `indisponiveis`.
@@ -366,23 +352,38 @@ pub async fn placar(
     candidato: Option<&Candidato>,
     r: &Regras,
 ) -> Placar {
+    medir(av, casos, Quem::Skill(candidato), r).await
+}
+
+#[derive(Clone, Copy)]
+enum Quem<'a> {
+    SemSkill,
+    /// `None` = a skill atual.
+    Skill(Option<&'a Candidato>),
+}
+
+async fn medir(av: &dyn Avaliador, casos: &[CasoAval], quem: Quem<'_>, r: &Regras) -> Placar {
     let mut p = Placar::default();
+    let k = r.k.max(1);
     'casos: for caso in casos {
-        let mut ok = true;
-        for _ in 0..r.k.max(1) {
-            let g = match av.rodar(caso, candidato).await {
-                Ok(g) => g,
+        let precisa = if av.por_maioria(caso) { k / 2 + 1 } else { k };
+        let (mut certas, mut erradas) = (0, 0);
+        // Para assim que o resultado do caso está decidido.
+        while certas < precisa && erradas <= k - precisa {
+            let g = match quem {
+                Quem::SemSkill => av.rodar_vazio(caso).await,
+                Quem::Skill(c) => av.rodar(caso, c).await,
+            };
+            match g {
+                Ok(g) if p.somar(&caso.id, &g) => certas += 1,
+                Ok(_) => erradas += 1,
                 Err(e) => {
                     p.indisponivel(&caso.id, e);
                     continue 'casos;
                 }
-            };
-            if !p.somar(&caso.id, &g) {
-                ok = false;
-                break;
             }
         }
-        p.passou.insert(caso.id.clone(), ok);
+        p.passou.insert(caso.id.clone(), certas >= precisa);
     }
     p.cobertura = cobertura(casos, &p);
     p

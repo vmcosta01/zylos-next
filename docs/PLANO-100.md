@@ -2925,3 +2925,19 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
+
+## F115. Ensaiar o bot antes de confiar (aprovada pelo Victor em 2027-01-02, 5 itens, ~15 dias)
+
+Tirada do estudo do Future AGI e do agent-learning-kit (Apache-2.0; as pastas `ee/`, pagas, não foram usadas). Hoje a melhoria noturna e os testes dos bots prontos só leem o que o bot diz: um bot que responde "feito" sem fazer nada passa. Aqui o bot ensaia com ferramentas de mentira, e a nota sai do que ele fez.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 115.1 | **Teste que prova que presta.** Antes de valer, cada teste tem de aprovar uma solução certa e reprovar quem não faz nada, quem troca um valor e quem mexe no que ninguém pediu. Aceite: um teste como o `sen3`, que aprovava bot parado, é recusado e, corrigido, aceito. | P1 | 2 |
+| 115.2 | **Ensaio com cópias de mentira.** Arquivos, e-mail, agenda e formulários em memória, com os nomes das ferramentas de verdade; lista fechada, e a aprovação é respondida ali dentro. Aceite: o bot que só diz que fez é reprovado, e nenhuma ação de verdade escapa nos testes de fuga. | P1 | 4 |
+| 115.3 | **Melhoria noturna medida no ensaio.** Cada caso roda até 3 vezes com ferramentas e vale a maioria; nada que passava pode quebrar; caso não julgado não é erro; gasto com teto por noite; as regras contra sorte continuam. Aceite: a melhoria só de palavras é recusada e a que faz o trabalho é aceita. | P1 | 3 |
+| 115.4 | **Falha real vira ensaio.** Variações da falha quando há poucas, só as que o bot de hoje erra de novo; variações da mesma falha ficam do mesmo lado, treino ou prova; dados pessoais mascarados; cada caso só entra com o sim da pessoa. Aceite: uma falha gera variações úteis, sem dado pessoal e sem mistura. | P2 | 3 |
+| 115.5 | **Pessoa simulada.** Outro modelo faz o cliente numa conversa de várias mensagens, só com os fatos dele e sem ver o gabarito; erro dele não conta contra o bot. Aceite: uma conversa de várias mensagens recebe nota, e gabarito vazado é percebido. | P2 | 3 |
+
+**Ordem.** 115.1, 115.2 e 115.3 juntas; depois 115.4; por último 115.5.
