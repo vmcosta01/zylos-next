@@ -244,6 +244,28 @@ __device__ float soma_da_warp(float v)
         if (threadIdx.x == 0) y[l] = soma;                                                         \
     }
 
+// Várias entradas seguidas (bloco de leitura): a entrada `blockIdx.y` começa em
+// x + blockIdx.y * colunas e a saída em y + blockIdx.y * linhas.
+#define KERNEL_LOTE(nome, parcial, pesos_por_bloco, bytes_por_bloco)                               \
+    extern "C" __global__ void nome(const u8* w, const float* x, float* y, int linhas, int colunas) \
+    {                                                                                              \
+        int l = blockIdx.x * 4 + threadIdx.y;                                                      \
+        if (l >= linhas) return;                                                                   \
+        x += (size_t)blockIdx.y * (size_t)colunas;                                                 \
+        y += (size_t)blockIdx.y * (size_t)linhas;                                                  \
+        const u8* linha = w + (size_t)l * (size_t)(colunas / (pesos_por_bloco)) * (size_t)(bytes_por_bloco); \
+        float soma = soma_da_warp(parcial(linha, x, colunas, threadIdx.x));                        \
+        if (threadIdx.x == 0) y[l] = soma;                                                         \
+    }
+
+KERNEL_LOTE(matvec_lote_q8_0, parcial_q8_0, 32, 34)
+KERNEL_LOTE(matvec_lote_q4k, parcial_q4k, 256, 144)
+KERNEL_LOTE(matvec_lote_q5k, parcial_q5k, 256, 176)
+KERNEL_LOTE(matvec_lote_q6k, parcial_q6k, 256, 210)
+KERNEL_LOTE(matvec_lote_iq4xs, parcial_iq4xs, 256, 136)
+KERNEL_LOTE(matvec_lote_bf16, parcial_bf16, 1, 2)
+KERNEL_LOTE(matvec_lote_f32, parcial_f32, 1, 4)
+
 KERNEL(matvec_q8_0, parcial_q8_0, 32, 34)
 KERNEL(matvec_q4k, parcial_q4k, 256, 144)
 KERNEL(matvec_q5k, parcial_q5k, 256, 176)

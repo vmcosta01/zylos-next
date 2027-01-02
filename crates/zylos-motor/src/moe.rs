@@ -19,6 +19,11 @@ const LINHAS_DO_ROTEADOR: usize = 4 * feixe::FEIXE;
 /// Quantos especialistas que faltam são pedidos ao disco de cada vez.
 const ADIANTAR_POR_VEZ: usize = 8;
 
+/// Quem faz as contas de especialistas de um bloco de leitura fora da CPU (a placa, ou um
+/// falso nos testes). `None`: a CPU faz.
+type NaPlacaDoBloco<'f> =
+    dyn Fn(&[crate::acelerador::ContaDoBloco<'_>], &[&[f32]]) -> Option<Vec<Vec<Vec<f32>>>> + 'f;
+
 /// Corte de especialistas (arXiv 2609.04575): `(k1, k2)` empacotados; 0 = desligado.
 static CORTE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -85,6 +90,27 @@ fn quantos_pela_confianca(probs_ordenadas: &[f32], k: usize, k_min: usize, massa
 
 /// Pré-busca desligada (para medir quanto ela ganha, 68.6).
 static SEM_PREBUSCA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Leitura na placa desligada (para medir quanto ela ganha).
+static LEITURA_NA_PLACA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Contas de especialistas de blocos feitas na placa, e o total de contas de blocos.
+static BLOCO_NA_PLACA: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static BLOCO_TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Liga ou desliga, para o processo inteiro, a leitura de blocos na placa.
+pub fn leitura_na_placa_em(ligada: bool) {
+    LEITURA_NA_PLACA.store(ligada, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `(na placa, total)`: contas de especialistas de blocos feitas na placa e o total.
+pub fn especialistas_do_bloco_na_placa() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (BLOCO_NA_PLACA.load(Relaxed), BLOCO_TOTAL.load(Relaxed))
+}
+
+/// Quantas palavras um bloco precisa para valer a pena subir para a placa.
+const PALAVRAS_PARA_A_PLACA: usize = 32;
 
 /// Liga ou desliga, para o processo inteiro, a pré-busca dos especialistas
 /// da camada seguinte. Não muda resultado, só o tempo; vem ligada.
@@ -836,6 +862,21 @@ impl CamadaMoeQ4k {
         xs: &[&[f32]],
         tarefas: usize,
     ) -> Result<Vec<Vec<f32>>, ErroPassada> {
+        // Bloco de leitura (mais palavras que tarefas) grande, com a chave ligada.
+        let bloco = xs.len() >= tarefas.max(PALAVRAS_PARA_A_PLACA);
+        if bloco && LEITURA_NA_PLACA.load(Relaxed) {
+            self.aplicar_lote_com_placa(xs, tarefas, &crate::acelerador::especialistas_do_bloco)
+        } else {
+            self.aplicar_lote_com_placa(xs, tarefas, &|_, _| None)
+        }
+    }
+
+    pub(crate) fn aplicar_lote_com_placa(
+        &self,
+        xs: &[&[f32]],
+        tarefas: usize,
+        na_placa: &NaPlacaDoBloco<'_>,
+    ) -> Result<Vec<Vec<f32>>, ErroPassada> {
         // Com poucas palavras, divide a conta de cada uma; com muitas, as palavras.
         let na_fila = xs.len() < tarefas;
         let (por_palavra, na_conta) = if na_fila { (1, tarefas) } else { (tarefas, 1) };
@@ -892,7 +933,7 @@ impl CamadaMoeQ4k {
                 somas_da_placa(p.as_ref(), &refs, &escolhas)
             })
         });
-        let parciais = self.parciais(xs, &tokens_de, tarefas);
+        let parciais = self.parciais(xs, &tokens_de, tarefas, na_placa);
         // Sem resposta da placa, a CPU refaz os dela.
         let da_placa = tarefa
             .and_then(|t| t.recv().ok())
@@ -951,6 +992,7 @@ impl CamadaMoeQ4k {
         xs: &[&[f32]],
         tokens_de: &[Vec<usize>],
         tarefas: usize,
+        na_placa: &NaPlacaDoBloco<'_>,
     ) -> Result<Vec<Vec<Vec<f32>>>, ErroPassada> {
         let n = self.especialistas.quantos();
         let (mut prontos, faltam): (Vec<usize>, Vec<usize>) = (0..tokens_de.len())
@@ -962,18 +1004,59 @@ impl CamadaMoeQ4k {
         let mut calcular = |indices: &[usize]| -> Result<(), ErroPassada> {
             let entradas =
                 |i: usize| -> Vec<&[f32]> { tokens_de[i].iter().map(|&t| xs[t]).collect() };
-            let saidas = paralelo::por_indice(indices.len(), tarefas, |j| {
-                let i = indices[j];
-                if i == n {
-                    self.compartilhado.aplicar_lote(&entradas(i))
-                } else {
-                    self.especialistas
-                        .especialista(i)?
-                        .aplicar_lote(&entradas(i))
+            // O compartilhado fica na CPU; os especialistas em blocos vão juntos para a placa,
+            // e o que ela não fizer a CPU faz. Cada especialista é pedido à fonte uma vez.
+            let mut pegos = Vec::with_capacity(indices.len());
+            for &i in indices.iter().filter(|&&i| i != n) {
+                pegos.push((i, self.especialistas.especialista(i)?));
+            }
+            let contas: Vec<crate::acelerador::ContaDoBloco<'_>> = pegos
+                .iter()
+                .filter_map(|(i, esp)| {
+                    Some(crate::acelerador::ContaDoBloco {
+                        pesos: esp.matrizes()?,
+                        palavras: &tokens_de[*i],
+                    })
+                })
+                .collect();
+            // Todos em blocos, ou a CPU faz todos (a ordem de `pegos` é a de `contas`).
+            let feitas = if contas.is_empty() || contas.len() != pegos.len() {
+                None
+            } else {
+                BLOCO_TOTAL.fetch_add(contas.len() as u64, Relaxed);
+                na_placa(&contas, xs).filter(|saidas| {
+                    saidas.len() == contas.len()
+                        && saidas
+                            .iter()
+                            .zip(&contas)
+                            .all(|(s, c)| s.len() == c.palavras.len())
+                })
+            };
+            drop(contas);
+            let na_cpu: Vec<(usize, Option<Arc<EspecialistaQ4k>>)> = match feitas {
+                Some(saidas) => {
+                    BLOCO_NA_PLACA.fetch_add(pegos.len() as u64, Relaxed);
+                    for ((i, _), saida) in pegos.iter().zip(saidas) {
+                        parciais[*i] = saida;
+                    }
+                    Vec::new()
                 }
-            })?;
-            for (&i, saida) in indices.iter().zip(saidas) {
-                parciais[i] = saida;
+                None => pegos.into_iter().map(|(i, e)| (i, Some(e))).collect(),
+            };
+            let na_cpu: Vec<(usize, Option<Arc<EspecialistaQ4k>>)> = indices
+                .iter()
+                .filter(|&&i| i == n)
+                .map(|&i| (i, None))
+                .chain(na_cpu)
+                .collect();
+            if !na_cpu.is_empty() {
+                let saidas = paralelo::por_indice(na_cpu.len(), tarefas, |j| match &na_cpu[j] {
+                    (i, Some(esp)) => esp.aplicar_lote(&entradas(*i)),
+                    (i, None) => self.compartilhado.aplicar_lote(&entradas(*i)),
+                })?;
+                for ((i, _), saida) in na_cpu.iter().zip(saidas) {
+                    parciais[*i] = saida;
+                }
             }
             Ok(())
         };
@@ -1491,6 +1574,75 @@ mod testes {
             q8_0(64, 32, &mut s),
         )
         .is_err());
+    }
+
+    #[test]
+    fn bloco_de_leitura_vai_para_a_placa_e_sem_ela_a_cpu_refaz() {
+        // Especialistas em blocos (Q8_0), como os do GGUF: só eles vão para a placa.
+        let mut semente = 0x2468_ace0_1357_9bdf_u64;
+        let mut lcg = Lcg::novo(0x5eed_4321);
+        let mut em_blocos = || {
+            EspecialistaQ4k::de_lineares(
+                q8_0(INTERNO, DIM, &mut semente),
+                q8_0(INTERNO, DIM, &mut semente),
+                q8_0(DIM, INTERNO, &mut semente),
+            )
+            .unwrap()
+        };
+        let especialistas = (0..N_ESPECIALISTAS).map(|_| em_blocos()).collect();
+        let compartilhado = em_blocos();
+        let camada = CamadaMoeQ4k::nova(
+            matriz(&mut lcg, N_ESPECIALISTAS, DIM),
+            especialistas,
+            K,
+            compartilhado,
+            matriz(&mut lcg, 1, DIM),
+            DIM,
+        )
+        .unwrap();
+        let xs: Vec<Vec<f32>> = (0..40)
+            .map(|_| (0..DIM).map(|_| lcg.proximo() / 4.0).collect())
+            .collect();
+        let refs: Vec<&[f32]> = xs.iter().map(Vec::as_slice).collect();
+        let cpu = camada.aplicar_lote_com(&refs, 1).unwrap();
+        // A "placa" falsa faz a mesma conta na CPU, matriz por matriz.
+        let chamadas = std::cell::Cell::new(0usize);
+        let contas_vistas = std::cell::Cell::new(0usize);
+        let falsa = |contas: &[crate::acelerador::ContaDoBloco<'_>], xs: &[&[f32]]| {
+            chamadas.set(chamadas.get() + 1);
+            contas_vistas.set(contas_vistas.get() + contas.len());
+            let uma = |c: &crate::acelerador::ContaDoBloco<'_>, x: &[f32]| {
+                let porta = c.pesos[0].matvec(x).ok()?;
+                let cima = c.pesos[1].matvec(x).ok()?;
+                let a: Vec<f32> = porta
+                    .iter()
+                    .zip(&cima)
+                    .map(|(&g, &u)| g / (1.0 + (-g).exp()) * u)
+                    .collect();
+                c.pesos[2].matvec(&a).ok()
+            };
+            contas
+                .iter()
+                .map(|c| c.palavras.iter().map(|&t| uma(c, xs[t])).collect())
+                .collect()
+        };
+        let na_placa = camada.aplicar_lote_com_placa(&refs, 1, &falsa).unwrap();
+        assert!(chamadas.get() > 0);
+        // Todo especialista escolhido foi para a placa, e o compartilhado não.
+        let usados: std::collections::BTreeSet<usize> = refs
+            .iter()
+            .flat_map(|x| camada.escolher(x).unwrap().into_iter().map(|(i, _)| i))
+            .collect();
+        assert_eq!(contas_vistas.get(), usados.len());
+        for (a, b) in cpu.iter().zip(&na_placa) {
+            assert!(erro_relativo(a, b) < 1e-4, "{}", erro_relativo(a, b));
+        }
+        // Placa que falha: a CPU refaz, igual bit a bit.
+        let falha = |_: &[crate::acelerador::ContaDoBloco<'_>], _: &[&[f32]]| None;
+        assert_eq!(
+            camada.aplicar_lote_com_placa(&refs, 1, &falha).unwrap(),
+            cpu
+        );
     }
 
     #[test]
