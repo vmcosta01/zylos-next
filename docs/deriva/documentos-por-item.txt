@@ -1202,6 +1202,17 @@ F39.108 runbooks/rb-zylos-documentos.md
 93.22 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
 93.23 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
 93.24 pendente # já está em docs/agente.md; trocar pelo caminho quando a F93 entrar no TRACKRECORD
+93.25 runbooks/rb-zylos-multimodal.md
+93.26 runbooks/rb-zylos-multimodal.md
+93.27 runbooks/rb-zylos-multimodal.md
+93.28 runbooks/rb-zylos-multimodal.md
+93.29 runbooks/rb-zylos-multimodal.md
+93.30 runbooks/rb-zylos-multimodal.md
+93.31 runbooks/rb-zylos-multimodal.md
+93.32 runbooks/rb-zylos-multimodal.md
+93.33 runbooks/rb-zylos-multimodal.md
+93.34 runbooks/rb-zylos-multimodal.md
+93.35 runbooks/rb-zylos-multimodal.md
 92.4 runbooks/rb-zylos-mapa-codigo.md
 92.5 runbooks/rb-zylos-mapa-codigo.md
 92.6 runbooks/rb-paginas-do-cerebro.md
@@ -1249,3 +1260,7 @@ F39.108 runbooks/rb-zylos-documentos.md
 100.3 runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
 100.4 runbooks/sentinel-aiops.md, playbooks/pop-zylos-doente.md
 100.5 runbooks/sentinel-aiops.md
+101.1 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
+101.2 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
+101.3 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
+101.4 pendente # documento da F101 por escrever; hoje só em DECISIONS.md e no guia de IA
