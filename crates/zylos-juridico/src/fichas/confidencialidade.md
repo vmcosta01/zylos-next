@@ -16,7 +16,7 @@ nomes: acordo de confidencialidade | nda | termo de confidencialidade | termo de
 - art. 416 do Código Civil: indenização acima da multa só se o contrato disser
 - art. 422 do Código Civil: boa-fé também antes de fechar negócio
 - art. 46 da Lei 13.709/2018: medidas de segurança para dados pessoais
-- art. 63 do CPC: foro com ligação com as partes ou com a obrigação
+- art. 63 do CPC: As partes podem modificar a competência em razão do valor e do território, elegendo foro onde será proposta ação oriunda de direitos e obrigações
 ## Estrutura
 - Partes e finalidade
 - O que é confidencial

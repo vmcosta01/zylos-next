@@ -16,11 +16,11 @@ nomes: oposicao | oposicao ao processo | oposicao de terceiro
 - Prazo funcional
 - Pedidos
 ## Artigos
-- art. 682 do CPC: oposição e direito próprio do terceiro
-- art. 683 do CPC: requisitos da oposição
-- art. 684 do CPC: reunião e julgamento da oposição
-- art. 685 do CPC: julgamento da oposição
-- art. 686 do CPC: efeitos da oposição
+- art. 682 do CPC: Quem pretender, no todo ou em parte, a coisa ou o direito sobre que controvertem autor e réu poderá, até ser proferida a sentença, oferecer oposição contra ambos
+- art. 683 do CPC: O opoente deduzirá o pedido em observação aos requisitos exigidos para propositura da ação
+- art. 684 do CPC: Se um dos opostos reconhecer a procedência do pedido, contra o outro prosseguirá o opoente
+- art. 685 do CPC: Admitido o processamento, a oposição será apensada aos autos e tramitará simultaneamente à ação originária, sendo ambas julgadas pela mesma sentença
+- art. 686 do CPC: Cabendo ao juiz decidir simultaneamente a ação originária e a oposição, desta conhecerá em primeiro lugar
 ## Estrutura
 - Processo e objeto
 - Direito próprio

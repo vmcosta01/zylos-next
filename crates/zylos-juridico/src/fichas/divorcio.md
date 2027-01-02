@@ -16,12 +16,12 @@ nomes: divorcio | peticao de divorcio | divorcio em cartorio | escritura de divo
 - art. 1.579 do Código Civil: o divórcio não muda os direitos e deveres com os filhos
 - art. 1.581 do Código Civil: divórcio pode sair antes da partilha
 - art. 1.582 do Código Civil: só os cônjuges pedem
-- art. 693 do CPC: ações de família sem acordo
-- art. 694 do CPC: esforço de acordo, com mediação
-- art. 695 do CPC: a citação vai sem cópia da petição
-- art. 731 do CPC: o que a petição consensual tem de trazer
-- art. 733 do CPC: escritura em cartório
-- art. 53 do CPC: onde propor
+- art. 693 do CPC: As normas deste Capítulo aplicam-se aos processos contenciosos de divórcio, separação, reconhecimento e extinção de união estável, guarda, visitação e filiação
+- art. 694 do CPC: Nas ações de família, todos os esforços serão empreendidos para a solução consensual da controvérsia, devendo o juiz dispor do auxílio de profissionais de outras áreas de conhecimento para a mediação e conciliação
+- art. 695 do CPC: Recebida a petição inicial e, se for o caso, tomadas as providências referentes à tutela provisória, o juiz ordenará a citação do réu para comparecer à audiência de mediação e conciliação, observado o disposto no art. 694
+- art. 731 do CPC: A homologação do divórcio ou da separação consensuais, observados os requisitos legais, poderá ser requerida em petição assinada por ambos os cônjuges, da qual constarão: I - as disposições relativas à descrição e à partilha dos bens comuns; II - as disposições relativas à pensão alimentícia entre [...]
+- art. 733 do CPC: O divórcio consensual, a separação consensual e a extinção consensual de união estável, não havendo nascituro ou filhos incapazes e observados os requisitos legais, poderão ser realizados por escritura pública, da qual constarão as disposições de que trata o art. 731
+- art. 53 do CPC: É competente o foro: I - para a ação de divórcio, separação, anulação de casamento e reconhecimento ou dissolução de união estável: a) de domicílio do guardião de filho incapaz; b) do último domicílio do casal, caso não haja filho incapaz; c) de domicílio do réu, se nenhuma das partes residir no [...]
 ## Estrutura
 - Qualificação e casamento: data, regime e pacto
 - Fim da vida em comum, só o fato e a data

@@ -16,7 +16,7 @@ nomes: guarda dos filhos | acordo de guarda | regulamentacao de convivencia | re
 - art. 1.586 do Código Civil: por motivo grave o juiz decide de outro modo
 - art. 1.589 do Código Civil: convivência de quem não tem a guarda e dos avós
 - art. 1.634 do Código Civil: o que cabe aos dois pais, qualquer que seja a guarda
-- art. 699-A do CPC: o juiz pergunta sobre risco de violência antes da conciliação
+- art. 699-A do CPC: Nas ações de guarda, antes de iniciada a audiência de mediação e conciliação de que trata o art. 695 deste Código, o juiz indagará às partes e ao Ministério Público se há risco de violência doméstica ou familiar, fixando o prazo de 5 (cinco) dias para a apresentação de prova ou de indícios [...]
 - art. 2º da Lei 12.318/2010: o que é alienação parental
 - art. 6º da Lei 12.318/2010: o que o juiz pode fazer
 ## Estrutura

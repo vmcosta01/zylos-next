@@ -14,12 +14,12 @@ nomes: agravo interno | agravo regimental
 - Erro ou distinção confirmada
 - Pedido e risco de multa
 ## Artigos
-- art. 994 do CPC: regra geral do agravo interno
-- art. 995 do CPC: regra geral do agravo interno
-- art. 1000 do CPC: regra geral do agravo interno
-- art. 1002 do CPC: regra geral do agravo interno
-- art. 1003 do CPC: regra geral do agravo interno
-- art. 1021 do CPC: regra específica do agravo interno
+- art. 994 do CPC: São cabíveis os seguintes recursos: I - apelação; II - agravo de instrumento; III - agravo interno; IV - embargos de declaração; V - recurso ordinário; VI - recurso especial; VII - recurso extraordinário; VIII - agravo em recurso especial ou extraordinário; IX - embargos de divergência
+- art. 995 do CPC: Os recursos não impedem a eficácia da decisão, salvo disposição legal ou decisão judicial em sentido diverso
+- art. 1000 do CPC: A parte que aceitar expressa ou tacitamente a decisão não poderá recorrer
+- art. 1002 do CPC: A decisão pode ser impugnada no todo ou em parte
+- art. 1003 do CPC: O prazo para interposição de recurso conta-se da data em que os advogados, a sociedade de advogados, a Advocacia Pública, a Defensoria Pública ou o Ministério Público são intimados da decisão
+- art. 1021 do CPC: Contra decisão proferida pelo relator caberá agravo interno para o respectivo órgão colegiado, observadas, quanto ao processamento, as regras do regimento interno do tribunal
 ## Estrutura
 - Cabimento e tempestividade condicionados
 - Síntese da decisão

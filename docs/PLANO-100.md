@@ -2883,3 +2883,17 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F113. Precedentes do CNJ (aprovada pelo Victor em 2027-01-02, 5 itens, ~12 dias)
+
+O Pangea/BNP é o banco público de precedentes do CNJ: súmulas, repercussão geral, repetitivos, IRDR e IAC de todos os tribunais, sem login. O estudo achou um defeito nos guias de peça (82.4): em 43 deles a descrição de artigos do CPC estava no número errado, como a decadência da rescisória no art. 967. Só o tema jurídico vai ao CNJ, nunca nome de cliente nem número de processo.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 113.1 | **Guias com o texto da lei.** Cada artigo do CPC citado nos guias traz o texto oficial, e o guia de recurso especial cobra a relevância (art. 1.035-A, Lei 15.484/2026). Aceite: um teste reprova descrição diferente da lei, e a peça sem o tópico é apontada. | P0 | 1 |
+| 113.2 | **Buscar no Pangea pelo chat.** `juridico.precedentes` diz se o precedente ainda vale, se já tem tese e se é repetitivo ou relevância. Aceite: falha da consulta nunca vira "não há precedente". | P1 | 2 |
+| 113.3 | **Cópia no PC e busca pelo sentido.** Responde sem internet e mostra a data da cópia. Aceite: uma pergunta em português comum acha o Tema 1085 do STJ. | P1 | 3 |
+| 113.4 | **Conferir o precedente citado.** Cada tema, súmula, IRDR e IAC da peça existe, ainda vale e diz o que a peça afirma. Aceite: tema inexistente, súmula cancelada e tese trocada são apontados. | P0 | 3 |
+| 113.5 | **Aviso no Painel do dia.** Precedente novo ou mudado que toca um caso aparece no painel. Aceite: um caso fictício recebe o aviso uma vez só. | P2 | 3 |
+
+**Ordem.** 113.1, 113.2, 113.3, 113.4 e 113.5.

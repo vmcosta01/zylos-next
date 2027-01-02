@@ -18,11 +18,11 @@ nomes: regulacao de avaria grossa | regulacao de avaria | avaria grossa
 - Divergências
 - Prazos e pedidos
 ## Artigos
-- art. 707 do CPC: regulação de avaria grossa
-- art. 708 do CPC: instauração e regulador
-- art. 709 do CPC: documentos e garantias
-- art. 710 do CPC: impugnação do regulamento
-- art. 711 do CPC: homologação ou correção
+- art. 707 do CPC: Quando inexistir consenso acerca da nomeação de um regulador de avarias, o juiz de direito da comarca do primeiro porto onde o navio houver chegado, provocado por qualquer parte interessada, nomeará um de notório conhecimento
+- art. 708 do CPC: O regulador declarará justificadamente se os danos são passíveis de rateio na forma de avaria grossa e exigirá das partes envolvidas a apresentação de garantias idôneas para que possam ser liberadas as cargas aos consignatários
+- art. 709 do CPC: As partes deverão apresentar nos autos os documentos necessários à regulação da avaria grossa em prazo razoável a ser fixado pelo regulador
+- art. 710 do CPC: O regulador apresentará o regulamento da avaria grossa no prazo de até 12 (doze) meses, contado da data da entrega dos documentos nos autos pelas partes, podendo o prazo ser estendido a critério do juiz
+- art. 711 do CPC: Aplicam-se ao regulador de avarias os arts. 156 a 158, no que couber
 ## Estrutura
 - Evento e interessados
 - Instauração

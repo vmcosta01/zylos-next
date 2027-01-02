@@ -20,7 +20,7 @@ nomes: partilha de bens do casal | partilha de bens | partilha de divorcio | aco
 - art. 1.725 do Código Civil: união estável segue a comunhão parcial, salvo contrato
 - art. 1.027 do Código Civil: o ex-cônjuge do sócio não entra na sociedade
 - art. 1.581 do Código Civil: a partilha pode vir depois do divórcio
-- art. 731, parágrafo único, do CPC: sem acordo, a partilha segue depois da homologação
+- art. 731, parágrafo único, do CPC: Se os cônjuges não acordarem sobre a partilha dos bens, far-se-á esta depois de homologado o divórcio, na forma estabelecida nos arts. 647 a 658
 ## Estrutura
 - Regime e período da comunhão
 - Lista de bens comuns, com valor, data e prova
