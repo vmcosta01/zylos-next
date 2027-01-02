@@ -43,7 +43,7 @@ Portadas do Hermes Agent em 01/12/2026 (`AppData/Local/hermes/skills/software-de
 
 | Skill | O que faz |
 |-------|-----------|
-| [pecas-3d](pecas-3d/SKILL.md) | Escolhe entre Blender e Sculta e evita peça aberta ou partida; modelo para jogo e física Jolt no Godot. |
+| [pecas-3d](pecas-3d/SKILL.md) | Personagem para jogo que já anda, peça no Blender ou no Sculta sem ficar aberta ou partida, e física Jolt no Godot. |
 | [jogos-godot](jogos-godot/SKILL.md) | Jogo no Godot que abre de primeira, jogado antes de entregar e melhorado em passadas. |
 | [sculta](sculta/SKILL.md) | A linguagem do Sculta para `sculta.criar`: regras, limites e receitas. |
 | [finance-csv](finance-csv/skill.json) | Lê extratos CSV, classifica e gera relatório (tem código Python). |

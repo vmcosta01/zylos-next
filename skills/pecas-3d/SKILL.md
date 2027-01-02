@@ -1,10 +1,10 @@
 ---
 name: pecas-3d
-version: "1.0.0"
+version: "1.1.0"
 author: zylos
 origem: medições do zylos com modelos escrevendo peças (F93.25)
 license: MIT
-description: "Peça 3D com medida, impressão 3D ou modelo para jogo: escolhe entre Blender e Sculta e evita os erros que deixam a peça aberta ou partida."
+description: "Peça 3D com medida, impressão 3D, modelo ou personagem para jogo: escolhe a ferramenta e evita os erros que deixam a peça aberta ou partida."
 metadata:
   zylos:
     tags: [blender, 3d, impressao, stl, glb, godot, f93]
@@ -14,12 +14,31 @@ metadata:
 
 ## Quando usar
 
-Antes de `blender.criar`, `sculta.criar`, `blender.compactar` ou de um jogo 3D em `godot.rodar`.
+Antes de `personagem.criar`, `blender.criar`, `sculta.criar`, `blender.compactar` ou de um jogo 3D em `godot.rodar`.
 
 ## Qual programa
 
-- **Blender** (`blender.criar`): imagem realista, cenário, personagem, animação e formas livres.
+- **Personagem** (`personagem.criar`): pessoa ou bicho de quatro patas que se mexe num jogo. Não pede programa instalado.
+- **Blender** (`blender.criar`): imagem realista, cenário, animação e formas livres, como dragão, robô ou ave.
 - **Sculta** (`sculta.criar`): peça com medidas para impressão 3D (.stl, .3mf) ou engenharia (.step). Leia a skill `sculta` antes. Se ele não estiver instalado, use o Blender; só o .step fica sem saída.
+
+## Personagem para jogo
+
+1. Traduza o pedido para a `ficha`: `cabecas` de 3 a 4 dá desenho animado, 5 a 6 dá criança ou estilizado, 7 a 8 dá adulto realista. O que faltar na ficha usa o padrão.
+2. Há um desenho? Passe em `referencia`: pessoa inteira, de frente, em pé, sozinha e com fundo liso. Na `ficha`, ponha só o que a pessoa disse; o resto sai do desenho. Roupa branca sem contorno em fundo branco se perde: nesse caso, informe a cor.
+3. Olhe a foto que volta e compare com o pedido. A conferência acha defeito de montagem, e não gosto.
+4. Não há chapéu, óculos, barba, rabo de roupa nem rosto sob medida. Conte isso à pessoa, ou faça o acessório em outra ferramenta.
+
+No Godot, o .glb entra na pasta do jogo e toca assim:
+
+```gdscript
+var heroi = load("res://heroi.glb").instantiate()
+add_child(heroi)
+var anim: AnimationPlayer = heroi.find_child("AnimationPlayer", true, false)
+anim.play("parado", 0.2)   # parado, andar, correr, pular; 0.2 s de passagem entre eles
+```
+
+O personagem olha para +Z e pisa em y = 0. O movimento não sai do lugar: quem anda é o `CharacterBody3D`. Numa velocidade diferente do passo, acerte `anim.speed_scale` para o pé não escorregar. O pulo também sobe no próprio movimento: não some os dois.
 
 ## Peça única no Blender
 

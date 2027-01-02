@@ -1,5 +1,5 @@
 # Runbook: imagem, vídeo, voz, OCR, checagens de material (zylos)
-**Versão:** 1.0.0 · **Data:** 2026-12-25 · **Pacotes:** `crates/zylos-rag`, `crates/zylos-ferramentas`
+**Versão:** 1.0.0 · **Data:** 2026-12-25 · **Pacotes:** `crates/zylos-rag`, `crates/zylos-ferramentas`, `crates/zylos-personagem`
 
 ## 1. O que é
 
@@ -95,6 +95,7 @@ nem para transcrição de vídeo.
 | 93.26 | `godot.rodar` com `foto` mostra a tela do jogo (só no Windows) e avisa quando falta o Jolt | `crates/zylos-ferramentas/src/criacao/godot.rs` |
 | 93.27 | `blender.compactar`: .glb menor para a web, ou com menos triângulos para o Godot | `crates/zylos-ferramentas/src/criacao/compactar.rs` |
 | 93.28 | `sculta.criar`: peça exata em .stl, .3mf, .step, .glb ou .obj | `crates/zylos-ferramentas/src/criacao/sculta.rs`; skill `skills/sculta` |
+| 112.1 a 112.5 | `personagem.criar`: pessoa ou bicho em .glb, com roupa, esqueleto, movimentos, conferência e comparação com um desenho. Se a conferência apontar defeito, mude a ficha e gere com outro nome | `crates/zylos-personagem`, `crates/zylos-ferramentas/src/criacao/personagem.rs`; skill `skills/pecas-3d` |
 | 93.29 | `godot.rodar` com `jogadas`: aperta as teclas e confere o resultado de cada passo | `crates/zylos-ferramentas/src/criacao/jogadas.rs`, `jogadas.gd` |
 | 93.30 | `godot.rodar` examina roteiros, cenas, arquivos citados, câmera e luz antes de rodar | `crates/zylos-ferramentas/src/criacao/exame.rs`, `exame.gd` |
 | 93.31 | Guia para o bot fazer jogos que abrem de primeira | skill `skills/jogos-godot` |

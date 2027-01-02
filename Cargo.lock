@@ -19339,6 +19339,7 @@ dependencies = [
  "zylos-migracoes",
  "zylos-pdf",
  "zylos-pensar",
+ "zylos-personagem",
  "zylos-planilha",
  "zylos-posse",
  "zylos-processos",
@@ -19925,6 +19926,15 @@ dependencies = [
  "uuid",
  "zylos-egress",
  "zylos-modelo-falso",
+]
+
+[[package]]
+name = "zylos-personagem"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

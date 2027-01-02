@@ -14,7 +14,7 @@ metadata:
 
 ## Quando usar
 
-Antes de escrever ou mudar um jogo para `godot.rodar`. Se o jogo for 3D, leia também `pecas-3d`: modelos e física Jolt.
+Antes de escrever ou mudar um jogo para `godot.rodar`. Se o jogo for 3D, leia também `pecas-3d`: personagem que anda, modelos e física Jolt.
 
 ## O projeto que abre de primeira
 

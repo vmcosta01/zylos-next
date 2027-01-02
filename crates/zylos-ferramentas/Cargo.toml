@@ -72,6 +72,8 @@ zylos-sandbox = { workspace = true, optional = true }
 zylos-medicao = { workspace = true, optional = true }
 zylos-risco-comando = { workspace = true, optional = true }
 zylos-evidence-ledger = { workspace = true, optional = true }
+# F112: o personagem 3D pronto para jogo.
+zylos-personagem = { workspace = true, optional = true }
 png = { version = "0.18", optional = true }
 # Acha as fontes do computador para o Word virar PDF com a letra certa (F94.2).
 fontdb = { version = "0.24", optional = true }
@@ -99,7 +101,7 @@ windows-sys = { version = "0.59", features = [
 
 [features]
 # codigo.executar (Docker, Podman, WASM, WSL), codigo.executar_wasm. Puxa o zylos-sandbox.
-codigo = ["dep:zylos-sandbox", "dep:zylos-medicao", "dep:zylos-risco-comando", "dep:zylos-evidence-ledger", "dep:png", "dep:fontdb"]
+codigo = ["dep:zylos-sandbox", "dep:zylos-medicao", "dep:zylos-personagem", "dep:zylos-risco-comando", "dep:zylos-evidence-ledger", "dep:png", "dep:fontdb"]
 memoria = ["dep:zylos-memory-system", "dep:zylos-rag", "dep:zylos-tokens"]
 navegador = ["dep:zylos-browser", "dep:zylos-extensao-nucleo"]
 # mobile.*: lê o texto da captura quando o alvo não está na árvore (modelos em ZYLOS_OCR_MODELOS).
