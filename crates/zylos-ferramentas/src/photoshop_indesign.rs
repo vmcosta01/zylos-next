@@ -72,7 +72,9 @@ impl AbrirDesign {
              o arquivo.",
             esquema,
             Efeito::Leitura,
-        );
+        )
+        // 106.1: quem escreveu o documento é de fora; o texto dele é dado, não ordem.
+        .com_conteudo_externo();
         perfil.tempo_limite = Duration::from_secs(300);
         AbrirDesign { perfil }
     }

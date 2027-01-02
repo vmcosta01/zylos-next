@@ -145,10 +145,12 @@ impl FerramentaPlanilha {
         let schema = json!({
             "type": "object", "properties": props, "required": req, "additionalProperties": false
         });
-        FerramentaPlanilha {
-            perfil: Perfil::novo(nome, desc, schema, efeito),
-            tipo,
+        let mut perfil = Perfil::novo(nome, desc, schema, efeito);
+        if matches!(tipo, Tipo::Ler) {
+            // 106.1: a planilha pode ter vindo de um arquivo que outra pessoa mandou.
+            perfil = perfil.com_conteudo_externo();
         }
+        FerramentaPlanilha { perfil, tipo }
     }
 }
 

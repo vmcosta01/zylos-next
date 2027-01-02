@@ -34,6 +34,7 @@ use zylos_sandbox::executor_wasm::{self, Entrada, ExecutorWasm, OpcoesWasm};
 use zylos_sandbox::executor_wsl::ExecutorWsl;
 
 use crate::arquivos::{conteudo_mudou, retrato, Retrato};
+use crate::pacotes_comando::recusar_pacote_falso;
 use crate::{arquivos, corte, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Executores conhecidos, na ordem padrão. `wsl` só entra se pedido (pede aprovação).
@@ -638,6 +639,7 @@ impl Ferramenta for Executar {
         // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
         // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
         recusar_catastrofico(linguagem.nome(), &codigo, &raiz)?;
+        recusar_pacote_falso(linguagem.nome(), &codigo, &raiz).await?;
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)

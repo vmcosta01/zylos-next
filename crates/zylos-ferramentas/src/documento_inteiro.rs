@@ -252,8 +252,10 @@ impl FerramentaDocumento {
                 }),
             ),
         };
-        let perfil =
-            Perfil::novo(nome, descricao, esquema, Efeito::Leitura).com_tempo_limite(TEMPO_LIMITE);
+        // 106.1: quem escreveu o documento é de fora; o texto dele é dado, não ordem.
+        let perfil = Perfil::novo(nome, descricao, esquema, Efeito::Leitura)
+            .com_conteudo_externo()
+            .com_tempo_limite(TEMPO_LIMITE);
         Self { acao, perfil }
     }
 }

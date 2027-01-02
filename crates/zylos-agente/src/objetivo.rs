@@ -42,7 +42,7 @@ pub struct Evidencia {
     pub erro: bool,
     /// Começo do resultado (até 400 caracteres).
     pub resumo: String,
-    /// A ferramenta declara que traz conteúdo de fora (MCP): conta como ação, envio e web,
+    /// A ferramenta traz conteúdo de fora por outro processo (MCP): conta como ação, envio e web,
     /// qualquer que seja o efeito anunciado (desembaraço C1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub externo: bool,
@@ -150,7 +150,10 @@ pub fn evidencias(mensagens: &[Mensagem], ferramentas: &Registro) -> Vec<Evidenc
                         argumentos: c.argumentos.clone(),
                         erro: true,
                         resumo: "sem resultado".into(),
-                        externo: perfil.is_some_and(|p| p.capacidades.conteudo_externo),
+                        // Ler um documento de fora não é agir: só conta quem passa por outro processo.
+                        externo: perfil.is_some_and(|p| {
+                            p.capacidades.conteudo_externo && p.capacidades.outro_processo
+                        }),
                     });
                 }
             }

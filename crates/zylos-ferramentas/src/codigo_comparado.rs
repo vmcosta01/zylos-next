@@ -14,6 +14,7 @@ use zylos_sandbox::saida::MAX_GUARDADA;
 
 use crate::arquivos::{self, conteudo_mudou, retrato};
 use crate::codigo::{recusar_catastrofico, OpcoesCodigo};
+use crate::pacotes_comando::recusar_pacote_falso;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// O nome que o modelo vê.
@@ -82,6 +83,7 @@ impl Ferramenta for Comparar {
         let textos = [&a["original"], &a["codigo"]].map(|v| v.as_str().unwrap_or_default());
         for t in textos {
             recusar_catastrofico(linguagem.nome(), t, &raiz)?;
+            recusar_pacote_falso(linguagem.nome(), t, &raiz).await?;
         }
         let tempo = a["tempo_limite_s"].as_u64().unwrap_or(TEMPO_PADRAO_S);
         let tolerancia = a["tolerancia"].as_f64().unwrap_or(0.0);

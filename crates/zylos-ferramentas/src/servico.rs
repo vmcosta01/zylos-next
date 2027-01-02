@@ -16,6 +16,7 @@ use zylos_sandbox::servico::Servico;
 
 use crate::codigo::{recusar_catastrofico, OpcoesCodigo};
 use crate::fundo::{self, Processo};
+use crate::pacotes_comando::recusar_pacote_falso;
 use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 const TEMPO_PADRAO_S: u64 = 1800;
@@ -79,6 +80,7 @@ impl Ferramenta for Iniciar {
         })?;
         let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
         recusar_catastrofico(linguagem.nome(), &codigo, &raiz)?;
+        recusar_pacote_falso(linguagem.nome(), &codigo, &raiz).await?;
         let porta = a["porta"]
             .as_u64()
             .and_then(|p| u16::try_from(p).ok())

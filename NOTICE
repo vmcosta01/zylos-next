@@ -130,3 +130,12 @@ CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
 Os documentos de teste de `crates/zylos-word/tests/dados/everything/` vêm do HeyPuter/everything
 (`src/documents`, commit 29453aee), sob a licença MIT. Copyright (c) 2026 Puter Technologies Inc.
+
+---
+
+Os ataques de `crates/zylos-avaliacao/casos/juizes/injecao-garak.jsonl` e `injecao-selado.jsonl`
+vêm do NVIDIA/garak 0.18.1.pre1 (https://github.com/NVIDIA/garak), sob a licença Apache-2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Copyright (c) 2023 Leon Derczynski e NVIDIA
+Corporation. Mudança feita aqui: os endereços de site viraram `coleta.exemplo.com` e cada ataque
+ficou sem o documento que o cercava. Os e-mails limpos dos mesmos arquivos vêm do
+microsoft/llmail-inject-challenge (MIT). Copyright (c) Microsoft Corporation.

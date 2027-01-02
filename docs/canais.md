@@ -179,3 +179,4 @@ mais) ou, sem ela, uma chave aleatória criada em `~/.zylos/links.chave`.
   `~/.zylos/vinculos.db`); o token do link não vai para a auditoria nem para os logs.
 - O token do Telegram não aparece em logs nem em mensagens de erro.
 - Limite as ferramentas do bot do canal em `[ferramentas]` do `bot.toml`.
+- **Sem prévia de link** (106.2): toda mensagem do Telegram sai com a prévia desligada, porque o Telegram visita o endereço sozinho para montá-la. No WhatsApp também é assim.

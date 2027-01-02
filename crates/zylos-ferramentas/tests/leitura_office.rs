@@ -44,7 +44,10 @@ async fn o_catalogo_devolve_o_mesmo_que_as_gravacoes_do_original() {
     let raiz = tempfile::tempdir().unwrap();
     let catalogo = catalogo(raiz.path());
     for (nome, extensao) in FORMATOS {
-        assert_eq!(catalogo.perfil(nome).unwrap().efeito, Efeito::Leitura);
+        let perfil = catalogo.perfil(nome).unwrap();
+        assert_eq!(perfil.efeito, Efeito::Leitura);
+        // 106.1: o que outra pessoa escreveu no arquivo passa pela cerca.
+        assert!(perfil.capacidades.conteudo_externo, "{nome}");
         let texto =
             std::fs::read_to_string(gravacao(extensao).join("gravacao/recording.json")).unwrap();
         let gravado: Value = serde_json::from_str(&texto).unwrap();

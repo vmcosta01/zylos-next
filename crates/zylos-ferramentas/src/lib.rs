@@ -119,6 +119,8 @@ pub mod mobile;
 pub mod navegador;
 pub mod openapi;
 pub mod osv;
+#[cfg(feature = "codigo")]
+pub mod pacotes_comando;
 pub mod patch;
 pub mod pedido_web;
 pub mod planilha;

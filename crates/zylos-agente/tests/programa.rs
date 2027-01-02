@@ -223,6 +223,33 @@ fn passos_filhos(e: &Execucao) -> Vec<&Passo> {
         .collect()
 }
 
+/// 106.1: o documento lido por dentro do programa também chega cercado.
+#[tokio::test]
+async fn documento_lido_no_programa_vem_cercado() {
+    let (mut r, feitas) = registro();
+    r.registrar(Falsa {
+        perfil: Perfil::novo(
+            "documentos.eco",
+            "falsa",
+            json!({"type":"object","properties":{"texto":{"type":"string"}},"required":["texto"]}),
+            Efeito::Leitura,
+        )
+        .com_conteudo_externo(),
+        feitas,
+    })
+    .unwrap();
+    let codigo = json!([{"nome": "documentos.eco", "args": {"texto": "a"}}]).to_string();
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", &codigo), texto("pronto")]),
+        r,
+    )
+    .com_programas(Arc::new(ProgramasFalsos));
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    let (t, erro) = resultado(&e, "p1");
+    assert!(!erro, "{t}");
+    assert!(t.contains("conteudo_externo"), "{t}");
+}
+
 #[tokio::test]
 async fn chamadas_do_programa_viram_passos_filhos() {
     let (r, feitas) = registro();

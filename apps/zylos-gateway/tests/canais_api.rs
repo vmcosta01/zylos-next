@@ -140,6 +140,10 @@ async fn esperar_envio(tg: &FalsoTg, n: usize) -> Vec<Value> {
     for _ in 0..200 {
         let v = tg.enviadas.lock().unwrap().clone();
         if v.len() >= n {
+            // 106.2: nenhuma mensagem sai com prévia de link.
+            for m in &v {
+                assert_eq!(m["link_preview_options"]["is_disabled"], true, "{m}");
+            }
             return v;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
