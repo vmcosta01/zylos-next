@@ -2925,3 +2925,16 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+## F107. Peça e prazo com menos erro: o que veio do catálogo de skills (aprovada pelo Victor em 2027-01-02, 4 itens, ~9 dias)
+
+Vem da leitura de 67 skills jurídicas e de documentos, tiradas de um índice aberto com 179 mil, e de um teste com peças fictícias. Sem o texto da lei no pedido, 6 de 6 contestações disseram errado o que é o art. 341 do CPC e 5 de 6 embargos trocaram os incisos I e II do art. 1.022; com o texto, 0 de 4 erraram. O guia de escrita de petição não entra: no mesmo teste, ele piorou as peças.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 107.1 | **Publicações com final na OAB.** A API do DJEN compara o número como texto exato, e a letra aparece como "123456-A", "123456A" ou "123456/A", conforme o tribunal. O bot, o comando e o painel procuram o número puro e os finais A, B, E, N, O e S nas três grafias, além dos configurados, e o relatório diz o que só apareceu com final. Aceite: bot e painel acham as mesmas publicações, e uma contagem no PC do Victor mostra quantas ficavam de fora. | P0 | 2 |
+| 107.2 | **Texto da lei antes de escrever.** O bot recebe do acervo o texto dos artigos indicados antes de redigir a peça; sem o texto, ele diz. Aceite: em 20 peças fictícias, o erro sobre o que o artigo diz cai pelo menos pela metade. | P1 | 3 |
+| 107.3 | **O artigo diz mesmo isso?** Outro modelo compara a frase da peça com o texto do artigo, com o trecho literal, como a 78.4 faz com decisões. Aceite: pega pelo menos 8 de 10 trocas plantadas, com até 1 alarme falso em 10 frases certas. | P1 | 2 |
+| 107.4 | **Guia de desenho para apresentações.** Tirado do hugohe3/ppt-master (MIT, com crédito), entregue ao bot quando o pedido é de slides. Aceite: só fica se vencer a versão atual em comparação às cegas. | P2 | 2 |
+
+**Ordem.** 107.1, 107.2, 107.3 e 107.4.

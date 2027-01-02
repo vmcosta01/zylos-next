@@ -99,6 +99,8 @@ pub struct ProcessoGuardado {
 pub struct FontesGuardadas {
     /// A OAB da última consulta: a hora da consulta boa só vale para ela.
     pub djen_config: Option<Config>,
+    /// Os finais da OAB procurados: com um final novo, o período é lido de novo.
+    pub djen_finais: Vec<String>,
     pub djen_ultima_boa: Option<DateTime<Utc>>,
     pub djen_erro: Option<String>,
 }
@@ -175,13 +177,16 @@ impl Config {
 }
 
 impl FontesGuardadas {
-    /// O que se sabe do DJEN para esta OAB; se a última consulta foi de outra, nada.
+    /// O que se sabe do DJEN para esta OAB; se a última consulta foi de outra ou com menos
+    /// finais, nada.
     fn da_oab(self, c: &Config) -> Self {
-        if self.djen_config.as_ref() == Some(c) {
+        let finais = djen::finais(&c.sufixos);
+        if self.djen_config.as_ref() == Some(c) && self.djen_finais == finais {
             return self;
         }
         Self {
             djen_config: Some(c.clone()),
+            djen_finais: finais,
             ..Self::default()
         }
     }
@@ -248,7 +253,7 @@ impl Dia {
         let inicio = janela(hoje, ultima_boa);
         let consulta = djen::consultar(api, &c.sufixos, &c.oab, &c.uf, inicio, hoje);
         let comunicacoes = match tokio::time::timeout(TEMPO_DA_CONSULTA, consulta).await {
-            Ok(Ok(v)) => v,
+            Ok(Ok(v)) => v.itens,
             Ok(Err(e)) => return self.djen_falhou(c, format!("{e:#}")),
             Err(_) => return self.djen_falhou(c, "tempo esgotado".into()),
         };
@@ -265,6 +270,7 @@ impl Dia {
             );
             dados.fontes = FontesGuardadas {
                 djen_config: Some(c.clone()),
+                djen_finais: djen::finais(&c.sufixos),
                 djen_ultima_boa: Some(agora),
                 djen_erro: None,
             };

@@ -100,10 +100,14 @@ Efeito::Rede,
 pub struct Djen {
     oab: Option<String>,
     uf: Option<String>,
+    sufixos: Vec<String>,
 }
 impl Djen {
-    pub fn novo(oab: Option<String>, uf: Option<String>) -> Self {
-        Self { oab, uf }
+    /// `sufixos`: os finais da OAB configurada, separados por vírgula.
+    pub fn novo(oab: Option<String>, uf: Option<String>, sufixos: Option<String>) -> Self {
+        let sufixos = sufixos.unwrap_or_default();
+        let sufixos = sufixos.split(',').map(str::to_string).collect();
+        Self { oab, uf, sufixos }
     }
 }
 #[async_trait]
@@ -143,10 +147,16 @@ Efeito::Rede,
         };
         let janela = argumentos["janela_dias"].as_u64().map_or(2, |d| d as u32);
         let estado = pasta(ctx, &format!(".zylos/juridico/djen/{}-{}", oab, uf))?;
+        // Os finais configurados são só da OAB configurada.
+        let sufixos = if self.oab.as_deref() == Some(oab.as_str()) {
+            self.sufixos.clone()
+        } else {
+            Vec::new()
+        };
         let r = varrer(ArgsDjen {
             oab: Some(oab),
             uf: Some(uf),
-            sufixos: Vec::new(),
+            sufixos,
             janela_minima: janela,
             estado: Some(estado),
             feriados: None,

@@ -9,7 +9,7 @@ O zylos lê e cria documentos sem o Poppler, o Word, o PowerPoint ou o LibreOffi
 | 94.1 | `documentos.importar` e a leitura dos autos | lê PDF: texto, lugar de cada letra e figuras | `crates/zylos-pdf` |
 | 94.2 | `documentos.word_para_pdf` | faz o PDF de `.docx`, `.doc`, `.rtf` e `.odt` | `crates/zylos-ferramentas/src/word_pdf.rs` |
 | 94.3 | `documentos.tarjar_pdf` | apaga nome, número ou área de um PDF, numa cópia | `crates/zylos-ferramentas/src/tarja.rs` |
-| 94.4 | `documentos.criar_apresentacao` | grava um `.pptx` e mostra a imagem de cada slide | `crates/zylos-ferramentas/src/apresentacao.rs` |
+| 94.4 | `documentos.criar_apresentacao` | grava um `.pptx` e mostra a imagem de cada slide; num pedido de slides, o bot recebe antes o guia `apresentacao_guia.md` (F107.4) | `crates/zylos-ferramentas/src/apresentacao.rs` |
 | 94.5 | `documentos.importar` | lê `.doc`, `.rtf`, `.odt`, `.xls`, `.xlsb`, `.ods` e `.ppt` | `crates/zylos-ferramentas/src/antigos.rs` |
 | 94.6 | `documentos.abrir_design` e `documentos.importar` | lê Photoshop e InDesign: camadas, textos e imagem | `crates/zylos-ferramentas/src/photoshop_indesign.rs` |
 

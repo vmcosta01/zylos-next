@@ -21,7 +21,8 @@
 //!   acha cada citação de lei ou súmula e confere contra um acervo local de normas em JSONL.
 //!
 //! - ✅ **confirmada**: o artigo existe no acervo. Só isso: não prova que a frase ao redor diz o
-//!   que o artigo diz.
+//!   que o artigo diz. Isso é com [`frase_fiel`], por outro modelo; [`lei_citada`] dá o texto
+//!   do artigo a quem vai escrever.
 //! - 🔴 **inexistente**: a norma está no acervo, completa, e o artigo não existe nela.
 //! - ⚠️ **fora do corpus**: não dá para afirmar nem negar. Na dúvida, é sempre ⚠️.
 //!
@@ -65,6 +66,7 @@ pub mod extrair;
 pub mod feriados_municipais;
 pub mod feriados_tjes;
 pub mod fichas;
+pub mod frase_fiel;
 pub mod frentes;
 pub mod guarda;
 pub mod hashes;
@@ -73,6 +75,7 @@ pub mod impacto;
 pub mod importar;
 pub mod indice;
 pub mod indice_autos;
+pub mod lei_citada;
 pub mod limites_pje;
 pub mod mapa_autos;
 pub mod mni;

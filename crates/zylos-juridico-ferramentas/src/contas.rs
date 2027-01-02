@@ -1,23 +1,26 @@
 //! As ferramentas que só fazem conta ou leem o acervo local (F82.7): conferir citações, estimar o
-//! prazo de uma intimação, calcular prescrição e ler a ficha da peça. Nada sai da máquina.
+//! prazo de uma intimação, calcular prescrição e ler a ficha da peça. Só a comparação das
+//! frases com os artigos (F107.3) usa um modelo, o de apoio do próprio bot.
 
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::calendario_tjes::salvo;
 use crate::djen::pasta_padrao;
+use crate::leis::Leis;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde_json::{json, Value};
+use zylos_ferramentas::busca_sentido::Gasto;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_juridico::calendario::Calendario;
 use zylos_juridico::djen::prazo_do_teor;
+use zylos_juridico::frase_fiel::{self, Classe, Conferido};
 use zylos_juridico::prazo_teor::Origem;
 use zylos_juridico::prescricao::{calcular, relatorio, Fatos};
 use zylos_juridico::prescricao_regras::{regras, Prazo as PrazoRegra};
+use zylos_juridico::relatorio_texto;
 use zylos_juridico::verificar::verificar_na_data;
-use zylos_juridico::{relatorio_texto, Acervo};
 
 fn invalido(msg: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::ArgumentosInvalidos(msg.into())
@@ -32,38 +35,12 @@ fn data(a: &Value, campo: &str) -> Result<NaiveDate, ErroFerramenta> {
     })
 }
 
-/// `juridico.citacoes`. O acervo é carregado uma vez só, na primeira chamada.
-pub struct Citacoes {
-    acervo: Option<PathBuf>,
-    carregado: tokio::sync::OnceCell<Arc<Acervo>>,
-}
+/// `juridico.citacoes`.
+pub struct Citacoes(Arc<Leis>);
 impl Citacoes {
-    pub fn nova(acervo: Option<PathBuf>) -> Self {
-        Self {
-            acervo,
-            carregado: tokio::sync::OnceCell::new(),
-        }
+    pub fn nova(leis: Arc<Leis>) -> Self {
+        Self(leis)
     }
-    async fn obter(&self) -> Result<Arc<Acervo>, ErroFerramenta> {
-        let Some(pasta) = self.acervo.clone() else {
-            return Err(ErroFerramenta::falhou("Falta o acervo de leis: defina ZYLOS_CORPUS_LEIS. As citações NÃO foram conferidas."));
-        };
-        let carregar = || async {
-            let acervo = tokio::task::spawn_blocking(move || Acervo::carregar(&pasta)).await;
-            match acervo {
-                Ok(Ok(a)) => Ok(Arc::new(a)),
-                Ok(Err(e)) => Err(falha_do_acervo(&e)),
-                Err(e) => Err(falha_do_acervo(&e)),
-            }
-        };
-        self.carregado.get_or_try_init(carregar).await.cloned()
-    }
-}
-
-fn falha_do_acervo(e: &dyn std::fmt::Display) -> ErroFerramenta {
-    ErroFerramenta::falhou(format!(
-        "Não consegui ler o acervo de leis ({e}). As citações NÃO foram conferidas."
-    ))
 }
 
 #[async_trait]
@@ -73,7 +50,7 @@ impl Ferramenta for Citacoes {
         PERFIL.get_or_init(|| {
 Perfil::novo(
 "juridico.citacoes",
-"Confere citações de lei e súmula contra o acervo local. Use SEMPRE antes de entregar texto com lei, artigo ou súmula. Nunca mantenha citação 🔴.",
+"Confere citações de lei e súmula contra o acervo local e, quando o bot tem outro modelo para isso, se cada frase diz o que o artigo diz. Mande as frases inteiras, não só os artigos. Use SEMPRE antes de entregar texto com lei, artigo ou súmula. Nunca mantenha citação 🔴 e corrija a frase 🟠.",
 json!({
 "type": "object",
 "properties": {
@@ -84,28 +61,98 @@ json!({
 "additionalProperties": false
 }),
 Efeito::Leitura,
-).com_tempo_limite(Duration::from_secs(30))
+).com_tempo_limite(Duration::from_secs(240))
 })
     }
-    async fn executar(&self, argumentos: Value, _ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+    async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let texto = argumentos["texto"].as_str().unwrap_or_default().to_string();
         let ano = argumentos["ano_dos_fatos"]
             .as_i64()
             .and_then(|a| i32::try_from(a).ok());
-        let acervo = self.obter().await?;
-        let rel = tokio::task::spawn_blocking(move || verificar_na_data(&texto, &acervo, ano))
+        let acervo = self.0.obter().await.map_err(|e| {
+            ErroFerramenta::falhou(format!("{e} As citações NÃO foram conferidas."))
+        })?;
+        let conferir = move || {
+            let rel = verificar_na_data(&texto, &acervo, ano);
+            let pedidos = frase_fiel::pedidos(&texto, &rel, &acervo);
+            (rel, pedidos)
+        };
+        let (rel, pedidos) = tokio::task::spawn_blocking(conferir)
             .await
             .map_err(|e| ErroFerramenta::falhou(format!("Falha ao conferir citações: {e}")))?;
+        let frases = comparar_frases(pedidos, ctx).await;
         let a_conferir = rel.fora + rel.fora_da_vigencia + rel.nao_classificadas.len();
         let aviso = if rel.tem_inexistente() {
             "REPROVADO: há citação que não existe; corrija ou tire antes de entregar.\n\n"
+        } else if frases.trocas > 0 {
+            "ATENÇÃO: há frase que não diz o que o artigo diz; corrija antes de entregar.\n\n"
         } else if a_conferir > 0 {
             "ATENÇÃO: há citação a conferir na fonte.\n\n"
         } else {
             ""
         };
-        Ok(Saida::texto(format!("{aviso}{}", relatorio_texto(&rel)))
-            .com_dados(json!({"inexistentes": rel.inexistentes, "a_conferir": a_conferir})))
+        // O relatório das citações acaba na linha que prova que a saída não foi cortada.
+        let mut dados = json!({
+            "inexistentes": rel.inexistentes,
+            "a_conferir": a_conferir,
+            "frases_trocadas": frases.trocas,
+        });
+        frases.gasto.nos_dados(&mut dados);
+        let texto = format!("{aviso}{}{}", frases.texto, relatorio_texto(&rel));
+        Ok(Saida::texto(texto).com_dados(dados))
+    }
+}
+
+/// Frases comparadas numa chamada, no máximo.
+const MAX_FRASES: usize = 30;
+
+#[derive(Default)]
+struct Frases {
+    texto: String,
+    trocas: usize,
+    gasto: Gasto,
+}
+
+/// F107.3: outro modelo lê cada frase junto do artigo. Quem escreveu não confere a si mesmo.
+async fn comparar_frases(mut pedidos: Vec<frase_fiel::Pedido>, ctx: &Contexto) -> Frases {
+    if pedidos.is_empty() {
+        return Frases::default();
+    }
+    let outro = ctx
+        .apoio
+        .as_ref()
+        .filter(|a| Some(a.modelo()) != ctx.modelo.as_deref());
+    let Some(modelo) = outro else {
+        return Frases {
+            texto:
+                "As frases NÃO foram comparadas com o texto dos artigos: falta outro modelo para \
+                    conferir. Em `[modelos] resumo` do bot, ponha um que não seja o que escreve.\n\n"
+                    .into(),
+            ..Default::default()
+        };
+    };
+    let de_fora = pedidos.len().saturating_sub(MAX_FRASES);
+    pedidos.truncate(MAX_FRASES);
+    let perguntas: Vec<String> = pedidos.iter().map(frase_fiel::instrucao).collect();
+    let (respostas, gasto) = modelo
+        .perguntar(frase_fiel::SISTEMA, &perguntas, &ctx.cancelar)
+        .await;
+    let mut respostas = respostas.into_iter();
+    let itens: Vec<_> = pedidos
+        .into_iter()
+        .map(|p| {
+            let c = match respostas.next().flatten() {
+                Some(r) => frase_fiel::conferir(&p, &r),
+                None => Conferido::Recusado("o modelo não respondeu".into()),
+            };
+            (p, c)
+        })
+        .collect();
+    let trocada = |c: &Conferido| matches!(c, Conferido::Aceito(p) if p.classe != Classe::Fiel);
+    Frases {
+        trocas: itens.iter().filter(|(_, c)| trocada(c)).count(),
+        texto: format!("{}\n", frase_fiel::relatorio(&itens, de_fora)),
+        gasto,
     }
 }
 /// `juridico.prazo`.
@@ -221,7 +268,7 @@ Efeito::Leitura,
 }
 
 /// `juridico.ficha`.
-pub struct Ficha;
+pub struct Ficha(pub Arc<Leis>);
 #[async_trait]
 impl Ferramenta for Ficha {
     fn perfil(&self) -> &Perfil {
@@ -262,7 +309,9 @@ Efeito::Leitura,
             )));
         };
         let Some(peca) = a["peca"].as_str() else {
-            return Ok(Saida::texto(ficha.texto()));
+            let artigos = ficha.artigos.join("\n");
+            let lei = self.0.bloco(artigos).await.unwrap_or_default();
+            return Ok(Saida::texto(format!("{}\n\n{lei}", ficha.texto())));
         };
         let faltam = ficha.faltam(peca);
         Ok(Saida::texto(if faltam.is_empty() {

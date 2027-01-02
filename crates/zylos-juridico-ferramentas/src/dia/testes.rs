@@ -49,7 +49,11 @@ fn ok(itens: &[Value]) -> (u16, &'static str, String) {
 /// Responde cada pedido com o próximo da lista; a lista acabou, 500.
 async fn servidor(respostas: Vec<(u16, String)>) -> Api {
     let mut respostas = respostas.into_iter();
-    servidor_que(move |_| {
+    servidor_que(move |pedido| {
+        // A OAB com final ("123456-A") não traz nada e não gasta a lista.
+        if pedido.contains("numeroOab=123456") && !pedido.contains("numeroOab=123456&") {
+            return ok(&[]);
+        }
         let (status, corpo) = respostas.next().unwrap_or((500, String::new()));
         (status, "", corpo)
     })
@@ -153,6 +157,40 @@ async fn trocar_a_oab_nao_herda_a_consulta_da_outra() {
     assert!(!p.nada_a_fazer);
     assert_eq!(p.fontes[0].ultima_boa, None);
     assert!(dia.painel(agora(), Some(&config())).unwrap().nada_a_fazer);
+}
+
+#[tokio::test]
+async fn publicacao_com_final_na_oab_aparece_uma_vez() {
+    let api = servidor_que(|pedido| {
+        if pedido.contains("numeroOab=123456%2FA&") {
+            ok(&[publicacao(2)])
+        } else if pedido.contains("numeroOab=123456&") || pedido.contains("numeroOab=123456-O&") {
+            ok(&[publicacao(1)])
+        } else {
+            ok(&[])
+        }
+    })
+    .await;
+    let hoje = Local::now().date_naive();
+    let c = djen::consultar(&api, &[], "123456", "ES", hoje, hoje)
+        .await
+        .unwrap();
+    assert_eq!(c.itens.len(), 2);
+    assert_eq!(c.so_com_final, [("/A".to_string(), 1)]);
+}
+
+#[tokio::test]
+async fn consulta_boa_sem_os_finais_de_hoje_nao_vale() {
+    let casa = tempfile::tempdir().unwrap();
+    let dia = com_publicacoes(casa.path(), &[]).await;
+    guarda::mudar(&dia.pasta, |d| {
+        d.fontes.djen_finais.clear();
+        Ok(())
+    })
+    .unwrap();
+    let p = dia.painel(agora(), Some(&config())).unwrap();
+    assert!(!p.nada_a_fazer);
+    assert_eq!(p.fontes[0].ultima_boa, None);
 }
 
 #[test]

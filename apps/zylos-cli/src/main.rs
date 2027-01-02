@@ -833,7 +833,9 @@ async fn principal() -> Result<()> {
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Decisor(a) => decisor::rodar(a, cli.format == "json").await?,
         Commands::Contrato(a) => contrato::rodar(a)?,
-        Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Citacoes(a) => {
+            std::process::exit(citacoes::rodar(a, cli.format == "json").await?)
+        }
         Commands::Processo(a) => sair_com(processo::acompanhar(a).await?),
         Commands::Prescricao(a) => prescricao::rodar(a, cli.format == "json")?,
         Commands::Sustenta(a) => {

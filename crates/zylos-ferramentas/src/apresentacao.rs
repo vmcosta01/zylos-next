@@ -65,6 +65,31 @@ struct Aviso {
     comeco: String,
 }
 
+/// F107.4: o que decidir antes de montar os slides. Adaptado de hugohe3/ppt-master (MIT).
+const GUIA: &str = include_str!("apresentacao_guia.md");
+
+/// O pedido fala de uma apresentação a fazer?
+fn pede_slides(pedido: &str) -> bool {
+    let pedido = pedido.to_lowercase();
+    ["slide", "pptx", "powerpoint", "power point"]
+        .iter()
+        .any(|t| pedido.contains(t))
+        || ["apresentação", "apresentacao"].iter().any(|t| {
+            pedido.split(t).skip(1).any(|depois| {
+                // "apresentação da defesa" e "apresentação de documentos" são atos, não slides.
+                ![
+                    "da defesa",
+                    "de defesa",
+                    "de document",
+                    "dos document",
+                    "da contesta",
+                ]
+                .iter()
+                .any(|ato| depois.trim_start().starts_with(ato))
+            })
+        })
+}
+
 pub struct CriarApresentacao {
     perfil: Perfil,
 }
@@ -172,6 +197,10 @@ impl Ferramenta for CriarApresentacao {
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let pedido: Pedido = serde_json::from_value(a).map_err(|e| invalido(e.to_string()))?;
         criar(pedido, &arquivos::raiz(ctx)?, &ctx.cancelar).await
+    }
+
+    async fn ao_iniciar(&self, pedido: &str, _ctx: &Contexto) -> Option<String> {
+        pede_slides(pedido).then(|| GUIA.to_string())
     }
 }
 
@@ -282,6 +311,21 @@ mod testes {
         match &s.partes[0] {
             Parte::Texto { texto } => texto.clone(),
             outra => panic!("{outra:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn o_guia_chega_so_a_quem_pede_slides() {
+        let f = CriarApresentacao::nova();
+        let ctx = Contexto::default();
+        for sim in [
+            "Faça 5 slides sobre o piloto",
+            "Monte uma apresentação para a diretoria",
+        ] {
+            assert!(f.ao_iniciar(sim, &ctx).await.is_some(), "{sim}");
+        }
+        for nao in ["Prazo para apresentação da defesa", "Resuma o contrato"] {
+            assert!(f.ao_iniciar(nao, &ctx).await.is_none(), "{nao}");
         }
     }
 

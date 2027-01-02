@@ -256,3 +256,85 @@ async fn pje_sem_cofre_e_autos_sem_leitura_dizem_o_que_falta() {
         assert!(e.contains(campo), "{e}");
     }
 }
+
+/// Responde a cada frase o que o teste mandar e diz que é o modelo `nome`.
+struct Conferente(&'static str, &'static str);
+
+#[async_trait::async_trait]
+impl zylos_ferramentas::busca_sentido::ModeloDeApoio for Conferente {
+    fn modelo(&self) -> &str {
+        self.0
+    }
+    async fn perguntar(
+        &self,
+        _: &str,
+        pedidos: &[String],
+        _: &zylos_ferramentas::Cancelamento,
+    ) -> (Vec<Option<String>>, zylos_ferramentas::busca_sentido::Gasto) {
+        let respostas = pedidos.iter().map(|_| Some(self.1.to_string()));
+        (respostas.collect(), Default::default())
+    }
+}
+
+async fn citacoes_com(conferente: Conferente) -> String {
+    let (_d, r, mut ctx) = montar();
+    ctx.modelo = Some("escritor".into());
+    ctx.apoio = Some(std::sync::Arc::new(conferente));
+    let a = json!({"texto": "O prazo é de 30 dias (art. 335 do CPC)."});
+    chamar(&r, &ctx, "juridico.citacoes", a).await.unwrap()
+}
+
+#[tokio::test]
+async fn frase_que_troca_o_artigo_e_acusada_por_outro_modelo() {
+    let troca = r#"{"classe":"diferente","trecho":"Texto do art. 335.","motivo":"O artigo não fala em 30 dias."}"#;
+    let s = citacoes_com(Conferente("outro", troca)).await;
+    assert!(s.starts_with("ATENÇÃO") && s.contains('🟠'), "{s}");
+    assert!(s.trim_end().ends_with("fim-da-conferencia"), "{s}");
+    // Trecho que não está no artigo não vale como "fiel".
+    let inventado =
+        r#"{"classe":"fiel","trecho":"o prazo será de trinta dias","motivo":"Confere."}"#;
+    let s = citacoes_com(Conferente("outro", inventado)).await;
+    assert!(s.contains("não comparada") && s.contains("0 de 1"), "{s}");
+}
+
+#[tokio::test]
+async fn quem_escreveu_nao_confere_a_propria_frase() {
+    let fiel = r#"{"classe":"fiel","trecho":"Texto do art. 335.","motivo":"Confere."}"#;
+    let s = citacoes_com(Conferente("escritor", fiel)).await;
+    assert!(s.contains("NÃO foram comparadas"), "{s}");
+}
+
+#[tokio::test]
+async fn o_texto_da_lei_vem_antes_de_escrever() {
+    let (_d, r, ctx) = montar();
+    let a = json!({"citacoes": "art. 341 do CPC"});
+    let s = chamar(&r, &ctx, "juridico.lei", a).await.unwrap();
+    assert!(s.contains("Texto do art. 341."), "{s}");
+    let a = json!({"citacoes": "o artigo da contestação"});
+    assert!(chamar(&r, &ctx, "juridico.lei", a).await.is_err());
+    // Sem ninguém chamar: o pedido cita o artigo e o texto já vem.
+    let v = r
+        .ao_iniciar("Conteste com base no art. 341 do CPC.", &ctx)
+        .await;
+    assert!(
+        v.len() == 1 && v[0].1.contains("Texto do art. 341."),
+        "{v:?}"
+    );
+    assert!(r.ao_iniciar("Mande um recado.", &ctx).await.is_empty());
+    // A ficha também traz o texto dos artigos dela.
+    let a = json!({"nome": "contestação"});
+    let s = chamar(&r, &ctx, "juridico.ficha", a).await.unwrap();
+    assert!(s.contains("Texto do art. 336."), "{s}");
+}
+
+#[tokio::test]
+async fn sem_acervo_o_bot_sabe_que_nao_tem_o_texto() {
+    let mut r = Registro::default();
+    for f in zylos_juridico_ferramentas::do_ambiente(&|_| None) {
+        r.registrar_arc(f).unwrap();
+    }
+    let v = r
+        .ao_iniciar("Use o art. 341 do CPC.", &Contexto::default())
+        .await;
+    assert!(v[0].1.contains("SEM O TEXTO"), "{v:?}");
+}

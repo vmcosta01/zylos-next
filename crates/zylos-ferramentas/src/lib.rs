@@ -839,6 +839,12 @@ pub trait Ferramenta: Send + Sync {
         None
     }
 
+    /// O que esta ferramenta põe diante do bot antes da primeira volta, a partir do pedido da
+    /// pessoa (F107.2: o texto dos artigos que o pedido cita). `None` = nada a dizer.
+    async fn ao_iniciar(&self, _pedido: &str, _ctx: &Contexto) -> Option<String> {
+        None
+    }
+
     /// O que esta ferramenta acrescenta à resposta final, conferido por código e não pelo modelo
     /// (F92.2: as peças dos autos que ficaram sem leitura). `rastros` são os `dados["rastro"]`
     /// das chamadas dela que deram certo nesta execução, em ordem.
@@ -1219,6 +1225,21 @@ impl Registro {
     ) -> Option<String> {
         let f = self.entradas.get(nome)?.ferramenta.clone();
         f.valor_secreto(execucao, argumentos).await
+    }
+
+    /// O que cada ferramenta tem a mostrar antes da primeira volta, com o nome dela. Veja
+    /// [`Ferramenta::ao_iniciar`]. Quem demora demais fica de fora.
+    pub async fn ao_iniciar(&self, pedido: &str, ctx: &Contexto) -> Vec<(String, String)> {
+        let limite = std::time::Duration::from_secs(20);
+        let mut saida = Vec::new();
+        for (nome, e) in &self.entradas {
+            match tokio::time::timeout(limite, e.ferramenta.ao_iniciar(pedido, ctx)).await {
+                Ok(Some(t)) => saida.push((nome.to_string(), t)),
+                Ok(None) => {}
+                Err(_) => tracing::warn!(ferramenta = %nome, "o preparo do pedido passou do tempo"),
+            }
+        }
+        saida
     }
 
     /// Veja [`Ferramenta::ao_concluir`]. Quem demora demais fica sem acréscimo.
