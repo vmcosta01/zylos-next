@@ -498,7 +498,12 @@ mod testes {
                 self.indice += 1;
                 leitura
             } else {
-                Err("sem mais leituras".to_string())
+                // Repete a última: o vigia pode ler de novo antes de parar, e um erro
+                // aqui apagaria a última leitura boa (que agora não sobrevive a falhas).
+                self.leituras
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| Err("sem leituras".to_string()))
             }
         }
     }
