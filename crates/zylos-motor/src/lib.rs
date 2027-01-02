@@ -22,6 +22,7 @@ mod desgaste;
 mod equipe;
 pub mod especular;
 pub mod feixe;
+pub mod ferramentas;
 pub mod fila;
 pub mod foto;
 pub mod fusao_ple;

@@ -17,6 +17,7 @@ Motor de inferência próprio do nosso Qwen4 (F68.4/F81, Fase 3): leitor de GGUF
 - `cronometro`: Tempo gasto em cada parte da passada, somado desde o início do processo.
 - `especular`: Rascunho rápido conferido pelo tronco (68.8 e ligação do 78.12).
 - `feixe`: Produtos escalares em feixe: várias linhas contra o mesmo vetor, ao mesmo tempo.
+- `ferramentas`: Ferramentas no formato em que o Qwen4 foi treinado: escreve a lista e as chamadas antigas, e lê a chamada que o modelo escreve (104.1).
 - `fila`: Vários pedidos ao mesmo tempo num motor só.
 - `foto`: Foto do estado da conversa do motor: serialização binária com SHA-256 por bloco e gravação atômica de arquivos.
 - `fusao_ple`: Fusão PLE (per-layer embedding) no motor: projeções key/value, normas agrupadas, porta sigmoid e convolução causal depthwise dilatada.
@@ -46,7 +47,7 @@ Motor de inferência próprio do nosso Qwen4 (F68.4/F81, Fase 3): leitor de GGUF
 - `produto_k2`
 - `quant`: Desquantização e quantização de blocos no formato ggml (little-endian).
 - `rascunho`: Rascunho rápido a partir do próprio texto repetido (prompt lookup / n-gramas).
-- `servidor`: Respostas no formato do llama-server (`/v1/chat/completions`) a partir do nosso motor: monta a conversa no formato ChatML do Qwen4, lê o pedido, gera palavra por palavra com a amostragem pedida e devolve o texto com `logprobs` (id, texto, bytes e as mais prováveis) e `timings` (`cache_n`, `prompt_n`, `prompt_ms`, `predicted_n`, `predicted_ms`, `draft_n`, `draft_n_accepted`), que a bancada do zylos lê.
+- `servidor`: Respostas no formato do llama-server (`/v1/chat/completions`) a partir do nosso motor: monta a conversa no formato ChatML do Qwen4, lê o pedido, gera palavra por palavra com a amostragem pedida e devolve o texto com `logprobs` (id, texto, bytes e as mais prováveis) e `timings` (`cache_n`, `prompt_n`, `prompt_ms`, `predicted_n`, `predicted_ms`, `draft_n`, `draft_n_accepted`), que a bancada do zylos lê. Aceita `tools`, `tool_choice` e resultados de ferramenta, e devolve `tool_calls` (104.1).
 - `sob_demanda`: Especialistas do MoE lidos do arquivo GGUF só quando o roteador os escolhe.
 - `tabela_ple`: Tabela de n-gramas do Qwen4 (`per_layer_token_embd.weight`, ~11,5 GB no 2º arquivo do Q4_K_M) lida do disco linha a linha: para cada palavra, o hash dos 2-gramas e 3-gramas escolhe 16 linhas de 128 pesos, e só essas 16 são lidas.
 - `tokenizador`: Tokenizador do Qwen4 lido do próprio GGUF
