@@ -9945,3 +9945,10 @@ Aprovada pelo Victor em 2027-01-01 (4 itens). Plano: `docs/PLANO-100.md`, seçã
 Prova em 2027-01-01 no navegador, com microfone e caixa virtuais: a voz baixou em 0,4 s, "para" calou em 0,5 s, a correção calou em 1,5 a 1,9 s, e o cancelamento só valeu depois do sim. Na sala, com duas pessoas, "Zylos, chega" calou o agente nas duas telas.
 
 Defeitos antigos da sala corrigidos no caminho: pacote de som vazio, que o navegador manda para medir a rede, cortava a fala no meio (`sala_sfu.rs`); na compilação de testes, uma conta do `opus-decoder` derrubava a escuta (`Cargo.toml`, perfil `dev`).
+
+### 2027-01-02 — Teste do navegador que falhava em máquina cheia
+
+- `crates/zylos-ferramentas/tests/navegador_tardio.rs`: o teste lia o aviso do clique meio segundo depois, e no Windows do GitHub ele demorou mais. Agora espera até 10 segundos pelo aviso e confere o mesmo resultado; a conferência de que nada aconteceu não mudou.
+- mordida: com o aviso atrasado em 900 ms, o teste antigo falha igual ao do GitHub e o novo passa.
+- escrito por: Claude Opus 5.6
+- revisado por: Fable 5.2 (4 apontamentos, nenhum se confirmou)
