@@ -20,9 +20,9 @@ nomes: pensao alimenticia | pedido de alimentos | revisional de alimentos | exon
 - art. 1.710 do Código Civil: correção por índice oficial
 - art. 2º da Lei 5.478/1968: o que provar na ação de alimentos
 - art. 4º da Lei 5.478/1968: provisórios já no primeiro despacho
-- art. 528 do CPC: cobrança com prisão, só das três parcelas antes do pedido e das que vencerem
-- art. 529 do CPC: desconto em folha
-- art. 911 do CPC: cobrança de acordo extrajudicial
+- art. 528 do CPC: No cumprimento de sentença que condene ao pagamento de prestação alimentícia ou de decisão interlocutória que fixe alimentos, o juiz, a requerimento do exequente, mandará intimar o executado pessoalmente para, em 3 (três) dias, pagar o débito, provar que o fez ou justificar a impossibilidade de [...]
+- art. 529 do CPC: Quando o executado for funcionário público, militar, diretor ou gerente de empresa ou empregado sujeito à legislação do trabalho, o exequente poderá requerer o desconto em folha de pagamento da importância da prestação alimentícia
+- art. 911 do CPC: Na execução fundada em título executivo extrajudicial que contenha obrigação alimentar, o juiz mandará citar o executado para, em 3 (três) dias, efetuar o pagamento das parcelas anteriores ao início da execução e das que se vencerem no seu curso, provar que o fez ou justificar a impossibilidade de [...]
 ## Estrutura
 - Parentesco e com quem vive quem recebe
 - Necessidades, com a conta

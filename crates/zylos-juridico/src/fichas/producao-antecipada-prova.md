@@ -13,9 +13,9 @@ nomes: producao antecipada da prova | producao antecipada de prova | prova antec
 - Documentos disponíveis e relação com possível demanda.
 - Limites do pronunciamento buscado.
 ## Artigos
-- art. 381 do CPC: produção antecipada da prova
-- art. 382 do CPC: hipóteses de produção antecipada da prova
-- art. 383 do CPC: procedimento da produção antecipada da prova
+- art. 381 do CPC: A produção antecipada da prova será admitida nos casos em que: I - haja fundado receio de que venha a tornar-se impossível ou muito difícil a verificação de certos fatos na pendência da ação; II - a prova a ser produzida seja suscetível de viabilizar a autocomposição ou outro meio adequado de [...]
+- art. 382 do CPC: Na petição, o requerente apresentará as razões que justificam a necessidade de antecipação da prova e mencionará com precisão os fatos sobre os quais a prova há de recair
+- art. 383 do CPC: Os autos permanecerão em cartório durante 1 (um) mês para extração de cópias e certidões pelos interessados
 ## Estrutura
 - Finalidade legal
 - Fatos objeto da prova

@@ -2885,6 +2885,20 @@ Vem da leitura de três projetos: o artigo arXiv 2606.24775 sobre memória de ag
 
 **Fora da fase.** WhatsApp por QR Code, código AGPL do Everything, conta de dinheiro de cliente no modelo americano e grafo de memória pesado.
 
+## F113. Precedentes do CNJ (aprovada pelo Victor em 2027-01-02, 5 itens, ~12 dias)
+
+O Pangea/BNP é o banco público de precedentes do CNJ: súmulas, repercussão geral, repetitivos, IRDR e IAC de todos os tribunais, sem login. O estudo achou um defeito nos guias de peça (82.4): em 43 deles a descrição de artigos do CPC estava no número errado, como a decadência da rescisória no art. 967. Só o tema jurídico vai ao CNJ, nunca nome de cliente nem número de processo.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 113.1 | **Guias com o texto da lei.** Cada artigo do CPC citado nos guias traz o texto oficial, e o guia de recurso especial cobra a relevância (art. 1.035-A, Lei 15.484/2026). Aceite: um teste reprova descrição diferente da lei, e a peça sem o tópico é apontada. | P0 | 1 |
+| 113.2 | **Buscar no Pangea pelo chat.** `juridico.precedentes` diz se o precedente ainda vale, se já tem tese e se é repetitivo ou relevância. Aceite: falha da consulta nunca vira "não há precedente". | P1 | 2 |
+| 113.3 | **Cópia no PC e busca pelo sentido.** Responde sem internet e mostra a data da cópia. Aceite: uma pergunta em português comum acha o Tema 1085 do STJ. | P1 | 3 |
+| 113.4 | **Conferir o precedente citado.** Cada tema, súmula, IRDR e IAC da peça existe, ainda vale e diz o que a peça afirma. Aceite: tema inexistente, súmula cancelada e tese trocada são apontados. | P0 | 3 |
+| 113.5 | **Aviso no Painel do dia.** Precedente novo ou mudado que toca um caso aparece no painel. Aceite: um caso fictício recebe o aviso uma vez só. | P2 | 3 |
+
+**Ordem.** 113.1, 113.2, 113.3, 113.4 e 113.5.
+
 ## F100. O zylos cuida de si mesmo (aprovada pelo Victor em 2027-01-01, 5 itens)
 
 Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa provável e avisa. Reinicia sozinho o que travou; qualquer outro conserto pede o sim da pessoa. Gateway que parou de responder continua com o daemon. A causa sai por regra, sem modelo de IA; o bot `investigador` só entra com um palpite quando a regra não acha.

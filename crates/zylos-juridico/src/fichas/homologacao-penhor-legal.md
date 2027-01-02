@@ -6,10 +6,10 @@ nomes: homologacao do penhor legal | penhor legal | requerimento de homologacao 
 ## Ter em mãos
 - Relação material, crédito, bens retidos e inventário, posse, conta detalhada, notificação, risco, forma extrajudicial eventualmente usada, defesa, pagamento, garantia, prazo e pedido.
 ## Artigos
-- art. 703 do CPC: penhor legal e sua homologação
-- art. 704 do CPC: procedimento da homologação
-- art. 705 do CPC: defesa e contraditório
-- art. 706 do CPC: efeito executivo e destino dos bens
+- art. 703 do CPC: Tomado o penhor legal nos casos previstos em lei, requererá o credor, ato contínuo, a homologação
+- art. 704 do CPC: A defesa só pode consistir em: I - nulidade do processo; II - extinção da obrigação; III - não estar a dívida compreendida entre as previstas em lei ou não estarem os bens sujeitos a penhor legal; IV - alegação de haver sido ofertada caução idônea, rejeitada pelo credor
+- art. 705 do CPC: A partir da audiência preliminar, observar-se-á o procedimento comum
+- art. 706 do CPC: Homologado judicialmente o penhor legal, consolidar-se-á a posse do autor sobre o objeto
 ## Estrutura
 - Hipótese legal material
 - Crédito

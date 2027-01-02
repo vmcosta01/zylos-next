@@ -13,9 +13,9 @@ nomes: acao monitoria | monitoria | embargos a monitoria | embargos monitorios
 - Prazo e matérias de defesa.
 - Pedido de cumprimento.
 ## Artigos
-- art. 700 do CPC: ação monitória e prova escrita
-- art. 701 do CPC: mandado de pagamento e conversão em título executivo
-- art. 702 do CPC: embargos monitórios e defesa
+- art. 700 do CPC: A ação monitória pode ser proposta por aquele que afirmar, com base em prova escrita sem eficácia de título executivo, ter direito de exigir do devedor capaz: I - o pagamento de quantia em dinheiro; II - a entrega de coisa fungível ou infungível ou de bem móvel ou imóvel; III - o adimplemento de [...]
+- art. 701 do CPC: Sendo evidente o direito do autor, o juiz deferirá a expedição de mandado de pagamento, de entrega de coisa ou para execução de obrigação de fazer ou de não fazer, concedendo ao réu prazo de 15 (quinze) dias para o cumprimento e o pagamento de honorários advocatícios de cinco por cento do valor [...]
+- art. 702 do CPC: Independentemente de prévia segurança do juízo, o réu poderá opor, nos próprios autos, no prazo previsto no art. 701, embargos à ação monitória
 ## Estrutura
 - Prova escrita
 - Origem e exigibilidade

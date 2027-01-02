@@ -8,17 +8,17 @@ nomes: habilitacao de credito | habilitacao de sucessor | habilitacao de herdeir
 - Processo, evento de morte, certidão, sucessores ou espólio, representação, fase e efeito processual.
 - Título do crédito, vencimento, valor, garantia, prova, concordância do espólio ou dos herdeiros, bens, cálculo e pedido.
 ## Artigos
-- art. 642 do CPC: habilitação de crédito no inventário
-- art. 643 do CPC: habilitação de crédito no inventário
-- art. 644 do CPC: habilitação de crédito no inventário
-- art. 645 do CPC: habilitação de crédito no inventário
-- art. 646 do CPC: habilitação de crédito no inventário
-- art. 687 do CPC: habilitação processual por morte da parte
-- art. 688 do CPC: habilitação processual por morte da parte
-- art. 689 do CPC: habilitação processual por morte da parte
-- art. 690 do CPC: habilitação processual por morte da parte
-- art. 691 do CPC: habilitação processual por morte da parte
-- art. 692 do CPC: habilitação processual por morte da parte
+- art. 642 do CPC: Antes da partilha, poderão os credores do espólio requerer ao juízo do inventário o pagamento das dívidas vencidas e exigíveis
+- art. 643 do CPC: Não havendo concordância de todas as partes sobre o pedido de pagamento feito pelo credor, será o pedido remetido às vias ordinárias
+- art. 644 do CPC: O credor de dívida líquida e certa, ainda não vencida, pode requerer habilitação no inventário
+- art. 645 do CPC: O legatário é parte legítima para manifestar-se sobre as dívidas do espólio: I - quando toda a herança for dividida em legados; II - quando o reconhecimento das dívidas importar redução dos legados
+- art. 646 do CPC: Sem prejuízo do disposto no art. 860, é lícito aos herdeiros, ao separarem bens para o pagamento de dívidas, autorizar que o inventariante os indique à penhora no processo em que o espólio for executado
+- art. 687 do CPC: A habilitação ocorre quando, por falecimento de qualquer das partes, os interessados houverem de suceder-lhe no processo
+- art. 688 do CPC: A habilitação pode ser requerida: I - pela parte, em relação aos sucessores do falecido; II - pelos sucessores do falecido, em relação à parte
+- art. 689 do CPC: Proceder-se-á à habilitação nos autos do processo principal, na instância em que estiver, suspendendo-se, a partir de então, o processo
+- art. 690 do CPC: Recebida a petição, o juiz ordenará a citação dos requeridos para se pronunciarem no prazo de 5 (cinco) dias
+- art. 691 do CPC: O juiz decidirá o pedido de habilitação imediatamente, salvo se este for impugnado e houver necessidade de dilação probatória diversa da documental, caso em que determinará que o pedido seja autuado em apartado e disporá sobre a instrução
+- art. 692 do CPC: Transitada em julgado a sentença de habilitação, o processo principal retomará o seu curso, e cópia da sentença será juntada aos autos respectivos
 ## Estrutura
 - Modo e cabimento
 - Evento ou crédito

@@ -14,18 +14,18 @@ nomes: contestacao | defesa do reu
 - Pedidos.
 - Se vale a pena reconvir.
 ## Artigos
-- art. 293 do CPC: valor impugnado
-- art. 335 do CPC: prazo e termo inicial
-- art. 336 do CPC: concentração da defesa
-- art. 337 do CPC: preliminares
-- art. 342 do CPC: alegações posteriores
-- art. 341 do CPC: ônus e impugnação específica
-- art. 373 do CPC: ônus da prova
-- art. 373, II, do CPC: ônus da prova
-- art. 338 do CPC: alegação de ilegitimidade
-- art. 339 do CPC: alegação de ilegitimidade
-- art. 340 do CPC: incompetência e protocolo
-- art. 343 do CPC: reconvenção
+- art. 293 do CPC: O réu poderá impugnar, em preliminar da contestação, o valor atribuído à causa pelo autor, sob pena de preclusão, e o juiz decidirá a respeito, impondo, se for o caso, a complementação das custas
+- art. 335 do CPC: O réu poderá oferecer contestação, por petição, no prazo de 15 (quinze) dias, cujo termo inicial será a data: I - da audiência de conciliação ou de mediação, ou da última sessão de conciliação, quando qualquer parte não comparecer ou, comparecendo, não houver autocomposição; II - do protocolo do [...]
+- art. 336 do CPC: Incumbe ao réu alegar, na contestação, toda a matéria de defesa, expondo as razões de fato e de direito com que impugna o pedido do autor e especificando as provas que pretende produzir
+- art. 337 do CPC: Incumbe ao réu, antes de discutir o mérito, alegar: I - inexistência ou nulidade da citação; II - incompetência absoluta e relativa; III - incorreção do valor da causa; IV - inépcia da petição inicial; V - perempção; VI - litispendência; VII - coisa julgada; VIII - conexão; IX - incapacidade da [...]
+- art. 342 do CPC: Depois da contestação, só é lícito ao réu deduzir novas alegações quando: I - relativas a direito ou a fato superveniente; II - competir ao juiz conhecer delas de ofício; III - por expressa autorização legal, puderem ser formuladas em qualquer tempo e grau de jurisdição
+- art. 341 do CPC: Incumbe também ao réu manifestar-se precisamente sobre as alegações de fato constantes da petição inicial, presumindo-se verdadeiras as não impugnadas, salvo se: I - não for admissível, a seu respeito, a confissão; II - a petição inicial não estiver acompanhada de instrumento que a lei considerar [...]
+- art. 373 do CPC: O ônus da prova incumbe: I - ao autor, quanto ao fato constitutivo de seu direito; II - ao réu, quanto à existência de fato impeditivo, modificativo ou extintivo do direito do autor
+- art. 373, II, do CPC: ao réu, quanto à existência de fato impeditivo, modificativo ou extintivo do direito do autor
+- art. 338 do CPC: Alegando o réu, na contestação, ser parte ilegítima ou não ser o responsável pelo prejuízo invocado, o juiz facultará ao autor, em 15 (quinze) dias, a alteração da petição inicial para substituição do réu
+- art. 339 do CPC: Quando alegar sua ilegitimidade, incumbe ao réu indicar o sujeito passivo da relação jurídica discutida sempre que tiver conhecimento, sob pena de arcar com as despesas processuais e de indenizar o autor pelos prejuízos decorrentes da falta de indicação
+- art. 340 do CPC: Havendo alegação de incompetência relativa ou absoluta, a contestação poderá ser protocolada no foro de domicílio do réu, fato que será imediatamente comunicado ao juiz da causa, preferencialmente por meio eletrônico
+- art. 343 do CPC: Na contestação, é lícito ao réu propor reconvenção para manifestar pretensão própria, conexa com a ação principal ou com o fundamento da defesa
 ## Estrutura
 - Tempestividade condicionada
 - Síntese da demanda

@@ -11,16 +11,16 @@ nomes: replica | impugnacao a contestacao
 - Fatos e provas confirmados.
 - Resposta pretendida.
 ## Artigos
-- art. 347 do CPC: providências preliminares
-- art. 348 do CPC: providências preliminares
-- art. 349 do CPC: providências preliminares
-- art. 350 do CPC: fato impeditivo, modificativo ou extintivo
-- art. 351 do CPC: matérias do art. 337
-- art. 352 do CPC: correção de vícios
-- art. 353 do CPC: organização posterior
-- art. 435 do CPC: documentos posteriores
-- art. 436 do CPC: documentos posteriores
-- art. 437 do CPC: documentos posteriores
+- art. 347 do CPC: Findo o prazo para a contestação, o juiz tomará, conforme o caso, as providências preliminares constantes das seções deste Capítulo
+- art. 348 do CPC: Se o réu não contestar a ação, o juiz, verificando a inocorrência do efeito da revelia previsto no art. 344, ordenará que o autor especifique as provas que pretenda produzir, se ainda não as tiver indicado
+- art. 349 do CPC: Ao réu revel será lícita a produção de provas, contrapostas às alegações do autor, desde que se faça representar nos autos a tempo de praticar os atos processuais indispensáveis a essa produção
+- art. 350 do CPC: Se o réu alegar fato impeditivo, modificativo ou extintivo do direito do autor, este será ouvido no prazo de 15 (quinze) dias, permitindo-lhe o juiz a produção de prova
+- art. 351 do CPC: Se o réu alegar qualquer das matérias enumeradas no art. 337, o juiz determinará a oitiva do autor no prazo de 15 (quinze) dias, permitindo-lhe a produção de prova
+- art. 352 do CPC: Verificando a existência de irregularidades ou de vícios sanáveis, o juiz determinará sua correção em prazo nunca superior a 30 (trinta) dias
+- art. 353 do CPC: Cumpridas as providências preliminares ou não havendo necessidade delas, o juiz proferirá julgamento conforme o estado do processo, observando o que dispõe o Capítulo X
+- art. 435 do CPC: É lícito às partes, em qualquer tempo, juntar aos autos documentos novos, quando destinados a fazer prova de fatos ocorridos depois dos articulados ou para contrapô-los aos que foram produzidos nos autos
+- art. 436 do CPC: A parte, intimada a falar sobre documento constante dos autos, poderá: I - impugnar a admissibilidade da prova documental; II - impugnar sua autenticidade; III - suscitar sua falsidade, com ou sem deflagração do incidente de arguição de falsidade; IV - manifestar-se sobre seu conteúdo
+- art. 437 do CPC: O réu manifestar-se-á na contestação sobre os documentos anexados à inicial, e o autor manifestar-se-á na réplica sobre os documentos anexados à contestação
 ## Estrutura
 - Objeto e tempestividade condicionada
 - Síntese dos pontos defensivos

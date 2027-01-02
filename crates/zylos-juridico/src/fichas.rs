@@ -7,6 +7,10 @@
 //!
 //! Item de conferência que começa com `{termo|termo}` é conferido por palavra; os outros só a
 //! leitura confere.
+//!
+//! O texto de cada artigo do CPC é o da própria lei (Planalto, conferido em 2027-01-02), cortado
+//! com `[...]` quando é longo. `fichas/cpc.txt` guarda a cópia conferida: artigo novo numa ficha
+//! entra também lá, e o teste barra descrição trocada.
 
 use crate::normas::sem_acento;
 use serde::Serialize;
@@ -373,6 +377,36 @@ nomes: contestacao | defesa do reu
         assert_eq!(f.quando_parar.len(), 1);
         assert_eq!(f.conferencia[0].termos, vec!["tempestiv", "no prazo de"]);
         assert_eq!(f.conferencia[0].texto, "a peça diz que está no prazo");
+    }
+
+    /// As fichas já vieram com a descrição de um artigo no número de outro (a decadência da
+    /// rescisória no 967). Cada citação do CPC tem de ser igual à cópia conferida da lei.
+    #[test]
+    fn artigo_do_cpc_traz_o_texto_da_lei() {
+        let lei: std::collections::HashSet<&str> = include_str!("fichas/cpc.txt").lines().collect();
+        let artigos = todas().iter().flat_map(|f| {
+            let nome = f.arquivo.as_str();
+            f.artigos.iter().map(move |a| (nome, a.as_str()))
+        });
+        let do_cpc: Vec<_> = artigos.filter(|(_, a)| a.contains(" do CPC")).collect();
+        assert!(do_cpc.len() > 300, "só {} artigos lidos", do_cpc.len());
+        let trocados: Vec<_> = do_cpc.iter().filter(|(_, a)| !lei.contains(a)).collect();
+        assert!(trocados.is_empty(), "fora do texto da lei: {trocados:#?}");
+    }
+
+    #[test]
+    fn recurso_especial_cobra_a_relevancia() {
+        let Some(f) = achar("recurso especial") else {
+            panic!("ficha do recurso especial")
+        };
+        let cobra = |peca: &str| f.faltam(peca).iter().any(|i| i.contains("relevância"));
+        assert!(cobra(
+            "recurso no prazo, com prequestionamento, art. 105, pede provimento"
+        ));
+        assert!(!cobra(
+            "DA RELEVÂNCIA DA QUESTÃO FEDERAL: a causa passa de 500 salários"
+        ));
+        assert!(!cobra("a repercussão geral está demonstrada"));
     }
 
     #[test]

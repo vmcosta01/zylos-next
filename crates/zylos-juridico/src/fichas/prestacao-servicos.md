@@ -20,8 +20,8 @@ nomes: contrato de prestacao de servicos | prestacao de servicos | contrato de s
 - art. 406 do Código Civil: juros sem taxa combinada são a Selic menos o IPCA
 - art. 2º da Lei 10.192/2001: reajuste em prazo menor que um ano é nulo
 - art. 39 da Lei 13.709/2018: quem trata dados por ordem do outro segue as instruções dele
-- art. 63 do CPC: o foro escolhido precisa ter ligação com uma das partes ou com o lugar da obrigação
-- art. 784, § 4º, do CPC: contrato eletrônico com integridade conferida por provedor de assinatura dispensa testemunhas
+- art. 63 do CPC: As partes podem modificar a competência em razão do valor e do território, elegendo foro onde será proposta ação oriunda de direitos e obrigações
+- art. 784, § 4º, do CPC: Nos títulos executivos constituídos ou atestados por meio eletrônico, é admitida qualquer modalidade de assinatura eletrônica prevista em lei, dispensada a assinatura de testemunhas quando sua integridade for conferida por provedor de assinatura
 - art. 12 da Lei Complementar 214/2025: IBS e CBS não entram na própria base, são cobrados por fora
 - art. 344 da Lei Complementar 214/2025: IBS de 0,05% do estado e 0,05% do município em 2027 e 2028
 - art. 347 da Lei Complementar 214/2025: CBS de 2027 e 2028 é a alíquota de referência menos 0,1 ponto; a referência de 2027 é 10,5% (Resolução do Senado 61/2026)

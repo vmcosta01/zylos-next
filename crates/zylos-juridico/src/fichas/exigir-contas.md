@@ -19,10 +19,10 @@ nomes: acao de exigir contas | acao de prestacao de contas
 - Prazo
 - Pedido
 ## Artigos
-- art. 550 do CPC: ação de exigir contas
-- art. 551 do CPC: prestação de contas
-- art. 552 do CPC: impugnação das contas
-- art. 553 do CPC: julgamento das contas
+- art. 550 do CPC: Aquele que afirmar ser titular do direito de exigir contas requererá a citação do réu para que as preste ou ofereça contestação no prazo de 15 (quinze) dias
+- art. 551 do CPC: As contas do réu serão apresentadas na forma adequada, especificando-se as receitas, a aplicação das despesas e os investimentos, se houver
+- art. 552 do CPC: A sentença apurará o saldo e constituirá título executivo judicial
+- art. 553 do CPC: As contas do inventariante, do tutor, do curador, do depositário e de qualquer outro administrador serão prestadas em apenso aos autos do processo em que tiver sido nomeado
 ## Estrutura
 - Relação e dever
 - Período

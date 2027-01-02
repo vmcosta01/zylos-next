@@ -11,10 +11,10 @@ nomes: acordo e homologacao judicial | acordo homologado | homologacao de acordo
 - Alcance da quitação, inadimplemento, custas, honorários, tributos e sigilo.
 - Destino do processo e assinaturas.
 ## Artigos
-- art. 487 do CPC: extinção do processo por acordo
-- art. 513 do CPC: homologação de acordo
-- art. 515 do CPC: eficácia da decisão homologatória
-- art. 725 do CPC: autocomposição extrajudicial em jurisdição voluntária
+- art. 487 do CPC: Haverá resolução de mérito quando o juiz: I - acolher ou rejeitar o pedido formulado na ação ou na reconvenção; II - decidir, de ofício ou a requerimento, sobre a ocorrência de decadência ou prescrição; III - homologar: a) o reconhecimento da procedência do pedido formulado na ação ou na [...]
+- art. 513 do CPC: O cumprimento da sentença será feito segundo as regras deste Título, observando-se, no que couber e conforme a natureza da obrigação, o disposto no Livro II da Parte Especial deste Código
+- art. 515 do CPC: São títulos executivos judiciais, cujo cumprimento dar-se-á de acordo com os artigos previstos neste Título: I - as decisões proferidas no processo civil que reconheçam a exigibilidade de obrigação de pagar quantia, de fazer, de não fazer ou de entregar coisa; II - a decisão homologatória de [...]
+- art. 725 do CPC: Processar-se-á na forma estabelecida nesta Seção o pedido de: I - emancipação; II - sub-rogação; III - alienação, arrendamento ou oneração de bens de crianças ou adolescentes, de órfãos e de interditos; IV - alienação, locação e administração da coisa comum; V - alienação de quinhão em coisa comum [...]
 ## Estrutura
 - Identificação das partes e poderes
 - Termos objetivos do acordo

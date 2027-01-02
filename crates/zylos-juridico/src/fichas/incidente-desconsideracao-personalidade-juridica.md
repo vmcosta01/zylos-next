@@ -11,11 +11,11 @@ nomes: incidente de desconsideracao da personalidade juridica | desconsideracao 
 - Fatos individualizados e documentos.
 - Fase processual, pedido anterior, citações, decisão, prazo e efeitos patrimoniais buscados.
 ## Artigos
-- art. 133 do CPC: cabimento do incidente
-- art. 134 do CPC: pressupostos materiais
-- art. 135 do CPC: procedimento do incidente
-- art. 136 do CPC: efeitos da decisão
-- art. 137 do CPC: suspensão e fraude de execução
+- art. 133 do CPC: O incidente de desconsideração da personalidade jurídica será instaurado a pedido da parte ou do Ministério Público, quando lhe couber intervir no processo
+- art. 134 do CPC: O incidente de desconsideração é cabível em todas as fases do processo de conhecimento, no cumprimento de sentença e na execução fundada em título executivo extrajudicial
+- art. 135 do CPC: Instaurado o incidente, o sócio ou a pessoa jurídica será citado para manifestar-se e requerer as provas cabíveis no prazo de 15 (quinze) dias
+- art. 136 do CPC: Concluída a instrução, se necessária, o incidente será resolvido por decisão interlocutória
+- art. 137 do CPC: Acolhido o pedido de desconsideração, a alienação ou a oneração de bens, havida em fraude de execução, será ineficaz em relação ao requerente
 ## Estrutura
 - Cabimento e modalidade.
 - Sujeitos.

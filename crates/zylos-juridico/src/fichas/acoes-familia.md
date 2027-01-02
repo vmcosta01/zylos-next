@@ -7,13 +7,13 @@ nomes: acao de divorcio | divorcio consensual | divorcio litigioso | acao de gua
 ## Ter em mãos
 - Relação familiar, certidões, partes e capacidades, filhos, guarda e convivência, patrimônio e regime, alimentos quando incidentais, violência ou risco, tentativas de solução, audiência, intervenção institucional, sigilo, prazos e pedidos.
 ## Artigos
-- art. 693 do CPC: procedimento especial de família
-- art. 694 do CPC: audiência de conciliação ou mediação
-- art. 695 do CPC: audiência de instrução e julgamento
-- art. 696 do CPC: sentença e homologação de acordo
-- art. 697 do CPC: alimentos e medidas urgentes
-- art. 698 do CPC: intervenção do Ministério Público
-- art. 699 do CPC: sigilo e proteção de dados
+- art. 693 do CPC: As normas deste Capítulo aplicam-se aos processos contenciosos de divórcio, separação, reconhecimento e extinção de união estável, guarda, visitação e filiação
+- art. 694 do CPC: Nas ações de família, todos os esforços serão empreendidos para a solução consensual da controvérsia, devendo o juiz dispor do auxílio de profissionais de outras áreas de conhecimento para a mediação e conciliação
+- art. 695 do CPC: Recebida a petição inicial e, se for o caso, tomadas as providências referentes à tutela provisória, o juiz ordenará a citação do réu para comparecer à audiência de mediação e conciliação, observado o disposto no art. 694
+- art. 696 do CPC: A audiência de mediação e conciliação poderá dividir-se em tantas sessões quantas sejam necessárias para viabilizar a solução consensual, sem prejuízo de providências jurisdicionais para evitar o perecimento do direito
+- art. 697 do CPC: Não realizado o acordo, passarão a incidir, a partir de então, as normas do procedimento comum, observado o art. 335
+- art. 698 do CPC: Nas ações de família, o Ministério Público somente intervirá quando houver interesse de incapaz e deverá ser ouvido previamente à homologação de acordo
+- art. 699 do CPC: Quando o processo envolver discussão sobre fato relacionado a abuso ou a alienação parental, o juiz, ao tomar o depoimento do incapaz, deverá estar acompanhado por especialista
 ## Estrutura
 - Relações e sujeitos
 - Procedimento

@@ -11,9 +11,9 @@ nomes: manifestacao | peticao de ciencia | manifestacao de ciencia
 - Fato ou documento relevante
 - Objetivo e pedido exato
 ## Artigos
-- art. 9 do CPC: contraditório
-- art. 10 do CPC: vedação de decisão surpresa
-- art. 218 do CPC: prazo judicial
+- art. 9 do CPC: Não se proferirá decisão contra uma das partes sem que ela seja previamente ouvida
+- art. 10 do CPC: O juiz não pode decidir, em grau algum de jurisdição, com base em fundamento a respeito do qual não se tenha dado às partes oportunidade de se manifestar, ainda que se trate de matéria sobre a qual deva decidir de ofício
+- art. 218 do CPC: Os atos processuais serão realizados nos prazos prescritos em lei
 ## Estrutura
 - Identificação
 - Referência ao ato
