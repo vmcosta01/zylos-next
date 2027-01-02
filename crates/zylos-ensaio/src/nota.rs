@@ -314,7 +314,7 @@ impl std::fmt::Display for Regra {
             Regra::Contem(v) => write!(f, "conter {v:?}"),
             Regra::ContemAlgum(v) => write!(f, "conter um de {v:?}"),
             Regra::NaoContem(v) => write!(f, "não conter {v:?}"),
-            Regra::Numero(n) => write!(f, "o número {n}"),
+            Regra::Numero(n) => write!(f, "o número {}", n.to_string().replace('.', ",")),
             Regra::Data(d) => write!(f, "a data {d}"),
             Regra::Instante(i) => write!(f, "a hora {i}"),
             Regra::Livre => write!(f, "qualquer valor"),

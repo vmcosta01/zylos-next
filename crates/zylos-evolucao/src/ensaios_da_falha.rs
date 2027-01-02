@@ -506,7 +506,7 @@ mod testes {
         }
         assert_eq!((g.casos.len(), g.descartados.len()), (1, 0), "{g:?}");
         let m = mudanca("contas", &g.casos[0]).expect("json");
-        assert!(m.motivo.contains("o número 312.4"), "{}", m.motivo);
+        assert!(m.motivo.contains("o número 312,4"), "{}", m.motivo);
     }
 
     #[test]
