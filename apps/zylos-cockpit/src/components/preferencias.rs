@@ -129,6 +129,13 @@ pub fn Sobre() -> impl IntoView {
                 }}</span>
             </div>
             <div class="ajuste">
+                <span>{crate::t!("Como usar cada tela", "How to use each screen")}</span>
+                <a class="btn btn-sm" data-teste="tutorial" href=crate::comandos::TUTORIAL
+                    target="_blank" rel="noopener noreferrer">
+                    {crate::t!("Abrir o tutorial", "Open the tutorial")}
+                </a>
+            </div>
+            <div class="ajuste">
                 <span>{crate::t!("Atalhos e comandos", "Shortcuts and commands")}</span>
                 <button class="btn btn-sm" type="button"
                     on:click=|_| crate::nativo::pedir_abertura("atalhos", "")>

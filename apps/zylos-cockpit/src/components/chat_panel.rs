@@ -1120,6 +1120,7 @@ pub fn ChatPanel() -> impl IntoView {
             Acao::ContinuarEmNova => comecar_nova(true),
             Acao::Buscar => crate::nativo::pedir_abertura("paleta", ""),
             Acao::Atalhos => crate::nativo::pedir_abertura("atalhos", ""),
+            Acao::Tutorial => super::tela_viva::abrir_endereco(crate::comandos::TUTORIAL),
             Acao::Escrever => input_text.set(format!("/{} ", cmd.nome)),
         }
     };

@@ -167,7 +167,7 @@ impl Viva {
 }
 
 /// Só endereço da web, e sem dar à página nova acesso a esta.
-fn abrir_endereco(url: &str) {
+pub(crate) fn abrir_endereco(url: &str) {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return;
     }

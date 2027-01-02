@@ -1,5 +1,7 @@
 # Guia do Usuário — Cockpit Zylos
 
+> Este guia é de novembro de 2026 e ficou antigo. Para aprender a usar o zylos, siga o [tutorial](tutorial/README.md).
+
 **Data:** 2026-11-17
 **Versão:** 1.1.0 (Fase 11.6.1 — screenshots reais)
 **Público-alvo:** Operadores, desenvolvedores e administradores do sistema Zylos-Next
