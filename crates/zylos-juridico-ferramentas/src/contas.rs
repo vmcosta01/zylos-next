@@ -125,8 +125,8 @@ async fn comparar_frases(mut pedidos: Vec<frase_fiel::Pedido>, ctx: &Contexto) -
     let Some(modelo) = outro else {
         return Frases {
             texto:
-                "As frases NÃO foram comparadas com o texto dos artigos: este bot não tem outro \
-                    modelo para conferir (`[modelos] resumo`).\n\n"
+                "As frases NÃO foram comparadas com o texto dos artigos: falta outro modelo para \
+                    conferir. Em `[modelos] resumo` do bot, ponha um que não seja o que escreve.\n\n"
                     .into(),
             ..Default::default()
         };

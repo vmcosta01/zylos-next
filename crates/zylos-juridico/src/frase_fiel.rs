@@ -187,7 +187,7 @@ pub fn conferir(p: &Pedido, resposta: &str) -> Conferido {
     if trecho.is_empty() && parecer.classe == Classe::NaoTrata {
         return Conferido::Aceito(parecer);
     }
-    if trecho.chars().count() < TRECHO_MINIMO.min(lei.chars().count()) {
+    if trecho.is_empty() || trecho.chars().count() < TRECHO_MINIMO.min(lei.chars().count()) {
         return recusado("o trecho citado é curto demais para provar algo");
     }
     if !lei.contains(&trecho) {

@@ -5,7 +5,7 @@ Siga antes de chamar `documentos.criar_apresentacao`.
 
 ## 1. Escolha o jeito
 
-- **Convencer ou decidir** (cliente, diretoria, júri, aula com tese): o título de cada slide é a conclusão, com verbo. "Atraso caiu de 41% para 12%", e não "Resultados".
+- **Convencer ou decidir** (cliente, diretoria, júri, aula com tese): o título de cada slide é a conclusão que o slide prova, com verbo e com o número do material, e não só o assunto ("Resultados", "Custo").
 - **Consultar** (relatório de situação, catálogo, pauta): o título só nomeia o assunto, e todos os itens têm o mesmo peso.
 
 Lidos em sequência, só os títulos têm de contar a história inteira.
