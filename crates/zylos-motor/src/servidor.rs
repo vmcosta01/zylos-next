@@ -10,6 +10,7 @@
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
 use crate::adiante::Adiante;
+use crate::diario::Diario;
 use crate::especular::PesosMtpMotor;
 use crate::ferramentas::{self, Chamada, Escolha, Ferramenta};
 use crate::guarda::Guarda;
@@ -563,6 +564,8 @@ pub struct Limites {
     pub max_ler: usize,
     /// Nome do modelo devolvido nas respostas.
     pub nome_modelo: String,
+    /// Onde a resposta em andamento fica anotada, para continuar depois de uma queda.
+    pub diario: Option<Diario>,
 }
 
 impl Default for Limites {
@@ -571,6 +574,7 @@ impl Default for Limites {
             max_gerar: 4096,
             max_ler: 32768,
             nome_modelo: "zylos-qwen4".into(),
+            diario: None,
         }
     }
 }
@@ -989,10 +993,28 @@ pub fn responder(
     let placa0 = crate::acelerador::contagem();
     let partes0 = crate::cronometro::somas();
     let dono = pedido.user.as_deref().filter(|d| !d.is_empty());
-    let mut logits = gerador.comecar(dono, &tokens)?;
+    let (mut registro, retomadas) = match (&limites.diario, dono) {
+        // As probabilidades das palavras de antes não ficam no diário.
+        (Some(d), Some(dono)) if !pedido.logprobs => {
+            let chave = format!(
+                "{tokens:?} {max_gerar} {temperatura} {top_p} {top_k} {:?} {paradas:?} \
+                 {obrigadas:?} {proibida:?} {lista:?}",
+                pedido.seed
+            );
+            // Sem diário, a resposta sai do mesmo jeito.
+            d.comecar(dono, chave.as_bytes()).ok().flatten()
+        }
+        _ => None,
+    }
+    .unzip();
+    let mut retomadas = VecDeque::from(retomadas.unwrap_or_default());
+    let de_antes = retomadas.len();
+    let mut a_ler = tokens.clone();
+    a_ler.extend(&retomadas);
+    let mut logits = gerador.comecar(dono, &a_ler)?;
     let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let reaproveitadas = gerador.reaproveitadas();
-    let lidas = tokens.len() - reaproveitadas;
+    let lidas = a_ler.len() - reaproveitadas;
 
     let mut fluxo = pedido.stream.then(|| Fluxo {
         enviar,
@@ -1028,9 +1050,17 @@ pub fn responder(
         let obrigada = (!chamadas.pensando)
             .then(|| obrigadas.pop_front())
             .flatten();
-        let id = match obrigada {
-            Some(id) => id as usize,
-            None => escolher(&logits, temperatura, top_k, top_p, &mut sorteio),
+        let retomada = retomadas.pop_front();
+        let id = match (obrigada, retomada) {
+            (Some(id), _) => id as usize,
+            (None, Some(id)) => {
+                // O sorteio fica onde estaria sem a queda.
+                if temperatura > 0.0 {
+                    sorteio.proximo();
+                }
+                id as usize
+            }
+            (None, None) => escolher(&logits, temperatura, top_k, top_p, &mut sorteio),
         };
         if id >= tok.vocabulario() {
             return Err(ErroServidor::Motor(format!("id {id} fora do vocabulário")));
@@ -1054,6 +1084,10 @@ pub fn responder(
             probs.push(item);
         }
         gerados.push(id32);
+        if retomada.is_none() && registro.as_mut().is_some_and(|r| r.anotar(id32).is_err()) {
+            // Disco cheio, por exemplo: a resposta segue sem diário.
+            registro = None;
+        }
         // Dos tokens de controle, só estes entram no texto: é por eles que o pensamento e
         // as chamadas se separam da resposta.
         let separa = Some(id32) == chamadas.fim_do_pensamento
@@ -1084,7 +1118,12 @@ pub fn responder(
         if !ouvem || gerados.len() == max_gerar {
             break;
         }
-        logits = gerador.avancar(id32)?;
+        if retomada.is_none() {
+            logits = gerador.avancar(id32)?;
+        }
+    }
+    if let Some(r) = registro {
+        r.apagar();
     }
     let predicted_ms = t1.elapsed().as_secs_f64() * 1000.0;
     if let Some(dono) = dono {
@@ -1146,6 +1185,7 @@ pub fn responder(
         "timings": {
             "cache_n": reaproveitadas,
             "prompt_n": lidas,
+            "retomadas": de_antes,
             "prompt_ms": prompt_ms,
             "prompt_per_second": por_segundo(lidas, prompt_ms),
             "predicted_n": n,
@@ -1425,6 +1465,91 @@ mod testes {
         )
         .unwrap();
         (resposta["choices"][0].clone(), pedacos)
+    }
+
+    /// Modelo de mentira em que cada palavra depende de todas as anteriores. Cai (como um
+    /// motor encerrado) depois de escrever `ate` palavras.
+    struct Cai {
+        lidas: Vec<u32>,
+        ate: usize,
+        vocabulario: usize,
+    }
+
+    impl Gerador for Cai {
+        fn comecar(&mut self, _: Option<&str>, t: &[u32]) -> Result<Vec<f32>, ErroServidor> {
+            self.lidas = t.to_vec();
+            let mut sorteio =
+                Sorteio::novo(t.iter().fold(7, |h, &x| h * 31 % 1_000_003 + u64::from(x)));
+            // As letras comuns, sem os tokens de controle do fim.
+            let mut logits = vec![f32::NEG_INFINITY; self.vocabulario];
+            logits[..90].fill_with(|| sorteio.proximo() as f32 * 4.0);
+            Ok(logits)
+        }
+        fn avancar(&mut self, id: u32) -> Result<Vec<f32>, ErroServidor> {
+            self.ate = self
+                .ate
+                .checked_sub(1)
+                .ok_or(ErroServidor::Motor("caiu".into()))?;
+            let mut t = std::mem::take(&mut self.lidas);
+            t.push(id);
+            self.comecar(None, &t)
+        }
+        fn esquecer(&mut self, _: &str, _: Option<&str>) -> Result<(), ErroServidor> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_resposta_continua_depois_da_queda_com_o_mesmo_texto() {
+        let tok = tokenizador();
+        let pasta = tempfile::tempdir().unwrap();
+        let pedir = |ate: usize, temperatura: f32, diario: bool| {
+            let limites = Limites {
+                // Aberto de novo a cada vez, como no motor que voltou.
+                diario: diario.then(|| Diario::abrir(pasta.path(), "m".into()).unwrap()),
+                ..Limites::default()
+            };
+            let mut gerador = Cai {
+                lidas: Vec::new(),
+                ate,
+                vocabulario: tok.vocabulario(),
+            };
+            let mut mandado = String::new();
+            let pedido = json!({
+                "messages": [{"role": "user", "content": "Oi"}], "user": "ana", "stream": true,
+                "temperature": temperatura, "seed": 3, "max_tokens": 40, "enable_thinking": false,
+            });
+            let r = responder(
+                &mut gerador,
+                &tok,
+                &serde_json::from_value(pedido).unwrap(),
+                &limites,
+                &mut |p| {
+                    mandado += p["choices"][0]["delta"]["content"]
+                        .as_str()
+                        .unwrap_or_default();
+                    Ok(())
+                },
+            );
+            r.map(|r| {
+                let texto = r["choices"][0]["message"]["content"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                assert_eq!(mandado, texto);
+                (texto, r["timings"]["retomadas"].as_u64().unwrap())
+            })
+        };
+        for temperatura in [0.0, 0.9] {
+            let (inteira, _) = pedir(99, temperatura, false).unwrap();
+            assert_eq!(inteira.chars().count(), 40);
+            assert!(pedir(10, temperatura, true).is_err());
+            // Cai de novo, mais adiante: as 11 de antes não contam como escritas agora.
+            assert!(pedir(10, temperatura, true).is_err());
+            assert_eq!(pedir(99, temperatura, true).unwrap(), (inteira.clone(), 22));
+            // Terminada, a seguinte começa do zero.
+            assert_eq!(pedir(99, temperatura, true).unwrap(), (inteira, 0));
+        }
     }
 
     const CHAMADA: &str = "<tool_call>\n<function=ler>\n<parameter=n>\n7\n</parameter>\n\

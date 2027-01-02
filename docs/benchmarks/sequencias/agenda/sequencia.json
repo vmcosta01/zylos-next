@@ -1,0 +1,9 @@
+{
+  "modulo": "agenda.py",
+  "pedidos": [
+    "Crie `agenda.py` com a classe `Agenda`. `adicionar(titulo, data, minutos)` guarda um compromisso: título não vazio, data em texto `AAAA-MM-DD HH:MM` e duração inteira maior que zero; fora disso, `ValueError`. `listar()` devolve uma lista de dicionários `{\"titulo\", \"data\", \"minutos\"}` por ordem de data. `remover(titulo)` tira o primeiro compromisso com esse título, pela ordem de data, e devolve `True`; se não há, devolve `False`.",
+    "Em `agenda.py`, acrescente `conflito(data, minutos)`, que diz se um compromisso novo nesse horário se sobrepõe a algum guardado; encostar no começo ou no fim não é conflito. `adicionar` passa a levantar `ValueError` quando há conflito, sem guardar nada. Acrescente `do_dia(dia)`, com o dia em texto `AAAA-MM-DD`, que devolve os compromissos que começam nesse dia, no formato e na ordem de `listar`.",
+    "Em `agenda.py`, acrescente `adicionar_semanal(titulo, data, minutos, vezes)`, que guarda o compromisso em `vezes` semanas seguidas, no mesmo horário. `vezes` menor que 1 levanta `ValueError`. Se alguma das semanas tem conflito, levanta `ValueError` e nenhuma é guardada. Acrescente `remover_serie(titulo)`, que tira todos os compromissos com esse título e devolve quantos tirou.",
+    "Em `agenda.py`, acrescente `exportar()`, que devolve em texto JSON a mesma lista de `listar()`, com os acentos legíveis, e `importar(texto)`, que troca todo o conteúdo da agenda pelo do texto. Cada item importado passa pelas mesmas regras de `adicionar`, inclusive conflito entre eles; se o texto não é JSON ou algum item não serve, levanta `ValueError` e a agenda fica como estava."
+  ]
+}

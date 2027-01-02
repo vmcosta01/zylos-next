@@ -270,7 +270,7 @@ const LIGACAO: &[&str] = &[
 ];
 
 /// Termos sem acento, sem plural simples e sem palavra de ligação.
-fn termos(texto: &str) -> BTreeSet<String> {
+pub(crate) fn termos(texto: &str) -> BTreeSet<String> {
     sem_sinais(texto)
         .split_whitespace()
         .map(|t| match t.strip_suffix('s') {
@@ -314,6 +314,7 @@ mod testes {
         responder_no_limite: false,
         buscar_antes: false,
         trechos: false,
+        conferir_a_parte: false,
         max_rodadas: None,
         sem_repetidos: true,
         buscas_parecidas: true,

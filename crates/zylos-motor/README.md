@@ -15,6 +15,7 @@ Motor de inferência próprio do nosso Qwen4 (F68.4/F81, Fase 3): leitor de GGUF
 - `conta_rapida`: Conta rápida: produto direto nos pesos quantizados, como o llama.cpp.
 - `conversas`: Conversas pausadas no SSD, em páginas (68.9).
 - `cronometro`: Tempo gasto em cada parte da passada, somado desde o início do processo.
+- `diario`: Diário das respostas em andamento: depois de uma queda, o mesmo pedido continua da palavra em que parou (104.4).
 - `especular`: Rascunho rápido conferido pelo tronco (68.8 e ligação do 78.12).
 - `feixe`: Produtos escalares em feixe: várias linhas contra o mesmo vetor, ao mesmo tempo.
 - `ferramentas`: Ferramentas no formato em que o Qwen4 foi treinado: escreve a lista e as chamadas antigas, e lê a chamada que o modelo escreve (104.1).

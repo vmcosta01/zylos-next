@@ -24,6 +24,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zylos_motor::carregador::{ConfigQwen4, Leitor};
+use zylos_motor::diario::Diario;
 use zylos_motor::guarda::{identidade_dos_arquivos, Guarda};
 use zylos_motor::http;
 use zylos_motor::memoria_livre;
@@ -164,7 +165,7 @@ fn instalar_placa(_folga_mb: usize, _max_mb: Option<usize>) -> Result<String, St
     Err("--placa pede o motor compilado com --features cuda".into())
 }
 
-fn rodar(o: Opcoes) -> Result<(), String> {
+fn rodar(mut o: Opcoes) -> Result<(), String> {
     // Conta direto nos pesos quantizados, como o llama.cpp; --conta-exata
     // volta ao caminho do gabarito (mais lento, igual bit a bit).
     zylos_motor::conta_rapida::ligar(!o.conta_exata);
@@ -255,13 +256,17 @@ fn rodar(o: Opcoes) -> Result<(), String> {
             .map(PathBuf::as_path)
             .collect();
         let gb = |n: usize| (n as u64).saturating_mul(1 << 30);
-        let guarda = identidade_dos_arquivos(&arquivos)
-            .map_err(|e| e.to_string())
-            .and_then(|modelo| {
-                Guarda::abrir(pasta, modelo, gb(o.conversas_gb), gb(o.gravar_por_dia_gb))
-                    .map_err(|e| e.to_string())
-            })
-            .map_err(|e| format!("pasta das conversas: {e}"))?;
+        let erro = |e: String| format!("pasta das conversas: {e}");
+        let modelo = identidade_dos_arquivos(&arquivos).map_err(|e| erro(e.to_string()))?;
+        let guarda = Guarda::abrir(
+            pasta,
+            modelo.clone(),
+            gb(o.conversas_gb),
+            gb(o.gravar_por_dia_gb),
+        )
+        .map_err(|e| erro(e.to_string()))?;
+        let diario = Diario::abrir(&pasta.join("diario"), modelo);
+        o.limites.diario = Some(diario.map_err(|e| erro(e.to_string()))?);
         gerador = gerador.com_guarda(guarda);
     }
     let escuta =

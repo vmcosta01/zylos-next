@@ -127,6 +127,7 @@ impl Default for SecaoEncerrar {
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
 /// resultados_inteiros = 5      # 104.2: só os 5 últimos resultados ficam inteiros (0 = os das 2 últimas voltas)
 /// recomeco_tokens = 32000      # 104.2: acima disto, recomeça com contexto limpo (0 = desligado)
+/// voltar_atras = true          # 104.8: o bot pode desfazer as últimas voltas, arquivos e conversa juntos
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
 /// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
 /// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros, pendências e memórias do trabalho anterior
@@ -143,6 +144,9 @@ pub struct SecaoContexto {
     /// 104.2: acima destes tokens, a conversa recomeça com contexto limpo (0 = desligado).
     #[serde(default)]
     pub recomeco_tokens: u32,
+    /// 104.8: oferece `tarefa.voltar`, que desfaz as últimas voltas.
+    #[serde(default)]
+    pub voltar_atras: bool,
     #[serde(default)]
     pub experiencia: bool,
     #[serde(default)]
@@ -393,6 +397,7 @@ pub fn validar_ganchos(g: &[Gancho]) -> Result<(), String> {
 /// responder_no_limite = true  # 104.10: no limite de voltas, escreve o que achou
 /// trechos = true           # 104.9: a busca já traz os trechos das páginas
 /// buscar_antes = true      # 104.11: pedido de pesquisa não é respondido sem busca
+/// conferir_a_parte = true  # 104.7: outra chamada escolhe os resultados e confere a resposta
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -419,6 +424,9 @@ pub struct SecaoPesquisa {
     /// 104.9: `web.buscar` traz os trechos das primeiras páginas e `web.ler` aceita `pergunta`.
     #[serde(default)]
     pub trechos: bool,
+    /// 104.7: outra chamada, sem ver a conversa, escolhe os resultados e confere a resposta.
+    #[serde(default)]
+    pub conferir_a_parte: bool,
 }
 
 /// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das

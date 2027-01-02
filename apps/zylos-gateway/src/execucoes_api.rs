@@ -2853,6 +2853,7 @@ async fn montar(
             resultados_inteiros: pronto.bot.agente.contexto.resultados_inteiros as usize,
             recomeco_tokens: pronto.bot.agente.contexto.recomeco_tokens as usize,
         })
+        .com_voltar_atras(pronto.bot.agente.contexto.voltar_atras)
         .com_memoria_experiencial(pronto.bot.agente.contexto.experiencia)
         .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
     // F71.1: a fonte de recuperação só entra quando o interruptor do bot está ligado,

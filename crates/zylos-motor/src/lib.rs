@@ -19,6 +19,7 @@ pub mod conta_rapida;
 pub mod conversas;
 pub mod cronometro;
 mod desgaste;
+pub mod diario;
 mod equipe;
 pub mod especular;
 pub mod feixe;

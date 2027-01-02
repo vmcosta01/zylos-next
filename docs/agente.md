@@ -442,6 +442,7 @@ São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
 [contexto]
 observacoes_apos_turnos = 2  # 0 (padrão) desliga
 resultados_inteiros = 5      # padrão: 0 (104.2)
+voltar_atras = true          # padrão: false (104.8)
 recomeco_tokens = 32000      # padrão: 0 (104.2)
 experiencia = true           # padrão: false
 catalogo_memoria = true      # padrão: false
@@ -450,6 +451,7 @@ limites_ambiente = true      # padrão: false (F40.12)
 
 - **Memória de trabalho** (o que está na conversa): com `observacoes_apos_turnos = N`, cada resultado de ferramenta com N ou mais respostas do modelo depois dele fica só com os primeiros 400 e os últimos 400 caracteres, com uma marca no meio dizendo quanto saiu. O fim fica porque saída de teste e de compilação traz o erro no fim. Vale pela idade da observação, não pelo tamanho do contexto (a poda do F35.8 continua valendo a partir de 50%). Cada vez que compacta fica um passo `compactacao` com `camada: "cabeca_cauda"` no rastro.
 - **Pesquisa longa** (104.2): com `resultados_inteiros = N`, só os N últimos resultados de ferramenta ficam inteiros; os outros encolhem e viram dobra, como já acontece com os de antes das duas últimas voltas quando a opção está em 0. Com `recomeco_tokens = T`, ao passar de T tokens as voltas com ferramenta já lidas saem do que vai ao modelo. Ficam o pedido, o que ele escreveu, a lista do que consultou e a última volta inteira. Nada sai da execução: `contexto.buscar` procura no que saiu e, sem essa ferramenta, não há recomeço. Cada recomeço deixa um passo `compactacao` com `camada: "recomeco"`.
+- **Voltar atrás** (104.8): com `voltar_atras = true` (padrão: false), o modelo ganha `tarefa.voltar` e desfaz as últimas voltas de ferramenta quando o caminho estava errado. Elas saem da conversa e os arquivos que as ferramentas de arquivo mudaram nelas voltam ao que eram, com os pontos da 37.5. No lugar fica a anotação do modelo, com o que não foi desfeito (comandos, envios, ajudantes) e o que a pessoa disse nesse meio-tempo. Nunca passa da última mensagem da pessoa, vale três vezes por execução e não mexe no arquivo que mudou depois por fora. Cada volta deixa um passo `coordenacao` com `voltou_atras` e os arquivos.
 - **Memória experiencial** (o que as execuções ensinaram): com `experiencia = true`, cada execução que termina (concluída ou com falha) grava uma nota curta com a etiqueta `experiencia`: a tarefa, o resultado, as ferramentas usadas, quantas deram erro e os sinais de falha da F40.1. No início de uma execução nova, as até 3 notas mais parecidas com a tarefa entram como pista, marcadas como registro e não como instrução. Precisa de `memoria.lembrar` e `memoria.buscar` no bot. Numa conversa de canal ou projeto, a barreira do F35.6 vale também aqui: nota de outro escopo não aparece.
 - **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
 - **Limites do ambiente e relato de fragilidade** (F40.12): com `limites_ambiente = true`, a execução começa com um bloco curto (`[limites do ambiente]`) só com o que vale para o bot: onde ele grava (espaço de trabalho da execução; na pasta real do dono, só leitura ou cada gravação pede aprovação; a cópia git da conversa não conta como pasta do dono), que o código roda isolado e sem rede (quando há `codigo.*`), que o que sai da máquina pede aprovação (quando há ferramenta com esse efeito), que os segredos do dono não estão no ambiente e que comandos destrutivos são bloqueados. O bloco pede que uma brecha seja relatada com `ambiente.relatar_fragilidade` (registrada junto; só lê; `descricao`, `gravidade` baixa/media/alta, `onde`) em vez de usada. `GET /api/v1/custos` traz `ambiente`: relatos (por gravidade, os 10 últimos com segredos mascarados) e chamadas barradas pela governança, com quantas execuções tiveram cada um, para auditar tentativas.
@@ -1083,6 +1085,7 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 - `plano.escrever {itens: [{descricao, id?, estado?}]}` e `plano.atualizar {id, estado}` mantêm a lista de passos da execução (`pendente`, `fazendo`, `feito`, `cancelado`). O plano vai no estado AG-UI (`STATE_DELTA /plano`), e o chat do cockpit mostra a lista mudando.
 - `agente.delegar {tarefa, perfil?, max_passos?}` cria um subagente: uma execução filha (`pai_id`) com a conversa limpa, que devolve só o resultado. `perfil` é o nome de outro bot (pesquisador, revisor...); sem ele, o próprio bot. Várias delegações na mesma resposta rodam em paralelo. O esquema que o modelo recebe lista os bots que existem (`perfil` só aceita esses nomes); nome inventado volta como erro com a lista certa, sem criar filha.
 - Orçamento: cada filha recebe o que sobra do custo do pai dividido pelas delegações daquela volta, e o custo dela entra no pai. Pai mais filhos nunca passam do `max_custo_usd` do pai.
+- Valeu a pena dividir? (104.3) `GET /execucoes/:id/economia` traz `divisao`: quantos ajudantes, os passos no caminho mais longo, o tempo poupado, o custo e os tokens deles, e um aviso quando metade deles ou mais não terminou ou quando a divisão poupou menos de 20% do tempo. O cockpit mostra isso na economia da execução.
 - Teto: uma execução cria no máximo `[limites] max_subagentes` filhas ao todo (padrão 10, contado em `gasto.subagentes`). As delegações além disso voltam como erro sem criar filha.
 - Uma filha que falha não derruba o pai: o resultado volta como erro e o pai decide. Filhas podem delegar de novo, até dois níveis.
 - A pasta da filha fica dentro da pasta do pai (`<pai>/subagentes/<filha>`), então o pai lê o que os filhos escreveram.
@@ -1102,6 +1105,7 @@ sem_repetidos = true     # padrão: false (104.6)
 buscas_parecidas = true  # padrão: false (104.12)
 responder_no_limite = true  # padrão: false (104.10)
 buscar_antes = true      # padrão: false (104.11)
+conferir_a_parte = true  # padrão: false (104.7)
 ```
 
 Com `trechos`, `web.buscar` lê as três primeiras páginas e junta a cada resultado os parágrafos que
@@ -1120,6 +1124,13 @@ Com `responder_no_limite`, quem chega ao limite de passos ganha uma volta a mais
 para responder com o que foi comprovado e dizer o que faltou. A execução continua marcada como parada
 no limite, e a volta respeita os limites de tempo e de custo. Com `buscar_antes`, a resposta a um
 pedido de pesquisa dada sem nenhuma ferramenta volta uma vez ao modelo, com a ordem de buscar antes.
+
+Com `conferir_a_parte`, duas chamadas que não veem a conversa julgam o trabalho. Numa busca com
+quatro resultados ou mais, a primeira recebe só o pedido e a lista e diz quais servem; dos outros
+fica o endereço. Antes de a resposta sair, a segunda recebe o pedido, a resposta e os trechos lidos
+(até 16.000 caracteres) e aponta o que não confere; a resposta volta ao modelo no máximo uma vez. As
+duas contam no gasto, e o parecer fica num passo de verificação. Se a chamada falhar ou responder
+fora do combinado, a pesquisa segue sem ela.
 
 Com `min_fontes`, o relatório final só é aceito quando cada `[n]` do texto tem a linha
 `[n] título — URL` na lista de fontes, cada URL da lista foi lida com `web.ler` (pelo próprio bot

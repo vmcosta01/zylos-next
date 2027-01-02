@@ -57,6 +57,14 @@ pub fn primeira_a_vista(e: &Execucao) -> usize {
         .unwrap_or(0)
 }
 
+/// 104.8: o bot voltou para antes do recomeço; o que sobrou volta a ficar à vista.
+pub(crate) fn depois_de_voltar(e: &mut Execucao) {
+    let restam = e.mensagens.iter().filter(|m| chama_ferramenta(m)).count();
+    if e.recomeco.as_ref().is_some_and(|r| r.voltas >= restam) {
+        e.recomeco = None;
+    }
+}
+
 /// As mensagens que vão ao modelo, na ordem, sem a nota do recomeço.
 pub fn a_vista(e: &Execucao) -> impl Iterator<Item = &Mensagem> {
     let desde = primeira_a_vista(e);

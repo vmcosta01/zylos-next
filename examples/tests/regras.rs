@@ -207,6 +207,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "roda o concorrente na pesquisa profunda (exceção c)",
     ),
     (
+        "docs/benchmarks/sequencias/",
+        "projetos em Python que os bots constroem na prova em sequência (104.5)",
+    ),
+    (
         "docs/benchmarks/bugs-semeados/",
         "repositório de teste que o agente de código conserta (exceção a)",
     ),

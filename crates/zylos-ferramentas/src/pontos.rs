@@ -189,20 +189,50 @@ pub fn voltar(id: &str, desde: DateTime<Utc>) -> Volta {
     base().map(|b| voltar_em(&b, id, desde)).unwrap_or_default()
 }
 
+/// Como [`voltar`], sem tocar no arquivo que mudou por fora: `mudou` recebe a última escrita
+/// guardada dele e o caminho.
+pub fn voltar_menos(
+    id: &str,
+    desde: DateTime<Utc>,
+    mudou: &dyn Fn(&Entrada, &Path) -> bool,
+) -> Volta {
+    base()
+        .map(|b| voltar_menos_em(&b, id, desde, mudou))
+        .unwrap_or_default()
+}
+
 /// O ancestral existente mais próximo, canônico.
 fn ancestral_canonico(p: &Path) -> Option<PathBuf> {
     p.ancestors().find_map(|a| a.canonicalize().ok())
 }
 
 pub fn voltar_em(base: &Path, id: &str, desde: DateTime<Utc>) -> Volta {
+    voltar_menos_em(base, id, desde, &|_, _| false)
+}
+
+pub fn voltar_menos_em(
+    base: &Path,
+    id: &str,
+    desde: DateTime<Utc>,
+    mudou: &dyn Fn(&Entrada, &Path) -> bool,
+) -> Volta {
     let mut v = Volta::default();
     let mut primeiras: BTreeMap<PathBuf, Entrada> = BTreeMap::new();
+    let mut ultimas: BTreeMap<PathBuf, Entrada> = BTreeMap::new();
     let mut todas = entradas_em(base, id);
     todas.sort_by_key(|e| e.seq);
     for e in todas.into_iter().filter(|e| e.em >= desde) {
+        ultimas.insert(e.caminho.clone(), e.clone());
         primeiras.entry(e.caminho.clone()).or_insert(e);
     }
     for (caminho, e) in primeiras {
+        if ultimas.get(&caminho).is_some_and(|u| mudou(u, &caminho)) {
+            v.nao_restauraveis.push((
+                caminho,
+                "mudou depois, fora das ferramentas de arquivo".into(),
+            ));
+            continue;
+        }
         let dentro = dentro_da_raiz(&e.raiz, &caminho);
         let atual = fs::symlink_metadata(&caminho).ok();
         if !dentro

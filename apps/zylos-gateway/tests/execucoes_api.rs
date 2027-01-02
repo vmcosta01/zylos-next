@@ -1364,6 +1364,29 @@ async fn delega_para_um_subagente_de_verdade() {
     let custo_filha = f["gasto"]["custo_usd"].as_f64().unwrap();
     assert!(v["gasto"]["custo_usd"].as_f64().unwrap() > custo_filha);
 
+    // 104.3: a economia da mãe diz quanto custou dividir; a da filha, que não delegou, não.
+    let (_, eco) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/economia"),
+        None,
+    )
+    .await;
+    let d = &eco["divisao"];
+    assert_eq!((&d["ajudantes"], &d["terminaram"]), (&json!(1), &json!(1)));
+    assert_eq!(d["custo_ajudantes_usd"], custo_filha);
+    let (_, eco) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{filha}/economia"),
+        None,
+    )
+    .await;
+    assert!(
+        eco["linhas"].is_array() && eco["divisao"].is_null(),
+        "{eco}"
+    );
+
     // O evento de delegação aparece no fluxo AG-UI do pai.
     let req = Request::builder()
         .uri(format!("/api/v1/execucoes/{id}/eventos"))

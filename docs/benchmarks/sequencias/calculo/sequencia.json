@@ -1,0 +1,9 @@
+{
+  "modulo": "calculo.py",
+  "pedidos": [
+    "Crie `calculo.py` com a exceção `ErroDeConta` e a função `avaliar(texto)`, que calcula uma expressão e devolve `float`. Aceite números com ou sem ponto decimal, `+ - * /`, parênteses, espaços e a precedência usual, da esquerda para a direita. Texto vazio, expressão incompleta, parêntese sobrando ou faltando, caractere estranho e divisão por zero levantam `ErroDeConta`. Não use `eval` nem `exec`.",
+    "Em `calculo.py`, aceite o menos na frente de um valor (`-3`, `2*-3`, `--5`) e a potência `^`, que vale antes de `*` e `/` e agrupa da direita: `2^3^2` é 512. O menos na frente vale depois da potência: `-2^2` é -4. O expoente pode ser negativo: `2^-1` é 0.5. A vírgula também serve de separador decimal (`1,5+2,5` é 4); dois separadores no mesmo número levantam `ErroDeConta`. Potência sem resultado real também levanta `ErroDeConta`.",
+    "Em `calculo.py`, acrescente a classe `Calculadora`, com `definir(nome, valor)` e `avaliar(texto)`, que calcula como a função `avaliar` e aceita as variáveis definidas. Nome de variável: letra no começo, depois letras, dígitos ou `_`; outro nome em `definir` levanta `ErroDeConta`. Variável não definida levanta `ErroDeConta`, e a função solta `avaliar` continua sem variáveis. Cada calculadora tem as suas.",
+    "Em `calculo.py`, acrescente à `Calculadora` o método `definir_funcao(nome, parametros, corpo)`, com a lista de nomes e o texto da conta. `avaliar` passa a aceitar chamadas como `soma(1; 2)`, com os argumentos separados por ponto e vírgula, porque a vírgula é decimal. O corpo vê os parâmetros, que escondem variáveis de mesmo nome, as variáveis da calculadora e as outras funções. Número errado de argumentos, função desconhecida e mais de 50 chamadas uma dentro da outra levantam `ErroDeConta`."
+  ]
+}

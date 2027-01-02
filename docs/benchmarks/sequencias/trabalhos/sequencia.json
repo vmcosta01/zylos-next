@@ -1,0 +1,9 @@
+{
+  "modulo": "trabalhos.py",
+  "pedidos": [
+    "Crie `trabalhos.py` com a classe `Fila`. `adicionar(nome)` põe um trabalho no fim; nome já usado na fila, mesmo de trabalho pego ou concluído, levanta `ValueError`. `pegar(agora)` devolve o nome do trabalho que espera há mais tempo e o marca como pego, ou `None` se não há; `agora` é um número de segundos que quem chama informa. `concluir(nome)` encerra um trabalho pego; em outro caso levanta `ValueError`. `situacao(nome)` devolve `\"espera\"`, `\"pego\"` ou `\"concluido\"`; nome desconhecido levanta `ValueError`.",
+    "Em `trabalhos.py`, `adicionar(nome, prioridade=0)` aceita uma prioridade inteira, e `pegar` passa a devolver o de maior prioridade; entre iguais, o que foi adicionado antes. Acrescente `mudar_prioridade(nome, prioridade)`, que só vale para trabalho em espera (senão, `ValueError`) e não muda a ordem de chegada. Acrescente `em_espera()`, com a lista dos nomes em espera, na ordem em que sairiam.",
+    "Em `trabalhos.py`, acrescente `falhar(nome, agora)` para um trabalho pego (senão, `ValueError`): ele volta à espera e só pode ser pego de novo depois de 10 segundos na primeira falha, 20 na segunda e 40 na terceira, contados de `agora`; no instante exato já pode. Na quarta falha ele não volta: a situação vira `\"desistiu\"`. Ele mantém a prioridade e o lugar de chegada. `em_espera()` continua listando todos os que esperam, mesmo os que ainda não podem sair.",
+    "Em `trabalhos.py`, `adicionar(nome, prioridade=0, depende_de=())` aceita nomes de trabalhos já adicionados; nome desconhecido levanta `ValueError` e nada é guardado. Um trabalho só pode ser pego depois que todos de que depende forem concluídos. Se um deles desiste, os que dependem dele, direta ou indiretamente, passam na hora à situação `\"cancelado\"`, e quem for adicionado depois dependendo de um que desistiu ou foi cancelado já nasce cancelado. `em_espera()` só lista situação `\"espera\"`."
+  ]
+}

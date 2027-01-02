@@ -1,0 +1,9 @@
+{
+  "modulo": "vendas.py",
+  "pedidos": [
+    "Crie `vendas.py`. `ler(texto)` recebe um CSV separado por ponto e vírgula, com a primeira linha `mes;produto;valor`, e devolve uma lista de dicionários `{\"mes\", \"produto\", \"valor\"}`, na ordem do texto, com o valor em `Decimal` (ex.: `10.50`). Linhas em branco não contam. Outro cabeçalho levanta `ValueError`. `totais(vendas)` recebe essa lista e devolve um dicionário do produto para a soma dos valores.",
+    "Em `vendas.py`, `ler` passa a aceitar também valores brasileiros, como `1.234,56` e `10,5`; havendo vírgula, os pontos separam os milhares. Linha com número errado de colunas, produto vazio, mês fora do formato `AAAA-MM` (01 a 12) ou valor que não é número é pulada, sem erro. `ler(texto, puladas=None)`: se vier uma lista em `puladas`, acrescente nela o número de cada linha pulada, contando o cabeçalho como linha 1 e as linhas em branco também.",
+    "Em `vendas.py`, acrescente `por_mes(vendas)`, que devolve um dicionário do mês para o total, com os meses em ordem crescente, e `tabela(vendas)`, que devolve um texto com uma linha por mês, sem quebra no fim: o mês, dois espaços e o total em formato brasileiro com duas casas (`1.234,56`), alinhado à direita pela largura do maior total. Sem vendas, devolve texto vazio.",
+    "Em `vendas.py`, `ler` passa a aceitar uma quarta coluna opcional, `desconto`, em porcentagem (`10` ou `2,5`), só quando o cabeçalho é `mes;produto;valor;desconto`; vazia vale zero, e fora de 0 a 100 a linha é pulada. Aí cada dicionário ganha a chave `desconto`, em `Decimal`. Devolução é venda de valor negativo. Acrescente `liquido(venda)`, o valor menos o desconto, arredondado a centavos (meio centavo para longe do zero). `totais`, `por_mes` e `tabela` passam a somar o líquido; venda sem a chave `desconto` não tem desconto."
+  ]
+}

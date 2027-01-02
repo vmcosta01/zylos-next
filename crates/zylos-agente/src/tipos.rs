@@ -902,6 +902,12 @@ pub struct Execucao {
     /// 104.6 e 104.12: o que já foi buscado na web e mostrado ao modelo.
     #[serde(default, skip_serializing_if = "crate::buscas::Buscas::vazia")]
     pub buscas: crate::buscas::Buscas,
+    /// 104.8: as tentativas que o modelo desfez com `tarefa.voltar`.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::voltar_atras::Tentativas::vazia"
+    )]
+    pub tentativas: crate::voltar_atras::Tentativas,
     /// 104.2: onde a pesquisa longa recomeçou com contexto limpo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recomeco: Option<crate::recomeco::Recomeco>,

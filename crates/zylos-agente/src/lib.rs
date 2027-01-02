@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+mod a_parte;
 pub mod ablacao;
 pub mod achar_na_tela;
 pub mod afiar;
@@ -61,6 +62,7 @@ pub mod decisao_forma;
 pub mod decisor_ponte;
 pub mod degradacao;
 pub mod diario_recusas;
+pub mod divisao;
 pub mod dobras;
 pub mod documentos_lidos;
 pub mod duravel;
@@ -86,6 +88,7 @@ pub mod f52_sombra;
 pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
 mod trechos_a_vista;
+pub mod voltar_atras;
 pub use recomeco::PesquisaLonga;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
@@ -626,6 +629,7 @@ impl Execucao {
             dobras: Default::default(),
             grafo_trabalho: Default::default(),
             buscas: Default::default(),
+            tentativas: Default::default(),
             recomeco: None,
             apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
@@ -855,6 +859,8 @@ pub struct Agente {
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
     pesquisa_longa: PesquisaLonga,
+    /// 104.8: oferece `tarefa.voltar`.
+    voltar_atras: bool,
     /// Regras da tarefa: o plano é conferido por outro modelo antes de mexer nos arquivos.
     regras_tarefa: Option<RegrasTarefa>,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
@@ -1137,6 +1143,7 @@ impl Agente {
             regras_tarefa: None,
             observacoes_turnos: 0,
             pesquisa_longa: PesquisaLonga::default(),
+            voltar_atras: false,
             experiencia: false,
             catalogo_memoria: false,
             recuperacao: None,
@@ -1748,6 +1755,12 @@ impl Agente {
     /// `recomeco_tokens`). Zero em cada um desliga.
     pub fn com_pesquisa_longa(mut self, p: PesquisaLonga) -> Self {
         self.pesquisa_longa = p;
+        self
+    }
+
+    /// 104.8 (`[contexto] voltar_atras`): o modelo pode desfazer as últimas voltas.
+    pub fn com_voltar_atras(mut self, liga: bool) -> Self {
+        self.voltar_atras = liga;
         self
     }
 
@@ -3655,6 +3668,50 @@ impl Agente {
         Ok(())
     }
 
+    /// 104.8: desfaz as últimas voltas, arquivos e conversa juntos.
+    async fn voltar(&self, e: &mut Execucao, chamadas: &[ChamadaFerramenta]) {
+        let plano = match voltar_atras::planejar(e, chamadas) {
+            Ok(p) => p,
+            Err(motivo) => {
+                let recusa = |c: &ChamadaFerramenta| Mensagem::ResultadoFerramenta {
+                    id_chamada: c.id.clone(),
+                    partes: vec![Parte::texto(motivo.clone())],
+                    erro: true,
+                };
+                e.mensagens.extend(chamadas.iter().map(recusa));
+                return;
+            }
+        };
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({"voltou_atras": plano.voltas}),
+        );
+        let (id, desde, inicios) = (e.id.clone(), plano.desde, voltar_atras::inicios(e));
+        let arquivos = tokio::task::spawn_blocking(move || {
+            let mudou = |ultima: &zylos_ferramentas::pontos::Entrada, p: &std::path::Path| {
+                voltar_atras::mudou_depois(&inicios, ultima, p)
+            };
+            desde.map(|d| zylos_ferramentas::pontos::voltar_menos(&id, d, &mudou))
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        e.passos[i].detalhe["arquivos"] = json!(arquivos);
+        voltar_atras::aplicar(e, &plano, &arquivos, &self.ferramentas);
+        e.fechar_passo(i);
+    }
+
+    /// Soma ao gasto uma chamada feita fora da volta do modelo. Devolve o custo, se há preço.
+    fn cobrar(&self, e: &mut Execucao, c: &dyn Cerebro, uso: Option<&UsoConversa>) -> Option<f64> {
+        let uso = uso?;
+        e.gasto.somar_uso(uso);
+        let p = self.precificador.as_ref()?;
+        let custo = p.custo_usd(c.provedor(), c.modelo(), uso)?;
+        e.gasto.somar_custo(custo);
+        Some(custo)
+    }
+
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
         self.soltar_sessao(e);
         if let Some(q) = &self.coordenacao {
@@ -3975,6 +4032,11 @@ impl Agente {
             definicoes.extend(cliente::definicoes(e));
             // F56.4: dobrar/desdobrar turnos e o grafo de trabalho, só em conversa longa.
             definicoes.extend(dobras::definicoes(e, tokens_estimados(e)));
+            definicoes.extend(
+                self.voltar_atras
+                    .then(|| voltar_atras::definicao(e))
+                    .flatten(),
+            );
 
             // F30: code mode sob demanda. Até a execução pedir, `programa.*` fica de fora.
             let definicoes_volta: std::borrow::Cow<'_, [_]> = match &self.programa_sob_demanda {
@@ -4316,6 +4378,15 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
                     .await;
             }
+            if self.voltar_atras
+                && resposta
+                    .chamadas
+                    .iter()
+                    .any(|c| c.nome == voltar_atras::VOLTAR)
+            {
+                self.voltar(e, &resposta.chamadas).await;
+                continue;
+            }
 
             // F39.3: resposta cortada no limite de saída não é resposta final. O raciocínio
             // parcial (sem assinatura) sai da conversa, porque o provedor o recusaria de volta;
@@ -4479,6 +4550,30 @@ impl Agente {
                         continue;
                     }
                     e.citacoes = Some(c);
+                }
+            }
+            // 104.7: outra leitura, sem a conversa, confere a resposta contra o que foi lido.
+            if resposta.chamadas.is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+                && a_parte::falta_conferir(e)
+            {
+                let i = e.novo_passo(TipoPasso::Verificacao, json!({"a_parte": true}));
+                let (parecer, uso) = a_parte::conferir(&*cerebro_volta, e, &texto).await;
+                let custo = self.cobrar(e, &*cerebro_volta, uso.as_ref());
+                e.passos[i].uso = uso;
+                e.passos[i].custo_usd = custo;
+                e.passos[i].detalhe["parecer"] = json!(format!("{parecer:?}"));
+                e.fechar_passo(i);
+                if let a_parte::Parecer::Problemas(t) = parecer {
+                    // Quem conferiu leu a web: o texto dele volta como dado, e com cara de ordem
+                    // não volta.
+                    if !zylos_egress::injecao::avaliar(&t).suspeita() {
+                        let mut partes = vec![Parte::texto(t)];
+                        marcar_externo(&mut partes, "pesquisa.conferir");
+                        partes.insert(0, Parte::texto(a_parte::CONFERIDA));
+                        e.mensagens.push(Mensagem::Usuario { partes });
+                        continue;
+                    }
                 }
             }
             // F25.1h: ganchos `ao_concluir` com `bloquear` devolvem a resposta ao modelo.
@@ -6365,8 +6460,12 @@ impl Agente {
             let (mut partes, mut erro) = match r {
                 Ok(mut s) => {
                     if c.nome == buscas::BUSCAR {
+                        let cerebro = self.cerebro_da(e);
+                        let (fora, uso) = a_parte::escolher(&*cerebro, e, &mut s).await;
+                        self.cobrar(e, &*cerebro, uso.as_ref());
                         let consulta = c.argumentos["consulta"].as_str().unwrap_or_default();
                         (s, aviso_busca) = e.buscas.depois(e.pesquisa.as_ref(), consulta, s);
+                        s.partes.extend(fora.map(Parte::texto));
                     }
                     let k = s.comuns();
                     comando_falhou = saida_comando::falhou(&k);
@@ -6741,14 +6840,7 @@ impl Agente {
                 if !a.suspeita() && !texto.trim().is_empty() {
                     let (v, usos) = classificador_injecao::verificar(cl.as_ref(), &texto).await;
                     for u in &usos {
-                        e.gasto.somar_uso(u);
-                        if let Some(custo) = self
-                            .precificador
-                            .as_ref()
-                            .and_then(|p| p.custo_usd(cl.provedor(), cl.modelo(), u))
-                        {
-                            e.gasto.somar_custo(custo);
-                        }
+                        self.cobrar(e, cl.as_ref(), Some(u));
                     }
                     if v != classificador_injecao::Veredito::Limpo {
                         let s = zylos_egress::injecao::Sinal::PeloModelo;
