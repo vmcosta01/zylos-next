@@ -146,7 +146,7 @@ pub async fn rodada(op: &Opcoes) -> Result<BTreeMap<String, f64>> {
 
 /// Sobe o binário com a pasta de dados própria e sem servir o cockpit; morre junto com o
 /// `Child` se a medição falhar no meio.
-fn subir(cmd: &mut Command, pasta: &Path) -> Result<Child> {
+pub(super) fn subir(cmd: &mut Command, pasta: &Path) -> Result<Child> {
     cmd.env("ZYLOS_DADOS", pasta)
         .env("ZYLOS_COCKPIT_DIR", "")
         .stdin(Stdio::null())
@@ -169,7 +169,7 @@ async fn com_uma_sessao<T>(base: &str, segundos: u64, medir: impl FnOnce() -> T)
     Ok(valor)
 }
 
-async fn encerrar(cliente: &reqwest::Client, base: &str) {
+pub(super) async fn encerrar(cliente: &reqwest::Client, base: &str) {
     // Se falhar, o processo é morto depois de qualquer jeito.
     let _ = cliente
         .post(format!("{base}/api/v1/sistema/encerrar"))
@@ -177,7 +177,7 @@ async fn encerrar(cliente: &reqwest::Client, base: &str) {
         .await;
 }
 
-async fn esperar_saude(cliente: &reqwest::Client, base: &str) -> Result<()> {
+pub(super) async fn esperar_saude(cliente: &reqwest::Client, base: &str) -> Result<()> {
     let limite = Instant::now() + Duration::from_secs(60);
     while Instant::now() < limite {
         if let Ok(r) = cliente.get(format!("{base}/api/v1/health")).send().await {
@@ -200,7 +200,7 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
-fn pasta_temporaria(nome: &str) -> Result<PathBuf> {
+pub(super) fn pasta_temporaria(nome: &str) -> Result<PathBuf> {
     let agora = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
@@ -212,7 +212,7 @@ fn pasta_temporaria(nome: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-fn porta_livre() -> Result<u16> {
+pub(super) fn porta_livre() -> Result<u16> {
     let ouvinte = std::net::TcpListener::bind("127.0.0.1:0")?;
     Ok(ouvinte.local_addr()?.port())
 }
@@ -238,7 +238,7 @@ fn atualizar(sys: &mut System, pid: u32) -> Option<&sysinfo::Process> {
     sys.process(pid)
 }
 
-fn memoria_mb(sys: &mut System, pid: u32) -> Option<f64> {
+pub(super) fn memoria_mb(sys: &mut System, pid: u32) -> Option<f64> {
     atualizar(sys, pid).map(|p| p.memory() as f64 / MB)
 }
 

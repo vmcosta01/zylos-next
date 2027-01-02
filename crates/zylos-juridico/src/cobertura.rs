@@ -460,6 +460,49 @@ fn emendar(texto: &str) -> String {
 
 /// `fonte` vem de [`procuravel`]. Os cortes (`...`) têm de estar em ordem.
 pub(crate) fn contem(fonte: &str, trecho: &str) -> bool {
+    contem_igual(fonte, trecho) || contem_adaptado(fonte, trecho)
+}
+
+/// 297: citação ajustada entre colchetes. `decret[ou]` vale qualquer final de palavra, `[D]ecretou`
+/// é a mesma palavra, e `[a ré]` solto é acréscimo de quem cita, que conta como corte. O que fica
+/// fora dos colchetes tem de bastar como citação.
+fn contem_adaptado(fonte: &str, trecho: &str) -> bool {
+    static COLCHETES: OnceLock<Option<Regex>> = OnceLock::new();
+    let Some(colchetes) =
+        COLCHETES.get_or_init(|| Regex::new(r"(\p{L}*)\[([^\[\]]*)\](\p{L}*)").ok())
+    else {
+        return false;
+    };
+    if !colchetes.is_match(trecho) {
+        return false;
+    }
+    // Daqui em diante, `*` marca a palavra de final livre.
+    let limpo = trecho.replace('*', " ").replace('…', "...");
+    let ajustado =
+        colchetes.replace_all(&limpo, |c: &regex::Captures| match (&c[1], &c[2], &c[3]) {
+            ("", _, "") => " ... ".to_string(),
+            ("", dentro, depois) => format!("{dentro}{depois}"),
+            (antes, _, _) => format!("{antes}*"),
+        });
+    let mut total = 0;
+    let pedacos: Vec<String> = sem_acento(&ajustado)
+        .split("...")
+        .map(|pedaco| {
+            let palavras: Vec<String> = pedaco
+                .split(|c: char| !c.is_alphanumeric() && c != '*')
+                .filter(|p| p.contains(char::is_alphanumeric))
+                .map(|p| p.replace('*', "[^ ]*"))
+                .collect();
+            total += palavras.len();
+            palavras.join(" ")
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    total >= PALAVRAS_MINIMAS
+        && Regex::new(&format!(" {} ", pedacos.join(" (?:.* )?"))).is_ok_and(|r| r.is_match(fonte))
+}
+
+fn contem_igual(fonte: &str, trecho: &str) -> bool {
     let trecho = trecho.replace('…', "...");
     let mut desde = 0;
     let mut algum = false;

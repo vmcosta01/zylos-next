@@ -65,6 +65,10 @@
       "impressao": "0bc9926ef321338f67e41feff073ac5f3a72d83f16274f24bfc65960a281ebed",
       "origem": "nao_verificada"
     },
+    "jogos-godot": {
+      "impressao": "e1beed025ab6688d6d2ad88e711d367418d3baacda759020e33855c400c83a87",
+      "origem": "nao_verificada"
+    },
     "metodo-abrir-pr": {
       "impressao": "43ffd352b71a7232c368bb3b5f4f6e0a0797eb77197ea17d6d4f418c91c944f1",
       "origem": "nao_verificada"
@@ -109,6 +113,10 @@
       "impressao": "520b3a96dba45137f0c85019b16f917a72dc594631552aceab5f7674b2826ddb",
       "origem": "nao_verificada"
     },
+    "pecas-3d": {
+      "impressao": "17f52c7ce142d7bec429390b89b6897aae8d0c892e3c21313d651d8c05b74a7a",
+      "origem": "nao_verificada"
+    },
     "playbook-author": {
       "impressao": "b783de673ec1230ec4c8d28668eb57fb64ecefd3ead27acd1372180fd1a8d3ad",
       "origem": "nao_verificada"
@@ -147,6 +155,10 @@
     },
     "runbook-builder": {
       "impressao": "808ee0bc50ceb49e5ddb882a8d16c52c7bcabc7c8c0da3618350c56fbef2af38",
+      "origem": "nao_verificada"
+    },
+    "sculta": {
+      "impressao": "8af958dbc6184d74b9a75e8407e1ef36dd5a56a4167cccf40632128865f2147d",
       "origem": "nao_verificada"
     },
     "soar-orchestration": {

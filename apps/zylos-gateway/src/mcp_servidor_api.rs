@@ -700,7 +700,7 @@ impl Zylos {
                 .pedir(
                     "elicitation/create",
                     json!({
-                        "message": format!("O bot {} pergunta: {pergunta}", e.bot),
+                        "message": format!("O bot {} pergunta: {}", e.bot, zylos_egress::tela::marcar(pergunta)),
                         "requestedSchema": {
                             "type": "object",
                             "properties": {"resposta": {"type": "string", "title": "Resposta"}},
@@ -732,7 +732,10 @@ impl Zylos {
         let chamadas: Vec<String> = e
             .pendentes
             .iter()
-            .map(|c| format!("{} {}", c.nome, c.argumentos))
+            .map(|c| {
+                let args = c.argumentos.to_string();
+                format!("{} {}", c.nome, zylos_egress::tela::escapar_json(&args))
+            })
             .collect();
         let aprovar = ctx
             .perguntar_aprovacao(

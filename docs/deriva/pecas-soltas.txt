@@ -115,12 +115,10 @@ zylos-computer-view ComputerSessionManager::list_bot_sessions
 zylos-computer-view ComputerSessionManager::total_count
 zylos-computer-view ControlLease::remaining_seconds
 zylos-daemon encerrar_se_zylos
-zylos-decisor anotar_desfecho
 zylos-desktop-app Encontrado::tem_o_que_importar
 zylos-egress Log::com_arquivo
 zylos-egress Log::da_versao
 zylos-egress ProxySaida::trocar_politica
-zylos-egress Sistema::npx
 zylos-egress anexar_jsonl
 zylos-empresa Autor::e_pessoa
 zylos-empresa Checkin::envia

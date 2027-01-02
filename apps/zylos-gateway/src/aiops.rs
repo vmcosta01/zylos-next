@@ -401,6 +401,50 @@ impl Reinicios {
     }
 }
 
+/// O que ele fez sozinho nas últimas 24 horas, para o relatório diário.
+pub(crate) struct Cuidados {
+    /// Quando reiniciou o zylos e a causa.
+    pub reinicios: Vec<(DateTime<Utc>, String)>,
+    /// Quando achou um problema e a causa, fora os que já viraram reinício.
+    pub problemas: Vec<(DateTime<Utc>, String)>,
+}
+
+/// `None` com ele desligado.
+pub(crate) fn cuidados_do_dia(
+    incidentes: &crate::soar_api::Incidentes,
+    agora: DateTime<Utc>,
+) -> Option<Result<Cuidados, String>> {
+    ligado().then(|| {
+        let feitos = Reinicios::ler(&arquivo_reinicios())?;
+        let lista = incidentes.todos(zylos_agente::TENANT_LOCAL)?;
+        Ok(juntar_cuidados(feitos, &lista, agora))
+    })
+}
+
+fn juntar_cuidados(feitos: Reinicios, incidentes: &[Value], agora: DateTime<Utc>) -> Cuidados {
+    let hoje = |em: &DateTime<Utc>| agora - *em < chrono::Duration::hours(24);
+    let reinicios: Vec<_> = feitos
+        .0
+        .into_iter()
+        .filter(|r| hoje(&r.em))
+        .map(|r| (r.em, r.causa))
+        .collect();
+    let problemas = incidentes
+        .iter()
+        .filter(|i| i["categoria"] == CATEGORIA)
+        .filter_map(|i| {
+            let em = i["recebido_em"].as_str()?.parse().ok()?;
+            Some((em, i["dados"]["causa"].as_str()?.to_string()))
+        })
+        // Só o reinício feito depois cobre o problema: se ele voltou, tem de aparecer.
+        .filter(|(em, causa)| hoje(em) && !reinicios.iter().any(|(r, c)| c == causa && r >= em))
+        .collect();
+    Cuidados {
+        reinicios,
+        problemas,
+    }
+}
+
 /// `soar.reiniciar_travado`: reinicia sem perguntar, como a pessoa escolheu, só o que travou.
 /// Confere tudo de novo aqui, porque qualquer fluxo pode chamar esta ação.
 pub async fn reiniciar_travado(st: &ExecucoesState) -> Result<Value, String> {
@@ -483,6 +527,7 @@ pub fn reiniciar_em_seguida() -> Result<Value, String> {
 const RONDA: Duration = Duration::from_secs(10 * 60);
 const REPETIR: Duration = Duration::from_secs(24 * 3600);
 const PLAYBOOK: &str = "soar-zylos-doente";
+const CATEGORIA: &str = "zylos_doente";
 
 /// A memória da ronda: o que já foi avisado e as contagens que a saúde só soma.
 #[derive(Default)]
@@ -564,9 +609,13 @@ fn instalar(st: &ExecucoesState, pasta: &std::path::Path) {
     }
 }
 
+fn ligado() -> bool {
+    crate::bots_api::ambiente("ZYLOS_AIOPS").is_none_or(|v| v.trim() != "0")
+}
+
 /// Liga a ronda e instala o playbook. `ZYLOS_AIOPS=0` desliga os dois.
 pub fn ligar(st: &ExecucoesState) {
-    if crate::bots_api::ambiente("ZYLOS_AIOPS").is_some_and(|v| v.trim() == "0") {
+    if !ligado() {
         return;
     }
     let st = st.clone();
@@ -604,7 +653,7 @@ async fn abrir_incidente(st: &ExecucoesState, h: &Hipotese) -> Result<(), String
         "titulo": format!("zylos com problema: {}", h.causa),
         "descricao": h.evidencia,
         "severidade": "alta",
-        "categoria": "zylos_doente",
+        "categoria": CATEGORIA,
         "ativos": ["zylos"],
         "dados": h,
     });
@@ -633,6 +682,35 @@ mod testes {
         let r: Vec<String> = recursos.iter().map(|s| s.to_string()).collect();
         let h = hipoteses(&saude, grupos, &r);
         h.into_iter().map(|h| h.causa).collect()
+    }
+
+    #[test]
+    fn cuidados_do_dia_nao_repetem_o_que_virou_reinicio() {
+        let agora = Utc::now();
+        let ha = |h: i64| agora - chrono::Duration::hours(h);
+        let feito = |h, causa: &str| ReinicioFeito {
+            em: ha(h),
+            causa: causa.into(),
+            avisado: true,
+        };
+        let inc = |h, categoria: &str, causa: &str| json!({"categoria": categoria, "recebido_em": ha(h).to_rfc3339(), "dados": {"causa": causa}});
+        let c = juntar_cuidados(
+            Reinicios(vec![feito(2, "travou"), feito(30, "velho")]),
+            &[
+                inc(1, CATEGORIA, "travou"),
+                inc(3, CATEGORIA, "travou"),
+                inc(3, CATEGORIA, "disco"),
+                inc(4, "falha_ci", "outro"),
+                inc(30, CATEGORIA, "velho"),
+            ],
+            agora,
+        );
+        assert_eq!(c.reinicios, [(ha(2), "travou".to_string())]);
+        // O "travou" de 3 h atrás virou o reinício; o de 1 h atrás é a volta dele.
+        assert_eq!(
+            c.problemas,
+            [(ha(1), "travou".to_string()), (ha(3), "disco".to_string())]
+        );
     }
 
     #[test]

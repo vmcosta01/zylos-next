@@ -69,7 +69,7 @@ wildcards = "allow"
 # Os "wrappers" só podem usá-lo como dev-dependency; o teste `dubles_so_em_teste` do
 # xtask confere isso, e qualquer outro crate que o puxar (direto ou de tabela) reprova aqui.
 deny = [
-    { crate = "zylos-modelo-falso", wrappers = ["zylos-pensar", "zylos-gateway"], reason = "provedor falso só para testes (F62.13)" },
+    { crate = "zylos-modelo-falso", wrappers = ["zylos-pensar", "zylos-gateway", "xtask"], reason = "provedor falso só para testes (F62.13)" },
 ]
 
 # Features que ligam dublês: proibidas no grafo normal (só `cargo test --features ...`).

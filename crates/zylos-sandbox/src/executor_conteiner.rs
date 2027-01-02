@@ -534,17 +534,13 @@ where
     };
     let pedido = PedidoExecucao {
         codigo,
-        tempo_limite: Duration::from_secs(20),
+        tempo_limite: crate::canario::TEMPO_LIMITE,
         rede: None,
         ..p.clone()
     };
     let r = rodar(pedido).await?;
-    // Canário que morreu (memória, tempo) não prova nada sobre a contenção: é falha comum.
     if r.morto {
-        return Err(ErroExecucao::Falha(format!(
-            "o canário de contenção não terminou: {}",
-            r.motivo_morte.as_deref().unwrap_or("morto")
-        )));
+        return Err(crate::canario::nao_terminou(&r));
     }
     // O `podman run` pode falhar antes de rodar o código (ex.: sem limite de memória):
     // aí não há marca e nenhum alvo foi escrito, mas a contenção não furou.
@@ -552,7 +548,7 @@ where
         let mut msg = format!(
             "o contêiner não rodou (código {}): {}",
             r.codigo_saida,
-            ultimas_letras(&r.erros, 500)
+            crate::canario::ultimas_letras(&r.erros, 500)
         );
         let min = r.erros.to_lowercase();
         if min.contains("memory") || min.contains("cgroup") {
@@ -564,15 +560,6 @@ where
         return Err(ErroExecucao::Falha(msg));
     }
     crate::canario::conferir(&r.saida, &alvos).map_err(ErroExecucao::ContencaoFurou)
-}
-
-/// Últimas `n` letras de `s`, cortando por caractere (não por byte).
-fn ultimas_letras(s: &str, n: usize) -> String {
-    let total = s.chars().count();
-    if total <= n {
-        return s.to_string();
-    }
-    s.chars().skip(total - n).collect()
 }
 
 #[cfg(test)]

@@ -99,6 +99,10 @@ Ele sai todo dia, na hora escolhida, com a agenda do dia, os e-mails que pedem r
 Ele usa os servidores `agenda` e `gmail` e só lê. Fonte fora do ar aparece como "não consegui ler".
 `GET /api/v1/resumo-da-manha` mostra o de agora sem enviar.
 
+**Relatório diário.** Vai no mesmo aviso, depois do resumo, e sai todo dia mesmo com o resumo desligado (às 8h, se nenhuma hora foi escolhida).
+Diz se o zylos está funcionando, o que ele consertou ou achou sozinho, se a cópia de segurança saiu, que mensagem ficou sem resposta e que chave ou conector parou; o que não deu para conferir aparece como "não conferido".
+O último fica no painel do Sentinel e em `GET /api/v1/relatorio-diario`; `POST` na mesma rota confere na hora, sem enviar. `ZYLOS_RELATORIO_DIARIO=0` desliga.
+
 **Código de verificação.** Desligado até você autorizar: ponha `codigos = true` no servidor `gmail` do `mcp.toml`.
 Com isso, a ferramenta `navegador.preencher_codigo` procura o código que o site acabou de mandar e preenche o campo da página.
 - Antes de preencher, você vê o site e o remetente e diz sim. Nenhum modo de aprovação dispensa a pergunta.

@@ -1,21 +1,40 @@
-//! `blender.criar`: o roteiro do bot monta a cena; o epílogo exporta e fotografa.
+//! `blender.criar`: o prólogo abre o modelo de partida, o roteiro do bot monta a cena e o
+//! epílogo exporta, fotografa e confere o arquivo que saiu.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use base64::Engine as _;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_sandbox::executor::{caminho_simples, pasta_zylos_segura};
 
+use super::pecas::{conferencia, fora_do_arquivo, Arquivo, Peca};
 use super::{
-    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, raiz, rodar, ultimas_linhas,
+    arquivo_novo, criado, falha_de_arquivo, impresso, invalido, mostrar, raiz, rodar,
+    ultimas_linhas,
 };
-use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
+use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
-const EPILOGO: &str = include_str!("blender_epilogo.py");
-const CENA_VAZIA: &str = "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True)";
-const MAX_IMAGEM: usize = 5 * 1024 * 1024;
+const PROLOGO: &str = concat!(
+    include_str!("blender_ler.py"),
+    include_str!("blender_prologo.py")
+);
+const EPILOGO: &str = concat!(
+    include_str!("blender_ler.py"),
+    include_str!("blender_epilogo.py")
+);
+/// O epílogo imprime as medidas de cada peça e o que faltou no arquivo nesta linha.
+const PECAS: &str = "zylos-pecas ";
+/// O prólogo e o epílogo cercam com esta linha o que o roteiro imprime.
+const ROTEIRO: &str = "\nzylos-roteiro";
+const FORMATOS: [&str; 5] = ["glb", "stl", "obj", "fbx", "blend"];
+
+#[derive(Default, Deserialize)]
+struct Conferido {
+    pecas: Vec<Peca>,
+    arquivo: Arquivo,
+}
 
 pub struct Blender {
     perfil: Perfil,
@@ -29,13 +48,17 @@ impl Blender {
             "Cria peças e imagens 3D com o Blender desta máquina. Escreva antes um roteiro .py que \
              só monta a cena com `bpy` (ela começa vazia, em metros, com Z para cima); a ferramenta \
              exporta o modelo e faz a imagem. Sem câmera ou luz no roteiro, ela enquadra e ilumina \
-             sozinha. Erro volta com a linha do roteiro.",
+             sozinha. Com `modelo`, a resposta confere se cada peça saiu fechada e inteira e o que \
+             ficou fora do arquivo. Para alterar um modelo pronto, use `partir_de`. Erro volta \
+             com a linha do roteiro. Peça com medida: leia antes a skill `pecas-3d`.",
             json!({
                 "type": "object",
                 "properties": {
                     "roteiro": { "type": "string", "description": "Arquivo .py na pasta da execução" },
                     "imagem": { "type": "string", "description": "Imagem .png nova" },
                     "modelo": { "type": "string", "description": "Arquivo 3D novo: .glb, .stl (impressão 3D), .obj, .fbx ou .blend" },
+                    "partir_de": { "type": "string", "description": "Modelo pronto que a cena já traz ao abrir: .glb, .stl, .obj, .fbx ou .blend. O original não muda" },
+                    "quatro_lados": { "type": "boolean", "description": "Faz de `imagem` uma prévia rápida com quatro vistas, sem usar a câmera e a luz do roteiro" },
                     "largura": lado,
                     "altura": lado
                 },
@@ -71,10 +94,18 @@ impl Ferramenta for Blender {
                 .transpose()
         };
         let imagem = novo("imagem", &["png"])?;
-        let modelo = novo("modelo", &["glb", "stl", "obj", "fbx", "blend"])?;
+        let modelo = novo("modelo", &FORMATOS)?;
         if imagem.is_none() && modelo.is_none() {
             return Err(invalido("peça uma `imagem`, um `modelo` ou os dois"));
         }
+        let quatro_lados = a["quatro_lados"].as_bool().unwrap_or(false);
+        if quatro_lados && imagem.is_none() {
+            return Err(invalido("`quatro_lados` precisa de `imagem`"));
+        }
+        let partida = a["partir_de"]
+            .as_str()
+            .map(|r| modelo_pronto(&raiz, r))
+            .transpose()?;
         let lado = |campo: &str, padrao: u64| match &a[campo] {
             Value::Null => Ok(padrao),
             v => v
@@ -85,6 +116,8 @@ impl Ferramenta for Blender {
         let pedido = json!({
             "imagem": imagem.as_deref().map(caminho_simples),
             "modelo": modelo.as_deref().map(caminho_simples),
+            "partir_de": partida.as_deref().map(caminho_simples),
+            "quatro_lados": quatro_lados,
             "largura": lado("largura", 1280)?,
             "altura": lado("altura", 720)?,
         });
@@ -95,13 +128,17 @@ impl Ferramenta for Blender {
             )
         })?;
 
-        let epilogo = tempfile::Builder::new()
-            .prefix("blender-")
-            .suffix(".py")
-            .tempfile_in(pasta_zylos_segura(&raiz).map_err(falha_de_arquivo)?)
-            .map_err(falha_de_arquivo)?
-            .into_temp_path();
-        std::fs::write(&epilogo, EPILOGO).map_err(falha_de_arquivo)?;
+        let pasta = pasta_zylos_segura(&raiz).map_err(falha_de_arquivo)?;
+        let auxiliar = |texto: &str| {
+            let p = tempfile::Builder::new()
+                .prefix("blender-")
+                .suffix(".py")
+                .tempfile_in(&pasta)?
+                .into_temp_path();
+            std::fs::write(&p, texto).map(|()| p)
+        };
+        let prologo = auxiliar(PROLOGO).map_err(falha_de_arquivo)?;
+        let epilogo = auxiliar(EPILOGO).map_err(falha_de_arquivo)?;
         let mut args: Vec<_> = [
             "--background",
             "--factory-startup",
@@ -110,21 +147,23 @@ impl Ferramenta for Blender {
             "4",
             "--python-exit-code",
             "1",
-            "--python-expr",
-            CENA_VAZIA,
-            "--python",
         ]
         .map(Into::into)
         .into();
-        args.extend([
-            caminho_simples(&roteiro).into(),
-            "--python".into(),
-            caminho_simples(&epilogo).into(),
-            "--".into(),
-            pedido.to_string().into(),
-        ]);
+        for parte in [&*prologo, &roteiro, &*epilogo] {
+            args.extend(["--python".into(), caminho_simples(parte).into()]);
+        }
+        args.extend(["--".into(), pedido.to_string().into()]);
         let _vaga = crate::fundo::vaga_pesada("blender.criar".into(), ctx).await?;
-        let r = rodar(&blender, args, &raiz, 25, 8).await?;
+        let original = partida
+            .map(|p| Original::guardar(p, &pasta))
+            .transpose()
+            .map_err(falha_de_arquivo)?;
+        let r = rodar(&blender, args, &raiz, 25, 8).await;
+        let voltou = original
+            .map_or(Ok(false), Original::devolver)
+            .map_err(falha_de_arquivo)?;
+        let r = r?;
         let pedidos = [&a["imagem"], &a["modelo"]].map(Value::as_str);
         let [imagem, modelo] = pedidos.map(|p| p.map(|p| criado(&raiz, p)));
         let faltou = imagem == Some(None) || modelo == Some(None);
@@ -135,23 +174,90 @@ impl Ferramenta for Blender {
 
         let nomes = json!({ "imagem": a["imagem"], "modelo": a["modelo"] });
         let criados: Vec<&str> = pedidos.into_iter().flatten().collect();
-        let do_programa = ["Blender ", "Fra:", "Saved:", " Time:", "Read prefs"];
-        let mut saida = Saida::texto(format!(
-            "Pronto: {}.{}",
-            criados.join(" e "),
-            impresso(&r.saida, &do_programa)
-        ))
-        .com_dados(nomes);
+        let do_programa = [
+            "Blender ",
+            "Fra:",
+            "Saved:",
+            " Time:",
+            "Read blend:",
+            "Info: ",
+        ];
+        let do_roteiro = r.saida.split(ROTEIRO).nth(1).unwrap_or_default();
+        let conferido = conferido(&r.saida);
+        let mut texto = format!("Pronto: {}.", criados.join(" e "));
+        if quatro_lados {
+            texto += " Na imagem, em cima: frente e lado direito; embaixo: de cima e inclinada.";
+        }
+        if voltou {
+            texto += " O roteiro gravou por cima do modelo de partida, e eu devolvi o original: \
+                      o resultado sai em `modelo`.";
+        }
+        texto += &conferencia(&conferido.pecas, a["modelo"].as_str());
+        texto += &fora_do_arquivo(&conferido.arquivo);
+        texto += &impresso(do_roteiro, &do_programa);
+        let mut saida = Saida::texto(texto).com_dados(nomes);
         if let Some(png) = imagem.flatten().and_then(|p| std::fs::read(p).ok()) {
-            if png.len() <= MAX_IMAGEM {
-                saida.partes.push(Parte::Imagem {
-                    mime: "image/png".into(),
-                    base64: base64::engine::general_purpose::STANDARD.encode(png),
-                });
-            }
+            mostrar(&mut saida, &png);
         }
         Ok(saida)
     }
+}
+
+fn modelo_pronto(raiz: &Path, relativo: &str) -> Result<PathBuf, ErroFerramenta> {
+    let p = arquivos::resolver(raiz, relativo)?;
+    let ext = p.extension().unwrap_or_default().to_string_lossy();
+    if !p.is_file() || !FORMATOS.iter().any(|f| ext.eq_ignore_ascii_case(f)) {
+        return Err(invalido(format!(
+            "não achei um modelo .{} em {relativo}",
+            FORMATOS.join(", .")
+        )));
+    }
+    Ok(p)
+}
+
+/// A cópia do modelo de partida: o roteiro pode gravar por cima dele.
+struct Original {
+    caminho: PathBuf,
+    copia: tempfile::TempPath,
+    marca: (u64, SystemTime),
+}
+
+impl Original {
+    fn guardar(caminho: PathBuf, pasta: &Path) -> std::io::Result<Self> {
+        let copia = tempfile::Builder::new()
+            .prefix("original-")
+            .tempfile_in(pasta)?
+            .into_temp_path();
+        std::fs::copy(&caminho, &copia)?;
+        let marca = Self::marca(&caminho)?;
+        Ok(Self {
+            caminho,
+            copia,
+            marca,
+        })
+    }
+
+    fn marca(p: &Path) -> std::io::Result<(u64, SystemTime)> {
+        let m = std::fs::symlink_metadata(p)?;
+        Ok((m.len(), m.modified()?))
+    }
+
+    /// Verdadeiro quando o arquivo tinha mudado e voltou a ser o que era.
+    fn devolver(self) -> std::io::Result<bool> {
+        if Self::marca(&self.caminho).is_ok_and(|m| m == self.marca) {
+            return Ok(false);
+        }
+        self.copia.persist(&self.caminho).map_err(|e| e.error)?;
+        Ok(true)
+    }
+}
+
+fn conferido(saida: &str) -> Conferido {
+    saida
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str(l.strip_prefix(PECAS)?).ok())
+        .unwrap_or_default()
 }
 
 /// O erro do Python com a última linha do roteiro que participou dele.

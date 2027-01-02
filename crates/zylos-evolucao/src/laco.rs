@@ -151,6 +151,7 @@ pub async fn rodar_laco(
     let gasto_usd = orc.gasto_usd();
     let fechou = orc.fechar(ev.orcamento(), hoje);
     let fim = resultado?;
+    gravar_auditoria(ev, &cfg.id, hoje, &mut estado.laco).await;
     fechou?;
     Ok(RelatorioFinal {
         fim,
@@ -160,6 +161,25 @@ pub async fn rodar_laco(
         gasto_usd,
         retomado,
     })
+}
+
+/// Por que cada proposta foi aceita ou recusada, em [`portao::CAMINHO_AUDITORIA`] (352). Não
+/// gravar só deixa um aviso: o que o laço aceitou continua valendo.
+async fn gravar_auditoria(ev: &Evolucao, id: &str, hoje: NaiveDate, laco: &mut Laco) {
+    if laco.auditoria.is_empty() {
+        return;
+    }
+    laco.auditoria.insert(
+        0,
+        format!("\n## {} · laço `{id}`\n", hoje.format("%d/%m/%Y")),
+    );
+    let Some(mut m) = laco.mudanca_de_auditoria() else {
+        return;
+    };
+    m.motivo = format!("por que o laço {id} aceitou ou recusou cada proposta");
+    if let Err(e) = ev.propor(Acao::Wiki, m).await {
+        tracing::warn!(erro = %e, laco = %id, "os motivos do laço não foram gravados");
+    }
 }
 
 struct Estado {
@@ -209,6 +229,10 @@ async fn rodadas(
                 Ok(()) => true,
                 Err(motivo) => {
                     tracing::warn!(id = %c.id, %motivo, "candidato fora da superfície editável");
+                    e.laco.auditoria.push(format!(
+                        "- recusado `{}` {:?}/{}: fora do que pode ser editado: {motivo}",
+                        c.id, c.superficie, c.modulo
+                    ));
                     false
                 }
             })
@@ -220,6 +244,7 @@ async fn rodadas(
         }
         // 36.1: o avaliador só vê ids anônimos e proponente "cego"; a ordem é a embaralhada.
         let (cegos, por_id) = as_cegas(&cands, &seletor::semente(&cfg.id, rodada, &cfg.dominio));
+        let ja_anotadas = e.laco.auditoria.len();
         let res = modos::rodar_com_base(
             cfg.modo,
             e.base.take(),
@@ -240,6 +265,11 @@ async fn rodadas(
         .await;
         // Volta aos ids originais antes de contabilidade, lições e relatório.
         let res = de_volta(res, &por_id);
+        for linha in &mut e.laco.auditoria[ja_anotadas..] {
+            for (cego, original) in &por_id {
+                *linha = linha.replace(&format!("`{cego}`"), &format!("`{}`", original.id));
+            }
+        }
 
         // 36.6: todos os candidatos decididos, sem rótulo repetido, heldout intacto.
         // A contabilidade conta quem foi à avaliação (o cego tira repetidos).
@@ -617,6 +647,15 @@ mod testes {
         assert_eq!(r.rodadas, 2);
         assert!(r.aceitos.is_empty());
         assert_eq!(av.sem_candidato.load(Ordering::SeqCst), 0);
+        let t = ev
+            .conhecimento()
+            .ler(portao::CAMINHO_AUDITORIA)
+            .expect("ler")
+            .expect("motivos gravados");
+        assert!(
+            t.contains("`grande-0`") && t.contains("fora do que pode ser editado"),
+            "{t}"
+        );
     }
 
     #[tokio::test]
@@ -662,6 +701,15 @@ mod testes {
         // O vazio é medido uma vez por laço, não uma por rodada.
         assert!(r.rodadas > 1);
         assert_eq!(av.sem_skill.load(Ordering::SeqCst), casos().len());
+        // 352: o motivo de cada recusa fica gravado, com o nome que a proposta tinha.
+        let t = ev
+            .conhecimento()
+            .ler(portao::CAMINHO_AUDITORIA)
+            .expect("ler")
+            .expect("motivos gravados");
+        assert!(t.contains("· laço `vazio`"), "{t}");
+        assert!(t.contains("não supera o conjunto vazio"), "{t}");
+        assert!(t.contains("- recusado `conserta-"), "{t}");
     }
 
     fn cfg(id: &str, rodadas: u32, sub_teto: f64) -> ConfigLaco {
