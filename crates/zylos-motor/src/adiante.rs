@@ -14,12 +14,14 @@
 //! nunca mudam o resultado.
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use crate::especular::{maior, passo_mtp_com, EstadoMtpMotor, PesosMtpMotor};
 use crate::leitura;
 use crate::lote::{self, Desfazer};
+use crate::medidor::Medidor;
 use crate::passada::ErroPassada;
-use crate::rascunho::{BuscaNgrama, Regulador};
+use crate::rascunho::BuscaNgrama;
 use crate::tronco::{EstadoMotor, ModeloMotor, SaidaMotor};
 
 /// Passada em lote ainda aberta: as propostas que o amostrador pode confirmar.
@@ -27,8 +29,10 @@ struct Aberto {
     desfazer: Desfazer,
     /// Palavras do lote já confirmadas (a primeira, dada, conta).
     confirmadas: usize,
-    /// Propostas feitas neste lote, para o regulador da repetição.
+    /// Propostas feitas neste lote.
     propostas: usize,
+    /// O que este lote já custou: a passada e cada confirmação.
+    tempo: Duration,
     /// Propostas ainda não confirmadas, com a saída do tronco de cada uma.
     pendentes: VecDeque<(u32, SaidaMotor)>,
 }
@@ -51,9 +55,7 @@ struct FonteMtp {
 /// Propostas pela repetição do próprio texto.
 struct FonteRepeticao {
     busca: BuscaNgrama,
-    regulador: Regulador,
-    /// O regulador como recebido, para voltar a ele a cada conversa.
-    molde: Regulador,
+    medidor: Medidor,
 }
 
 /// Rascunho sobre o estado de um gerador. Veja o módulo.
@@ -82,14 +84,10 @@ impl Adiante {
     }
 
     /// Rascunho pela repetição do próprio texto: a busca propõe o que já
-    /// apareceu antes, e o regulador desliga quando as propostas erram.
-    pub fn por_repeticao(busca: BuscaNgrama, regulador: Regulador) -> Self {
+    /// apareceu antes, e o medidor escolhe quantas conferir, ou nenhuma.
+    pub fn por_repeticao(busca: BuscaNgrama, medidor: Medidor) -> Self {
         Self {
-            fonte: Fonte::Repeticao(FonteRepeticao {
-                molde: regulador.clone(),
-                regulador,
-                busca,
-            }),
+            fonte: Fonte::Repeticao(FonteRepeticao { busca, medidor }),
             aberto: None,
             propostas: 0,
             aceitas: 0,
@@ -106,9 +104,7 @@ impl Adiante {
                 f.mtp.zerar();
                 f.h_ant = h_ultimo;
             }
-            Fonte::Repeticao(f) => {
-                f.regulador = f.molde.clone();
-            }
+            Fonte::Repeticao(f) => f.medidor.comecar(),
         }
         self.aberto = None;
         self.propostas = 0;
@@ -138,6 +134,21 @@ impl Adiante {
         Ok(())
     }
 
+    /// [`Self::fechar`], somando ao custo do lote o tempo desde `inicio`.
+    fn fechar_medindo(
+        &mut self,
+        m: &ModeloMotor,
+        e: &mut EstadoMotor,
+        inicio: Instant,
+    ) -> Result<(), ErroPassada> {
+        let lote = self.aberto.as_ref().map(|a| (a.propostas, a.tempo));
+        self.fechar(m, e)?;
+        if let (Fonte::Repeticao(f), Some((propostas, tempo))) = (&mut self.fonte, lote) {
+            f.medidor.anotar_tempo(propostas, tempo + inicio.elapsed());
+        }
+        Ok(())
+    }
+
     /// `tokens` já tem a palavra nova no fim, na posição `tokens.len() - 1`;
     /// devolve os logits da seguinte. `ple(tokens, pos)` dá a entrada PLE da
     /// palavra `pos` de `tokens` (que pode ter propostas no fim). As contas se dividem entre
@@ -159,6 +170,10 @@ impl Adiante {
             recebido: 0,
         })?;
         let pos = tokens.len() - 1;
+        let inicio = Instant::now();
+        if let Fonte::Repeticao(f) = &mut self.fonte {
+            f.medidor.seguir(token);
+        }
         // A palavra era a proposta seguinte: a conta já foi feita.
         if let Some(a) = self.aberto.as_mut() {
             if a.pendentes.front().is_some_and(|(t, _)| *t == token) {
@@ -186,19 +201,15 @@ impl Adiante {
                     f.h_ant = Some(saida.h_nextn);
                 }
                 if a.pendentes.is_empty() {
-                    if let Fonte::Repeticao(f) = &mut self.fonte {
-                        f.regulador.registrar(a.propostas, a.confirmadas - 1);
-                    }
-                    self.fechar(m, e)?;
+                    self.fechar_medindo(m, e, inicio)?;
+                } else {
+                    a.tempo += inicio.elapsed();
                 }
                 return Ok(saida.logits);
             }
         }
         // Palavra nova: volta o estado ao confirmado e lê de novo.
-        if let (Fonte::Repeticao(f), Some(a)) = (&mut self.fonte, &self.aberto) {
-            f.regulador.registrar(a.propostas, a.confirmadas - 1);
-        }
-        self.fechar(m, e)?;
+        self.fechar_medindo(m, e, inicio)?;
         let mut lote_tokens: Vec<u32> = vec![token];
         match &mut self.fonte {
             Fonte::Mtp(f) => {
@@ -227,20 +238,24 @@ impl Adiante {
                 }
             }
             Fonte::Repeticao(f) => {
-                if f.regulador.ligado() || f.regulador.sondar() {
-                    let propostas = f.busca.propor(tokens);
-                    self.propostas += propostas.len() as u64;
-                    lote_tokens.extend(propostas);
+                let mut propostas = f.busca.propor(tokens);
+                if f.medidor.precisa_de_sombra() {
+                    f.medidor.abrir_sombra(&propostas);
                 }
+                propostas.truncate(f.medidor.quantas(propostas.len()));
+                self.propostas += propostas.len() as u64;
+                lote_tokens.extend(propostas);
             }
         }
+        let inicio = Instant::now();
         if lote_tokens.len() == 1 {
             // Sem propostas, nada a desfazer: a escrita comum não copia o estado a cada
             // palavra e deixa o GDN na placa.
             let emb = ple(tokens, pos)?;
             let fim = leitura::escrever(m, e, token as usize, pos, emb.as_deref(), tarefas)?;
-            if let Fonte::Mtp(f) = &mut self.fonte {
-                f.h_ant = Some(fim.h_nextn);
+            match &mut self.fonte {
+                Fonte::Mtp(f) => f.h_ant = Some(fim.h_nextn),
+                Fonte::Repeticao(f) => f.medidor.anotar_tempo(0, inicio.elapsed()),
             }
             return Ok(fim.logits);
         }
@@ -267,6 +282,7 @@ impl Adiante {
             confirmadas: 1,
             propostas: pendentes.len(),
             pendentes,
+            tempo: inicio.elapsed(),
         });
         Ok(primeira.logits)
     }
@@ -374,9 +390,8 @@ mod testes {
             }
             let mut ad = Adiante::por_repeticao(
                 BuscaNgrama::nova(1, 3, k).unwrap(),
-                Regulador::novo(8, 0.5).unwrap(),
+                Medidor::que_compensa(4),
             );
-            ad.comecar(None);
             let (mut tokens, mut ultimo_ad) = (prompt.to_vec(), ultimo.clone());
             for i in 0..10 {
                 let abertas = ad.propostas_abertas();
@@ -413,9 +428,8 @@ mod testes {
         let mut e = EstadoMotor::novo(&m);
         let mut ad = Adiante::por_repeticao(
             BuscaNgrama::nova(1, 3, 4).unwrap(),
-            Regulador::novo(8, 0.5).unwrap(),
+            Medidor::que_compensa(4),
         );
-        ad.comecar(None);
         let mut tokens = vec![3u32, 17, 5, 3, 17, 5, 3, 17];
         for (pos, &t) in tokens.iter().enumerate() {
             passo(&m, &mut e, t as usize, pos, Some(&ple)).unwrap();

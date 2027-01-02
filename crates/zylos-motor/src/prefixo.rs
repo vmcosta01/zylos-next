@@ -396,6 +396,11 @@ impl Leitura {
         }
     }
 
+    /// Palavras do pedido que já estão no estado.
+    pub(crate) fn lidas(&self) -> usize {
+        self.lidas
+    }
+
     /// O estado, as palavras lidas e quantas vieram do cache.
     pub(crate) fn fechar(self) -> (EstadoMotor, Vec<u32>, usize) {
         (self.estado, self.prompt, self.reaproveitadas)

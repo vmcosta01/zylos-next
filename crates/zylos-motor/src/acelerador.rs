@@ -120,6 +120,18 @@ pub trait EspecialistasNaPlaca: Send + Sync {
     fn tem(&self, i: usize) -> bool;
     /// Σ peso·especialista_i(x) dos escolhidos, numa ida e volta, na ordem dada.
     fn aplicar(&self, x: &[f32], escolhidos: &[(usize, f32)]) -> Result<Vec<f32>, ErroPlaca>;
+    /// Põe o especialista `entra` no lugar do `sai`, na mesma memória (108.3). Se a cópia
+    /// falhar no meio, nenhum dos dois fica na placa. Só entre duas passadas.
+    fn trocar(
+        &self,
+        _sai: usize,
+        _entra: usize,
+        _pesos: [&MatrizBlocos; 3],
+    ) -> Result<(), ErroPlaca> {
+        Err(ErroPlaca::Indisponivel(
+            "esta placa não troca especialistas".into(),
+        ))
+    }
 }
 
 /// Mistura de entrada das conexões hiper na placa. Não guarda estado entre
@@ -224,6 +236,32 @@ pub trait GdnNaPlaca: Send + Sync {
     ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
         let _ = (dono, hc_a, hc_f, fluxos);
         Ok(None)
+    }
+    /// [`Self::meia_camada`] de várias palavras seguidas da mesma conversa, com o mesmo
+    /// resultado, bit a bit, de uma chamada por palavra. A placa deve fazer todas numa ida
+    /// e volta; o padrão faz uma por palavra. `Ok(None)`: nada foi feito.
+    fn meia_camada_varias(
+        &self,
+        dono: u64,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [Vec<f32>],
+    ) -> Result<Option<Vec<EntradaMisturada>>, ErroPlaca> {
+        // Só a primeira palavra pode dar `None`: as peças são as mesmas para todas.
+        fluxos
+            .iter_mut()
+            .map(|f| self.meia_camada(dono, hc_a, hc_f, f))
+            .collect()
+    }
+    /// Guarda na própria placa uma cópia do estado de `dono`, no lugar da anterior, para
+    /// [`Self::voltar`]. `Ok(false)`: esta placa não guarda.
+    fn marcar(&self, dono: u64) -> Result<bool, ErroPlaca> {
+        let _ = dono;
+        Ok(false)
+    }
+    /// Volta o estado de `dono` ao da última [`Self::marcar`]. Erro se não há cópia dele.
+    fn voltar(&self, dono: u64) -> Result<(), ErroPlaca> {
+        Err(ErroPlaca::Driver(format!("sem cópia do estado de {dono}")))
     }
 }
 

@@ -65,6 +65,15 @@ impl Perfil {
         }
     }
 
+    /// Contagem de cada um dos `n` especialistas da camada.
+    pub(crate) fn contagens(&self, camada: u16, n: usize) -> Vec<u64> {
+        let de = |e: usize| {
+            let chave = (camada, u16::try_from(e).ok()?);
+            self.contagens.get(&chave).copied()
+        };
+        (0..n).map(|e| de(e).unwrap_or(0)).collect()
+    }
+
     /// Quantos especialistas têm contagem.
     pub fn len(&self) -> usize {
         self.contagens.len()

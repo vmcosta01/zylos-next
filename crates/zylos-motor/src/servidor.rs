@@ -13,9 +13,12 @@ use crate::adiante::Adiante;
 use crate::especular::PesosMtpMotor;
 use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
+use crate::medidor::Medidor;
 use crate::passada::ErroPassada;
+use crate::perfil::Perfil;
 use crate::prefixo::{CachePrefixo, Fim, Leitura, ESPACO_PADRAO, PASSO_PADRAO};
-use crate::rascunho::{BuscaNgrama, Regulador};
+use crate::rascunho::BuscaNgrama;
+use crate::rodizio::Rodizio;
 use crate::tabela_ple::TabelaPle;
 use crate::tokenizador::Tokenizador;
 use crate::tronco::{EstadoMotor, ModeloMotor};
@@ -66,6 +69,10 @@ pub trait Gerador {
         _max: usize,
     ) -> Result<Option<Vec<f32>>, ErroServidor> {
         self.comecar(dono, tokens).map(Some)
+    }
+    /// Quantas palavras o último [`Gerador::ler_parte`] leu (zero: não se sabe).
+    fn lidas_na_parte(&self) -> usize {
+        0
     }
     /// Acrescenta `token` e devolve os logits da palavra seguinte.
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor>;
@@ -180,6 +187,10 @@ pub struct GeradorTronco {
     /// Rascunho MTP ou por repetição (desligado sem [`GeradorTronco::com_rascunho`]
     /// ou [`GeradorTronco::com_repeticao`]).
     adiante: Option<Adiante>,
+    /// Palavras lidas no último `ler_parte`.
+    lidas_na_parte: usize,
+    /// Troca dos especialistas da placa pelo uso recente (108.3).
+    rodizio: Option<Rodizio>,
 }
 
 impl GeradorTronco {
@@ -201,6 +212,8 @@ impl GeradorTronco {
             guarda: None,
             opcoes: Opcoes::default(),
             adiante: None,
+            lidas_na_parte: 0,
+            rodizio: None,
         })
     }
 
@@ -212,15 +225,28 @@ impl GeradorTronco {
     }
 
     /// Liga o rascunho tirado do próprio texto repetido, com até `k` palavras por
-    /// passada (78.12). As respostas não mudam, e ele se desliga quando não compensa.
+    /// passada (78.12). O tamanho sai do tempo medido nesta máquina, e ele se desliga quando
+    /// não compensa (108.1).
     /// Troca o rascunho MTP, se havia um.
     pub fn com_repeticao(mut self, k: usize) -> Result<Self, ErroServidor> {
         let erro = |e| ErroServidor::Motor(format!("rascunho por repetição: {e}"));
         let busca = BuscaNgrama::nova(2, 4, k).map_err(erro)?;
-        // Conferir uma palavra a mais custou de 34% a 40% de uma passada (nuvem, 29/12).
-        let regulador = Regulador::novo(16, 0.4).map_err(erro)?;
-        self.adiante = Some(Adiante::por_repeticao(busca, regulador));
+        self.adiante = Some(Adiante::por_repeticao(busca, Medidor::novo(k)));
         Ok(self)
+    }
+
+    /// Troca os especialistas da placa conforme o assunto (108.3), a partir do `perfil` que
+    /// escolheu os primeiros.
+    pub fn com_rodizio(mut self, perfil: &Perfil) -> Self {
+        self.rodizio = Some(Rodizio::novo(&self.modelo, perfil));
+        self
+    }
+
+    /// `palavras` a mais passaram pelo modelo: talvez seja hora de trocar.
+    fn revezar(&mut self, palavras: usize) {
+        if let Some(r) = &mut self.rodizio {
+            r.andar(&self.modelo, palavras);
+        }
     }
 
     /// Atende até `n` conversas ao mesmo tempo, escrevendo uma palavra de cada por
@@ -307,6 +333,7 @@ impl Gerador for GeradorTronco {
             }
         };
         let ple = &self.ple;
+        let antes = leitura.lidas();
         let fim = leitura.continuar(
             &self.modelo,
             &mut self.comecos,
@@ -314,6 +341,8 @@ impl Gerador for GeradorTronco {
             max,
             self.opcoes,
         )?;
+        self.lidas_na_parte = leitura.lidas() - antes;
+        self.revezar(self.lidas_na_parte);
         self.gravar_tirados();
         let Some(fim) = fim else {
             self.vagas[self.atual].lendo = Some(leitura);
@@ -332,7 +361,12 @@ impl Gerador for GeradorTronco {
         Ok(Some(fim.logits))
     }
 
+    fn lidas_na_parte(&self) -> usize {
+        self.lidas_na_parte
+    }
+
     fn avancar(&mut self, token: u32) -> Result<Vec<f32>, ErroServidor> {
+        self.revezar(1);
         let c = &mut self.vagas[self.atual];
         let pos = c.tokens.len();
         c.tokens.push(token);
@@ -391,6 +425,10 @@ impl Gerador for GeradorTronco {
     fn soltar_placa(&mut self) {
         // Primeiro os estados das conversas voltam para a RAM; depois a placa é esquecida e
         // cada camada larga os especialistas fixos lá, para a memória dela voltar já.
+        // O rascunho aberto se desfaz com a cópia que está na placa, então fecha antes.
+        if let Some(a) = &mut self.adiante {
+            let _ = a.fechar(&self.modelo, &mut self.vagas[self.atual].estado);
+        }
         for c in &mut self.vagas {
             let _ = c.estado.trazer_da_placa();
             if let Some(l) = &mut c.lendo {
@@ -453,6 +491,7 @@ impl Gerador for GeradorTronco {
             self.trocar(vaga);
             return Ok(vec![self.avancar(token)?]);
         }
+        self.revezar(pedidos.len());
         // O estado de cada vaga sai na ordem delas, e não na dos pedidos.
         let mut ordem: Vec<usize> = (0..pedidos.len()).collect();
         ordem.sort_unstable_by_key(|&i| pedidos[i].0);
@@ -1033,6 +1072,37 @@ mod testes {
             content: texto.into(),
             reasoning_content: None,
         }
+    }
+
+    /// O uso medido chega ao rodízio a cada 32 palavras, lidas ou escritas (108.3), e o
+    /// texto é o mesmo de quem não troca nada.
+    #[test]
+    fn o_rodizio_acompanha_o_que_se_le_e_o_que_se_escreve() {
+        use crate::tronco::testes::{do_gabarito, miniatura_teste, ple_emb_fixo, quantizar};
+        let abrir = || {
+            let mut g = miniatura_teste();
+            quantizar(&mut g);
+            let ple = FontePle::Constante(ple_emb_fixo());
+            GeradorTronco::novo(do_gabarito(&g), ple, 0).unwrap()
+        };
+        let notas = |g: &GeradorTronco| g.rodizio.as_ref().unwrap().notas.concat();
+        let mut sem = abrir();
+        let mut com = abrir().com_rodizio(&Perfil::default());
+        let comeco: Vec<u32> = (1..=20).collect();
+        let (mut a, mut b) = (
+            sem.comecar(None, &comeco).unwrap(),
+            com.comecar(None, &comeco).unwrap(),
+        );
+        for escritas in 1..=12 {
+            assert!(notas(&com).iter().all(|&n| n == 0.0), "trocou cedo demais");
+            assert_eq!(a, b);
+            a = sem.avancar(escritas).unwrap();
+            b = com.avancar(escritas).unwrap();
+        }
+        // Na 32ª palavra entram as 31 anteriores: ela mesma ainda não passou pelo modelo.
+        let moe = &com.modelo.camadas[0].moe;
+        let total = 31 * moe.escolhidos_por_palavra() * com.modelo.camadas.len();
+        assert_eq!(notas(&com).iter().sum::<f32>(), total as f32);
     }
 
     /// Conversa montada, com o texto das mensagens entre `[` e `]`.

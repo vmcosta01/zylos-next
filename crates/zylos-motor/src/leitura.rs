@@ -13,8 +13,10 @@
 //!
 //! Para conferir rascunhos, em que o lote pode ser desfeito, veja `lote`.
 
+use std::sync::Arc;
 use std::time::Instant;
 
+use crate::acelerador::{gdn_na_placa, hc_na_placa, EntradaMisturada, GdnNaPlaca, HcNaPlaca};
 use crate::atencao;
 use crate::cronometro::{self, Parte};
 use crate::fusao_ple;
@@ -198,14 +200,7 @@ fn ler_bloco(
                 meia_camada_na_placa(camada, p, do_estado(&mut e.gdn, idx)?, fluxos)
             })?,
             ([fluxos], MisturaMotor::Atencao(p)) => cronometro::medir(Parte::Atencao, || {
-                let (Some(hc_a), Some(hc_f)) = (
-                    crate::acelerador::hc_na_placa(&camada.hc_atencao),
-                    crate::acelerador::hc_na_placa(&camada.hc_ffn),
-                ) else {
-                    return Ok(None);
-                };
-                let cache = do_estado(&mut e.kv, idx)?;
-                atencao::passo_na_placa(p, cache, &*hc_a, &*hc_f, fluxos, posicao0)
+                atencao_na_placa(camada, p, do_estado(&mut e.kv, idx)?, fluxos, posicao0)
             })?,
             _ => None,
         };
@@ -235,6 +230,20 @@ fn ler_bloco(
     Ok(res)
 }
 
+/// As peças de uma camada GDN que juntas fazem a meia camada na placa: o GDN, a mistura
+/// da atenção e a dos especialistas. `None` se falta alguma lá.
+pub(crate) type PecasGdn = (Arc<dyn GdnNaPlaca>, Arc<dyn HcNaPlaca>, Arc<dyn HcNaPlaca>);
+pub(crate) fn pecas_na_placa(
+    camada: &crate::tronco::CamadaMotor,
+    p: &PesosGdnMotor,
+) -> Option<PecasGdn> {
+    Some((
+        gdn_na_placa(p)?,
+        hc_na_placa(&camada.hc_atencao)?,
+        hc_na_placa(&camada.hc_ffn)?,
+    ))
+}
+
 /// A mistura da atenção, o GDN e a mistura dos especialistas da `camada`
 /// numa ida e volta à placa, quando as três peças estão lá. `None`: faça
 /// peça por peça (os `fluxos` não mudaram).
@@ -243,16 +252,27 @@ fn meia_camada_na_placa(
     p: &PesosGdnMotor,
     estado: &mut EstadoGdnMotor,
     fluxos: &mut [f32],
-) -> Result<Option<crate::acelerador::EntradaMisturada>, ErroPassada> {
-    use crate::acelerador::{gdn_na_placa, hc_na_placa};
-    let (Some(g), Some(hc_a), Some(hc_f)) = (
-        gdn_na_placa(p),
-        hc_na_placa(&camada.hc_atencao),
-        hc_na_placa(&camada.hc_ffn),
-    ) else {
+) -> Result<Option<EntradaMisturada>, ErroPassada> {
+    let Some((g, hc_a, hc_f)) = pecas_na_placa(camada, p) else {
         return Ok(None);
     };
     estado.meia_camada_na_placa(&g, &*hc_a, &*hc_f, fluxos)
+}
+
+/// Uma palavra da atenção com as duas misturas na placa, quando as peças estão lá (veja
+/// [`atencao::passo_na_placa`]).
+pub(crate) fn atencao_na_placa(
+    camada: &crate::tronco::CamadaMotor,
+    p: &atencao::PesosAtencaoMotor,
+    cache: &mut atencao::CacheKvMotor,
+    fluxos: &mut [f32],
+    posicao: usize,
+) -> Result<Option<EntradaMisturada>, ErroPassada> {
+    let (Some(hc_a), Some(hc_f)) = (hc_na_placa(&camada.hc_atencao), hc_na_placa(&camada.hc_ffn))
+    else {
+        return Ok(None);
+    };
+    atencao::passo_na_placa(p, cache, &*hc_a, &*hc_f, fluxos, posicao)
 }
 
 /// Estado da camada `idx`, ou erro se o estado não é deste modelo.
@@ -279,6 +299,21 @@ pub(crate) fn por_camada(
         dentro = cronometro::nanos_desde(t);
         saida
     };
+    let entradas = misturar(hc, res, tarefas)?;
+    let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
+    let saidas = f(&xs)?;
+    combinar(hc, res, &saidas, &entradas)?;
+    let total = cronometro::nanos_desde(inicio);
+    cronometro::somar(Parte::Fluxos, total.saturating_sub(dentro));
+    Ok(())
+}
+
+/// A entrada da camada e o inject de cada palavra.
+pub(crate) fn misturar(
+    hc: &hiperconexoes::PesosHcMotor,
+    res: &[Vec<f32>],
+    tarefas: usize,
+) -> Result<Vec<EntradaMisturada>, ErroPassada> {
     // Com menos palavras que linhas de execução, divide a conta de cada palavra.
     let (por_palavra, na_conta) = if res.len() < tarefas {
         (1, tarefas)
@@ -286,21 +321,15 @@ pub(crate) fn por_camada(
         (tarefas, 1)
     };
     // Várias palavras com a mistura na placa: todas numa ida e volta.
-    let entradas = match hiperconexoes::misturar_na_placa(hc, res) {
-        Some(e) => e,
+    match hiperconexoes::misturar_na_placa(hc, res) {
+        Some(e) => Ok(e),
         None => paralelo::em_partes(res, por_palavra, |parte| {
             parte
                 .iter()
                 .map(|fluxos| hiperconexoes::misturar_entrada_com(hc, fluxos, na_conta))
                 .collect()
-        })?,
-    };
-    let xs: Vec<&[f32]> = entradas.iter().map(|(cur, _)| cur.as_slice()).collect();
-    let saidas = f(&xs)?;
-    combinar(hc, res, &saidas, &entradas)?;
-    let total = cronometro::nanos_desde(inicio);
-    cronometro::somar(Parte::Fluxos, total.saturating_sub(dentro));
-    Ok(())
+        }),
+    }
 }
 
 /// Como [`por_camada`], com as entradas já misturadas (pela placa).

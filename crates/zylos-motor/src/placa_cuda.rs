@@ -9,7 +9,7 @@
 //! execução, uma warp por linha da matriz.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use cudarc::driver::{
     CudaContext, CudaFunction, CudaSlice, CudaStream, CudaView, CudaViewMut, LaunchConfig,
@@ -209,6 +209,7 @@ impl PlacaCuda {
             .clone();
         let pesos = self.stream.clone_htod(m.dados()).map_err(driver)?;
         Ok(Arc::new(MatrizCuda {
+            tipo: m.tipo(),
             pesos,
             linhas: m.linhas(),
             colunas: m.colunas(),
@@ -287,7 +288,7 @@ impl Placa for PlacaCuda {
             acc: stream.alloc_zeros::<f32>(dim).map_err(driver)?,
         });
         Ok(Arc::new(EspecialistasCuda {
-            mats,
+            mats: RwLock::new(mats),
             bytes,
             dim,
             interno,
@@ -369,6 +370,7 @@ impl Placa for PlacaCuda {
             saida: zeros(p.hv * p.dv)?,
             norma: zeros(p.hv * p.dv)?,
             y: zeros(p.dim)?,
+            marca: None,
         };
         let floats = 4 * canais
             + 2 * p.hv
@@ -545,6 +547,9 @@ struct VivosGdn {
     saida: CudaSlice<f32>,
     norma: CudaSlice<f32>,
     y: CudaSlice<f32>,
+    /// De quem é a cópia, o histórico e S (veja [`GdnNaPlaca::marcar`]). Só ocupa memória
+    /// quando há rascunho.
+    marca: Option<(u64, CudaSlice<f32>, CudaSlice<f32>)>,
 }
 
 /// Camada GDN na placa CUDA (cuda/gdn.cu), com o estado de um dono.
@@ -676,6 +681,68 @@ impl GdnNaPlaca for GdnCuda {
         hc_f: &dyn HcNaPlaca,
         fluxos: &mut [f32],
     ) -> Result<Option<EntradaMisturada>, ErroPlaca> {
+        let uma = self.meias(dono, hc_a, hc_f, &mut [fluxos])?;
+        Ok(uma.and_then(|mut v| v.pop()))
+    }
+
+    fn meia_camada_varias(
+        &self,
+        dono: u64,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        fluxos: &mut [Vec<f32>],
+    ) -> Result<Option<Vec<EntradaMisturada>>, ErroPlaca> {
+        let mut fluxos: Vec<&mut [f32]> = fluxos.iter_mut().map(Vec::as_mut_slice).collect();
+        self.meias(dono, hc_a, hc_f, &mut fluxos)
+    }
+
+    fn marcar(&self, dono: u64) -> Result<bool, ErroPlaca> {
+        self.conferir_dono(dono)?;
+        let mut guarda = self.vivos.lock().map_err(envenenado)?;
+        let v = &mut *guarda;
+        let st = &self.stream;
+        let (mut historico, mut s) = match v.marca.take() {
+            Some((_, historico, s)) => (historico, s),
+            None => {
+                let nova = |n: usize| st.alloc_zeros::<f32>(n);
+                // Sem memória para a cópia, o rascunho é conferido na CPU.
+                let (Ok(historico), Ok(s)) = (nova(v.historico.len()), nova(v.s.len())) else {
+                    return Ok(false);
+                };
+                (historico, s)
+            }
+        };
+        st.memcpy_dtod(&v.historico, &mut historico)
+            .map_err(driver)?;
+        st.memcpy_dtod(&v.s, &mut s).map_err(driver)?;
+        v.marca = Some((dono, historico, s));
+        Ok(true)
+    }
+
+    fn voltar(&self, dono: u64) -> Result<(), ErroPlaca> {
+        self.conferir_dono(dono)?;
+        let mut guarda = self.vivos.lock().map_err(envenenado)?;
+        let v = &mut *guarda;
+        let Some((_, historico, s)) = v.marca.as_ref().filter(|(de, ..)| *de == dono) else {
+            return Err(ErroPlaca::Driver(format!("sem cópia do estado de {dono}")));
+        };
+        self.stream
+            .memcpy_dtod(historico, &mut v.historico)
+            .map_err(driver)?;
+        self.stream.memcpy_dtod(s, &mut v.s).map_err(driver)
+    }
+}
+
+impl GdnCuda {
+    /// Meias camadas de palavras seguidas, com uma espera só no fim. Os lançamentos andam
+    /// em ordem na fila da placa, então cada palavra usa os mesmos espaços da anterior.
+    fn meias(
+        &self,
+        dono: u64,
+        hc_a: &dyn HcNaPlaca,
+        hc_f: &dyn HcNaPlaca,
+        todos: &mut [&mut [f32]],
+    ) -> Result<Option<Vec<EntradaMisturada>>, ErroPlaca> {
         fn de_cuda<'a>(h: &'a dyn HcNaPlaca, st: &Arc<CudaStream>) -> Option<&'a HcCuda> {
             h.como_any()
                 .and_then(|a| a.downcast_ref::<HcCuda>())
@@ -690,10 +757,10 @@ impl GdnNaPlaca for GdnCuda {
         if dim_a != dim || f.dims[..2] != a.dims[..2] || std::ptr::eq(a, f) {
             return Ok(None);
         }
-        if fluxos.len() != hc * dim {
+        if let Some(errado) = todos.iter().find(|f| f.len() != hc * dim) {
             return Err(ErroPlaca::Entrada {
                 esperado: hc * dim,
-                recebido: fluxos.len(),
+                recebido: errado.len(),
             });
         }
         // Sempre nesta ordem (mistura da atenção, GDN, mistura dos
@@ -703,24 +770,23 @@ impl GdnNaPlaca for GdnCuda {
         let mut gf = f.vivos.lock().map_err(envenenado)?;
         let (va, vg, vf) = (&mut *ga, &mut *gg, &mut *gf);
         let st = &self.stream;
-        st.memcpy_htod(&*fluxos, &mut va.fluxos).map_err(driver)?;
-        a.lancar(va)?;
-        st.memcpy_dtod(&va.cur, &mut vg.x).map_err(driver)?;
-        self.lancar(vg)?;
-        a.somar(va, &vg.y)?;
-        st.memcpy_dtod(&va.fluxos, &mut vf.fluxos).map_err(driver)?;
-        f.lancar(vf)?;
-        let mut cur = vec![0.0f32; dim];
-        let mut inject = vec![0.0f32; hc];
-        st.memcpy_dtoh(&vf.fluxos, fluxos).map_err(driver)?;
-        st.memcpy_dtoh(&vf.cur, &mut cur).map_err(driver)?;
-        st.memcpy_dtoh(&vf.inject, &mut inject).map_err(driver)?;
+        let mut saidas = vec![(vec![0.0f32; dim], vec![0.0f32; hc]); todos.len()];
+        for (fluxos, (cur, inject)) in todos.iter_mut().zip(&mut saidas) {
+            st.memcpy_htod(&**fluxos, &mut va.fluxos).map_err(driver)?;
+            a.lancar(va)?;
+            st.memcpy_dtod(&va.cur, &mut vg.x).map_err(driver)?;
+            self.lancar(vg)?;
+            a.somar(va, &vg.y)?;
+            st.memcpy_dtod(&va.fluxos, &mut vf.fluxos).map_err(driver)?;
+            f.lancar(vf)?;
+            st.memcpy_dtoh(&vf.fluxos, &mut **fluxos).map_err(driver)?;
+            st.memcpy_dtoh(&vf.cur, cur).map_err(driver)?;
+            st.memcpy_dtoh(&vf.inject, inject).map_err(driver)?;
+        }
         st.synchronize().map_err(driver)?;
-        Ok(Some((cur, inject)))
+        Ok(Some(saidas))
     }
-}
 
-impl GdnCuda {
     /// O passo com `v.x` já na placa; a saída fica em `v.y`.
     fn lancar(&self, v: &mut VivosGdn) -> Result<(), ErroPlaca> {
         let [_, hk, hv, dk, dv, canais] = self.dims;
@@ -1137,6 +1203,7 @@ impl HcCuda {
 }
 
 struct MatrizCuda {
+    tipo: TipoBloco,
     pesos: CudaSlice<u8>,
     linhas: usize,
     colunas: usize,
@@ -1155,7 +1222,7 @@ struct VivosMoe {
 }
 
 struct EspecialistasCuda {
-    mats: Vec<Option<[Arc<MatrizCuda>; 3]>>,
+    mats: RwLock<Vec<Option<[Arc<MatrizCuda>; 3]>>>,
     bytes: usize,
     dim: usize,
     interno: usize,
@@ -1204,7 +1271,39 @@ impl EspecialistasNaPlaca for EspecialistasCuda {
     }
 
     fn tem(&self, i: usize) -> bool {
-        self.mats.get(i).is_some_and(Option::is_some)
+        let mats = self.mats.read().unwrap_or_else(PoisonError::into_inner);
+        mats.get(i).is_some_and(Option::is_some)
+    }
+
+    fn trocar(&self, sai: usize, entra: usize, pesos: [&MatrizBlocos; 3]) -> Result<(), ErroPlaca> {
+        let fora = |i: usize| ErroPlaca::Indisponivel(format!("troca do especialista {i}"));
+        let mut mats = self.mats.write().unwrap_or_else(PoisonError::into_inner);
+        if !mats.get(entra).is_some_and(Option::is_none) {
+            return Err(fora(entra));
+        }
+        let trio = mats.get(sai).and_then(Option::as_ref);
+        let trio = trio.ok_or_else(|| fora(sai))?;
+        for (velha, nova) in trio.iter().zip(pesos) {
+            if velha.tipo != nova.tipo()
+                || velha.linhas != nova.linhas()
+                || velha.colunas != nova.colunas()
+                || velha.pesos.len() != nova.bytes()
+            {
+                return Err(fora(entra));
+            }
+        }
+        // Fora da lista durante a cópia: se ela falhar, a CPU faz os dois.
+        let mut trio = mats[sai].take().ok_or_else(|| fora(sai))?;
+        for (velha, nova) in trio.iter_mut().zip(pesos) {
+            let velha = Arc::get_mut(velha).ok_or_else(|| fora(sai))?;
+            self.stream
+                .memcpy_htod(nova.dados(), &mut velha.pesos)
+                .map_err(driver)?;
+        }
+        // Os pesos moram na RAM do cache, que pode soltá-los logo depois.
+        self.stream.synchronize().map_err(driver)?;
+        mats[entra] = Some(trio);
+        Ok(())
     }
 
     fn aplicar(&self, x: &[f32], escolhidos: &[(usize, f32)]) -> Result<Vec<f32>, ErroPlaca> {
@@ -1214,9 +1313,10 @@ impl EspecialistasNaPlaca for EspecialistasCuda {
                 recebido: x.len(),
             });
         }
+        let mats = self.mats.read().unwrap_or_else(PoisonError::into_inner);
         let mut trios = Vec::with_capacity(escolhidos.len());
         for &(i, peso) in escolhidos {
-            let trio = self.mats.get(i).and_then(Option::as_ref).ok_or_else(|| {
+            let trio = mats.get(i).and_then(Option::as_ref).ok_or_else(|| {
                 ErroPlaca::Indisponivel(format!("especialista {i} fora da placa"))
             })?;
             trios.push((trio, peso));
