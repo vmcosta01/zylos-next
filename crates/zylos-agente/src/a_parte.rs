@@ -239,6 +239,24 @@ mod testes {
     }
 
     #[test]
+    fn so_confere_quando_alguma_ferramenta_trouxe_algo() {
+        let pedido = json!({"bot": "b", "sistema": "", "tarefa": "?"});
+        let mut e = Execucao::nova(serde_json::from_value(pedido).unwrap());
+        e.pesquisa = serde_json::from_value(json!({"conferir_a_parte": true})).unwrap();
+        for (erro, falta) in [(true, false), (false, true)] {
+            e.mensagens.push(Mensagem::ResultadoFerramenta {
+                id_chamada: "a".into(),
+                partes: vec![Parte::texto("algo")],
+                erro,
+            });
+            assert_eq!(falta_conferir(&e), falta);
+        }
+        e.mensagens
+            .push(Mensagem::usuario(format!("{CONFERIDA} ok")));
+        assert!(!falta_conferir(&e));
+    }
+
+    #[test]
     fn as_provas_trazem_o_que_fala_do_pedido_na_ordem_e_cabem_no_teto() {
         let pedido =
             json!({"bot": "b", "sistema": "", "tarefa": "quando abriu a ponte do Mirante?"});

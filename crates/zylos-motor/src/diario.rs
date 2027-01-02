@@ -205,7 +205,9 @@ mod testes {
         let (mut r, _) = d.comecar("ana", b"oi").unwrap().unwrap();
         r.anotar(7).unwrap();
         r.anotar(8).unwrap();
-        // Uma falta de luz deixa blocos zerados e meia anotação.
+        // Uma anotação fora do lugar, e os blocos zerados que uma falta de luz deixa.
+        let primeira = fs::read(&r.caminho).unwrap()[..ANOTACAO].to_vec();
+        r.arquivo.write_all(&primeira).unwrap();
         r.arquivo.write_all(&[0; 19]).unwrap();
         drop(r);
         let (mut r, antes) = d.comecar("ana", b"oi").unwrap().unwrap();
