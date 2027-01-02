@@ -184,19 +184,25 @@ impl Drop for SegundaTela {
         while self.janelas().iter().any(pastas) && Instant::now() < limite {
             std::thread::sleep(Duration::from_millis(50));
         }
-        self.pedidos = None;
-        if let Some(dona) = self.dona.take() {
-            let _ = dona.join();
-        }
-        // SAFETY: handles criados por esta tela e fechados uma vez só; a thread já saiu da área.
-        unsafe {
-            if self.job != 0 {
-                let job = HANDLE(self.job as *mut c_void);
+        // Os programas antes da thread: uma leitura presa num deles volta quando ele morre.
+        if self.job != 0 {
+            let job = HANDLE(self.job as *mut c_void);
+            // SAFETY: handle criado por esta tela e fechado uma vez só.
+            unsafe {
                 let _ = TerminateJobObject(job, 0);
                 let _ = CloseHandle(job);
             }
-            let _ = CloseDesktop(HDESK(self.hdesk as *mut c_void));
         }
+        self.pedidos = None;
+        if let Some(dona) = self.dona.take() {
+            let limite = Instant::now() + Duration::from_secs(5);
+            while !dona.is_finished() && Instant::now() < limite {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        // SAFETY: handle criado por esta tela. Com a thread ainda presa na área, o Windows
+        // recusa o fechamento e a solta no fim do processo.
+        let _ = unsafe { CloseDesktop(HDESK(self.hdesk as *mut c_void)) };
     }
 }
 
