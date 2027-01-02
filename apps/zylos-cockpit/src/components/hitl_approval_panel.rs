@@ -471,7 +471,7 @@ fn InlineApprovalCard(
             </div>
 
             <div class="approval-details">
-                {(approval.tool_name == PLANO).then(|| view! { <PlanoParaLer plano=plano_em(&approval.arguments_json) /> })}
+                {approval.tool_name.contains(PLANO).then(|| view! { <PlanoParaLer plano=plano_em(&approval.arguments_json) /> })}
                 <details>
                     <summary>{crate::t!("Ver argumentos", "See arguments")}</summary>
                     <pre class="approval-args">{approval.arguments_json.clone()}</pre>

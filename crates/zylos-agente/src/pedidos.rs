@@ -202,7 +202,8 @@ pub fn de_aprovacao(
 ) -> PedidoHumano {
     let nomes: Vec<&str> = chamadas.iter().map(|c| c.nome.as_str()).collect();
     let computador = nomes.iter().any(|n| age_no_computador(n));
-    let plano = nomes == [zylos_ferramentas::PLANO_APRESENTAR];
+    // Com o plano no meio, o sim é só dele: o que veio junto e mexe em algo não roda.
+    let plano = nomes.contains(&zylos_ferramentas::PLANO_APRESENTAR);
     let (tipo, titulo) = if plano {
         (
             TipoPedido::Aprovar,
@@ -320,9 +321,11 @@ mod tests {
         assert_eq!(p.tipo, TipoPedido::Aprovar);
         assert!(p.detalhe.contains("CPF"));
         let plano = chamada("plano.apresentar", json!({"resumo": "Uma página."}));
-        let p = de_aprovacao("ana", &[&plano], &Default::default());
-        assert_eq!(p.titulo, "O bot ana fez um plano e espera o seu sim");
-        assert!(p.detalhe.contains("depois que você aprovar"));
+        for juntas in [vec![&plano], vec![&a, &plano]] {
+            let p = de_aprovacao("ana", &juntas, &Default::default());
+            assert_eq!(p.titulo, "O bot ana fez um plano e espera o seu sim");
+            assert!(p.detalhe.contains("depois que você aprovar"));
+        }
         assert!(!p.tipo.e_resposta());
     }
 }
