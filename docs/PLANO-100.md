@@ -2925,3 +2925,28 @@ Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que f
 | 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
 
 **Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
+
+---
+
+## F104. Ideias de cinco artigos de 2026 (aprovada pelo Victor em 2027-01-02, 12 itens, ~26 dias)
+
+Vem da leitura de Kimi K2.5 (arXiv 2602.02276), GLM-5 (2602.15763), DeepSeek-V4 (2606.19348), Gemma 4 (2607.02770) e DreamZero (2602.15922), de dez artigos parecidos que ajustaram as provas e do estudo do Odysseus (AGPL-3.0, só ideias, nenhum código). Nada aqui exige treinar modelo. A 104.2, a 104.3 e as da 104.6 à 104.12 só ficam ligadas se a medição no zylos mostrar ganho.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 104.1 | **Ferramentas no motor do Qwen4.** O servidor aceita `tools`, `tool_choice` e resultados de ferramenta, no formato em que o Qwen4 foi treinado, e devolve `tool_calls`. Aceite: nas mesmas 20 tarefas com ferramentas, acerta pelo menos tanto quanto o modo por texto, com menos chamadas malformadas; erros contados por tipo (malformada, ferramenta inexistente, argumento errado, falha do servidor). | P1 | 4 |
+| 104.2 | **Pesquisa longa com contexto enxuto.** Só os 5 últimos resultados ficam inteiros, com recomeço limpo ao passar de um limite; o que sai continua guardado e pesquisável. Aceite: em 20 pesquisas com modelo de verdade, o acerto não cai e os tokens diminuem. | P1 | 2 |
+| 104.3 | **Medir se dividir o trabalho entre bots valeu.** Passos críticos: os do principal mais o maior dos ajudantes em cada rodada; fração de ajudantes que terminaram; custo a mais. Aceite: a tela da execução mostra o tempo poupado e o custo, e avisa num caso de divisão inútil montado de propósito. | P1 | 2 |
+| 104.4 | **Resposta do Qwen4 que continua de onde parou.** Registro palavra por palavra durante a geração. Aceite: o motor encerrado à força no meio termina o mesmo texto ao voltar. | P2 | 2 |
+| 104.5 | **Prova com tarefas em sequência no mesmo projeto.** Cada tarefa parte do que o próprio bot deixou, e os testes de todos os passos anteriores rodam de novo. Aceite: 5 sequências de 4 tarefas, com resolvidos, quebrados e preservados contados a cada passo. | P2 | 3 |
+| 104.6 | **Tirar resultados repetidos logo depois da busca.** Antes de o bot ler, saem os que dizem o mesmo que outro já escolhido (arXiv 2608.08389). Aceite: nas mesmas 20 pesquisas da 104.2, os tokens diminuem e o acerto não cai. | P1 | 2 |
+| 104.7 | **Conferência separada na pesquisa.** Outra chamada, sem ver a conversa, escolhe as páginas e confere a resposta (arXiv 2608.23045). Aceite: nas mesmas 20 pesquisas, mais respostas certas sem gastar mais tokens. | P2 | 2 |
+| 104.8 | **O bot volta atrás quando erra o caminho.** Volta arquivos e conversa juntos a um ponto anterior, levando a anotação do que não deu certo (arXiv 2608.14380). Reaproveita os pontos da 37.5 e só desfaz arquivos que o próprio bot mudou naquela tarefa. Aceite: em 10 tarefas com um caminho errado montado de propósito, termina mais vezes do que sem voltar. | P2 | 3 |
+| 104.9 | **Busca na web que já traz o texto.** `web.buscar` devolve trechos das primeiras páginas, escolhidos pela pergunta, e `web.ler` aceita uma pergunta. O texto de fora chega marcado como dado, nunca como ordem. Aceite: 20 perguntas em português com resposta conhecida, com a mudança ligada e desligada, contando acertos, tempo e texto lido. | P1 | 3 |
+| 104.10 | **Responder com o que achou.** No limite de voltas, uma última chamada sem ferramentas escreve o que foi comprovado e diz o que faltou. Aceite: as 20 perguntas da 104.9. | P1 | 1 |
+| 104.11 | **Pesquisar antes de responder.** Em pedido de pesquisa, a primeira busca é obrigatória, e o bot pensa depois de ler a web. Aceite: as 20 perguntas da 104.9. | P1 | 1 |
+| 104.12 | **Reconhecer a mesma busca com outras palavras.** Avisa uma vez e depois barra. Hoje só a chamada idêntica é reconhecida. Junto com a 104.6. Aceite: as 20 perguntas da 104.9. | P2 | 1 |
+
+**Ordem.** 104.1, 104.2, 104.6 com 104.12, 104.9, 104.10, 104.11, 104.3, 104.4, 104.5, 104.7 e 104.8.
+
+**Fora da fase.** Economia de memória que exige treino (Gemma 4, DeepSeek-V4), modelo de robótica (DreamZero) e devolver o raciocínio antigo ao modelo, que piorou na 80.8.

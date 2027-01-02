@@ -19881,6 +19881,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sysinfo",
+ "tempfile",
  "windows-sys 0.59.0",
  "zylos-gabarito",
 ]

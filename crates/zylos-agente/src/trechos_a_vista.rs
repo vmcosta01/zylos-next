@@ -129,7 +129,11 @@ fn nota_em(m: &Mensagem) -> Option<String> {
 /// onde está, para não perder o cache do pedido.
 pub fn renovar(e: &mut crate::Execucao) -> bool {
     let velha = e.mensagens.iter().find_map(nota_em);
-    let nova = montar(&e.tarefa, &e.origens.trechos, &e.mensagens);
+    let nova = montar(
+        &e.tarefa,
+        &e.origens.trechos,
+        &crate::recomeco::historico(e),
+    );
     if nova == velha {
         return false;
     }

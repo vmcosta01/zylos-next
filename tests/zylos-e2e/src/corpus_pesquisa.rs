@@ -81,7 +81,7 @@ pub fn paginas() -> Vec<Pagina> {
     v
 }
 
-fn sem_acento(s: &str) -> String {
+pub(crate) fn sem_acento(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| match c {

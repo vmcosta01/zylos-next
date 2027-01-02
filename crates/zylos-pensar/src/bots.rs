@@ -125,6 +125,9 @@ impl Default for SecaoEncerrar {
 /// ```toml
 /// [contexto]
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
+/// resultados_inteiros = 5      # 104.2: só os 5 últimos resultados ficam inteiros (0 = os das 2 últimas voltas)
+/// recomeco_tokens = 32000      # 104.2: acima disto, recomeça com contexto limpo (0 = desligado)
+/// voltar_atras = true          # 104.8: o bot pode desfazer as últimas voltas, arquivos e conversa juntos
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
 /// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
 /// recuperacao = true           # F71.1: retoma pedido, próximo passo, erros, pendências e memórias do trabalho anterior
@@ -134,6 +137,16 @@ impl Default for SecaoEncerrar {
 pub struct SecaoContexto {
     #[serde(default)]
     pub observacoes_apos_turnos: u32,
+    /// 104.2: só os N últimos resultados de ferramenta ficam inteiros (0 = os das duas
+    /// últimas voltas).
+    #[serde(default)]
+    pub resultados_inteiros: u32,
+    /// 104.2: acima destes tokens, a conversa recomeça com contexto limpo (0 = desligado).
+    #[serde(default)]
+    pub recomeco_tokens: u32,
+    /// 104.8: oferece `tarefa.voltar`, que desfaz as últimas voltas.
+    #[serde(default)]
+    pub voltar_atras: bool,
     #[serde(default)]
     pub experiencia: bool,
     #[serde(default)]
@@ -379,6 +392,12 @@ pub fn validar_ganchos(g: &[Gancho]) -> Result<(), String> {
 /// [pesquisa]
 /// min_fontes = 20   # fontes distintas, lidas com web.ler (por este agente ou um subagente) e citadas
 /// max_rodadas = 2   # quantas vezes o relatório volta ao modelo para corrigir
+/// sem_repetidos = true     # 104.6: resultado que diz o mesmo que outro já mostrado sai da lista
+/// buscas_parecidas = true  # 104.12: a mesma busca com outras palavras avisa e depois não roda
+/// responder_no_limite = true  # 104.10: no limite de voltas, escreve o que achou
+/// trechos = true           # 104.9: a busca já traz os trechos das páginas
+/// buscar_antes = true      # 104.11: pedido de pesquisa não é respondido sem busca
+/// conferir_a_parte = true  # 104.7: outra chamada escolhe os resultados e confere a resposta
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -390,6 +409,24 @@ pub struct SecaoPesquisa {
     /// Padrão 2, no máximo 5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rodadas: Option<u32>,
+    /// 104.6: o resultado de `web.buscar` que diz o mesmo que outro já mostrado sai da lista.
+    #[serde(default)]
+    pub sem_repetidos: bool,
+    /// 104.12: a mesma busca com outras palavras avisa na segunda vez e depois não roda.
+    #[serde(default)]
+    pub buscas_parecidas: bool,
+    /// 104.10: no limite de voltas, uma última sem ferramentas escreve o que foi achado.
+    #[serde(default)]
+    pub responder_no_limite: bool,
+    /// 104.11: pedido de pesquisa respondido sem busca volta uma vez ao modelo.
+    #[serde(default)]
+    pub buscar_antes: bool,
+    /// 104.9: `web.buscar` traz os trechos das primeiras páginas e `web.ler` aceita `pergunta`.
+    #[serde(default)]
+    pub trechos: bool,
+    /// 104.7: outra chamada, sem ver a conversa, escolhe os resultados e confere a resposta.
+    #[serde(default)]
+    pub conferir_a_parte: bool,
 }
 
 /// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das
@@ -1424,6 +1461,22 @@ mod testes_agente {
     }
 
     #[test]
+    fn secao_pesquisa() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("pq");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        let ler = |t: &str| {
+            std::fs::write(b.join("bot.toml"), format!("provedor = \"x\"\n{t}")).unwrap();
+            carregar(d.path(), "pq").map(|b| b.agente.pesquisa)
+        };
+        assert_eq!(ler("").unwrap(), SecaoPesquisa::default());
+        let p = ler("[pesquisa]\nsem_repetidos = true\n").unwrap();
+        assert!(p.sem_repetidos && !p.buscas_parecidas);
+        assert!(ler("[pesquisa]\nsem_repetido = true\n").is_err());
+    }
+
+    #[test]
     fn secao_contexto() {
         let d = tempfile::tempdir().unwrap();
         let b = d.path().join("cx");
@@ -1434,11 +1487,13 @@ mod testes_agente {
         assert_eq!(bot.agente.contexto, SecaoContexto::default());
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\nrecuperacao = true\n",
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nresultados_inteiros = 5\nrecomeco_tokens = 32000\nexperiencia = true\ncatalogo_memoria = true\nrecuperacao = true\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "cx").unwrap();
         assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
+        assert_eq!(bot.agente.contexto.resultados_inteiros, 5);
+        assert_eq!(bot.agente.contexto.recomeco_tokens, 32_000);
         assert!(bot.agente.contexto.experiencia);
         assert!(bot.agente.contexto.catalogo_memoria);
         assert!(bot.agente.contexto.recuperacao);

@@ -70,6 +70,41 @@ fn celulas(l: Linha) -> impl IntoView {
     }
 }
 
+/// 104.3: o que dividir o trabalho entre ajudantes poupou e custou, e o aviso quando não valeu.
+/// `None` sem ajudantes.
+pub fn divisao(v: &Value) -> Option<(String, Option<&'static str>)> {
+    let d = &v["divisao"];
+    let n = d["ajudantes"].as_u64()?;
+    let terminaram = d["terminaram"].as_u64().unwrap_or(0);
+    let s = d["segundos_poupados"].as_f64().unwrap_or(0.0).round() as i64;
+    let tempo = if s >= 0 {
+        crate::tf!("poupou {s} s", "saved {s} s")
+    } else {
+        crate::tf!("demorou {} s a mais", "took {} s longer", -s)
+    };
+    let (criticos, passos) = (&d["passos_criticos"], &d["passos"]);
+    let custo = match d["custo_ajudantes_usd"].as_f64() {
+        Some(c) => format!("US$ {c:.4}"),
+        None => crate::tf!("{} tokens", "{} tokens", d["tokens_ajudantes"]),
+    };
+    let texto = crate::tf!(
+        "Ajudantes: {terminaram} de {n} terminaram. Dividir {tempo} e custou {custo}. Foram {passos} passos; o caminho mais longo teve {criticos}.",
+        "Helpers: {terminaram} of {n} finished. Splitting {tempo} and cost {custo}. There were {passos} steps; the longest path had {criticos}."
+    );
+    let aviso = match d["aviso"].as_str() {
+        Some("nao_terminaram") => Some(crate::t!(
+            "Dividir não valeu: metade dos ajudantes, ou mais, não terminou.",
+            "Splitting was not worth it: half of the helpers or more did not finish."
+        )),
+        Some("pouco_tempo") => Some(crate::t!(
+            "Dividir não valeu: pedir e juntar as respostas levou quase todo o tempo poupado, ou mais.",
+            "Splitting was not worth it: asking and merging the answers took nearly all the time saved, or more."
+        )),
+        _ => None,
+    };
+    Some((texto, aviso))
+}
+
 /// A tabela de economia da execução `execucao_id`.
 #[component]
 pub fn Economia(execucao_id: String) -> impl IntoView {
@@ -84,6 +119,10 @@ pub fn Economia(execucao_id: String) -> impl IntoView {
     view! {
         <section class="economia">
             <h4>{crate::t!("Economia por ferramenta", "Savings per tool")}</h4>
+            {move || dados.get().and_then(Result::ok).as_ref().and_then(divisao).map(|(texto, aviso)| view! {
+                <p class="divisao">{texto}</p>
+                {aviso.map(|a| view! { <p role="status">{format!("⚠ {a}")}</p> })}
+            })}
             {move || match dados.get() {
                 None => view! { <p class="muted" aria-busy="true">{crate::t!("Lendo...", "Loading...")}</p> }.into_any(),
                 Some(Err(e)) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
@@ -142,6 +181,39 @@ mod tests {
         assert_eq!((linhas[1].tokens, linhas[1].usd), (-100, Some(0.0015)));
         assert_eq!(total.map(|t| (t.chamadas, t.tokens)), Some((3, 9400)));
         assert_eq!(ler(&json!({})), (vec![], None));
+    }
+
+    #[test]
+    fn divisao_mostra_tempo_custo_e_aviso() {
+        let v = json!({"divisao": {
+            "ajudantes": 3, "terminaram": 2, "passos": 20, "passos_criticos": 9,
+            "segundos_poupados": 110.4, "custo_ajudantes_usd": 0.03, "tokens_ajudantes": 300,
+            "aviso": null
+        }});
+        let (texto, aviso) = divisao(&v).unwrap();
+        for trecho in [
+            "2 de 3",
+            "poupou 110 s",
+            "US$ 0.0300",
+            "20 passos",
+            "teve 9",
+        ] {
+            assert!(texto.contains(trecho), "{trecho}: {texto}");
+        }
+        assert_eq!(aviso, None);
+
+        let v = json!({"divisao": {
+            "ajudantes": 2, "terminaram": 2, "passos": 4, "passos_criticos": 3,
+            "segundos_poupados": -15.0, "custo_ajudantes_usd": null, "tokens_ajudantes": 300,
+            "aviso": "pouco_tempo"
+        }});
+        let (texto, aviso) = divisao(&v).unwrap();
+        assert!(
+            texto.contains("demorou 15 s a mais") && texto.contains("300 tokens"),
+            "{texto}"
+        );
+        assert!(aviso.unwrap().contains("não valeu"));
+        assert_eq!(divisao(&json!({"divisao": null})), None);
     }
 
     #[test]

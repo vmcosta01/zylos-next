@@ -21,6 +21,7 @@ Rastreador de sites do zylos: BFS, DFS e por relevância, Markdown limpo, extra�
 - `ferramenta_clonar`: `web.clonar`: o agente copia um site da própria pessoa, abre a prévia no computador e compara a cópia com o original (F39.98 a F39.103).
 - `operacoes`: Operações de leitura aprendidas para sites sem API.
 - `rastrear`: O rastreamento: fila (BFS, DFS ou melhor primeiro), filtros, `robots.txt`, `sitemap.xml`, limite por domínio, cache condicional (ETag / Last-Modified) e checkpoint em disco para retomar do ponto em que parou.
+- `trechos_web`: 104.9: a busca que já traz o texto.
 
 ## Testar
 

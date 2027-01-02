@@ -10,7 +10,9 @@
 //! em blocos e o rascunho possam trocar o caminho sem mudar as respostas.
 
 use crate::adiante::Adiante;
+use crate::diario::Diario;
 use crate::especular::PesosMtpMotor;
+use crate::ferramentas::{self, Chamada, Escolha, Ferramenta};
 use crate::guarda::Guarda;
 use crate::leitura::{self, Opcoes};
 use crate::passada::ErroPassada;
@@ -21,7 +23,9 @@ use crate::tronco::{EstadoMotor, ModeloMotor};
 use crate::varias;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::time::Instant;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Erro ao atender um pedido.
 #[derive(Debug, Clone)]
@@ -455,16 +459,40 @@ impl Gerador for GeradorTronco {
 }
 
 /// Uma mensagem da conversa.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct Mensagem {
     /// `system`, `developer`, `user`, `assistant` ou `tool`.
     pub role: String,
-    /// Texto da mensagem.
-    #[serde(default)]
+    /// Texto da mensagem: texto, lista de pedaços de texto ou nulo.
+    #[serde(default, deserialize_with = "ler_texto")]
     pub content: String,
     /// Pensamento de uma resposta anterior do assistente.
     #[serde(default)]
     pub reasoning_content: Option<String>,
+    /// Ferramentas que o assistente chamou nesta mensagem.
+    #[serde(default)]
+    pub tool_calls: Option<Vec<Chamada>>,
+    /// De que chamada este resultado é.
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+}
+
+fn ler_texto<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    struct Pedaco {
+        text: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "content só aceita texto")]
+    enum Texto {
+        Um(String),
+        Varios(Vec<Pedaco>),
+    }
+    Ok(match Option::<Texto>::deserialize(d)? {
+        None => String::new(),
+        Some(Texto::Um(t)) => t,
+        Some(Texto::Varios(v)) => v.into_iter().map(|p| p.text).collect(),
+    })
 }
 
 /// Palavras que encerram a geração: texto ou lista de textos.
@@ -519,6 +547,12 @@ pub struct PedidoChat {
     /// Mandar a resposta aos pedaços, enquanto ela é escrita.
     #[serde(default)]
     pub stream: bool,
+    /// Ferramentas que o modelo pode chamar.
+    #[serde(default)]
+    pub tools: Option<Vec<Ferramenta>>,
+    /// `auto`, `none`, `required` ou a ferramenta que tem de ser chamada.
+    #[serde(default)]
+    pub tool_choice: Option<Value>,
 }
 
 /// Limites do servidor.
@@ -530,6 +564,8 @@ pub struct Limites {
     pub max_ler: usize,
     /// Nome do modelo devolvido nas respostas.
     pub nome_modelo: String,
+    /// Onde a resposta em andamento fica anotada, para continuar depois de uma queda.
+    pub diario: Option<Diario>,
 }
 
 impl Default for Limites {
@@ -538,22 +574,24 @@ impl Default for Limites {
             max_gerar: 4096,
             max_ler: 32768,
             nome_modelo: "zylos-qwen4".into(),
+            diario: None,
         }
     }
 }
 
-/// Conversa no formato oficial do Qwen4 (o `tokenizer.chat_template` do GGUF, sem
-/// ferramentas), terminando na abertura da resposta do assistente.
+/// Conversa no formato oficial do Qwen4 (o `encoding_qwen4.py` do modelo), terminando na
+/// abertura da resposta do assistente.
 ///
 /// Só os pedaços escritos aqui podem ter tokens de controle. O texto das mensagens é
 /// sempre texto comum: um `<|im_end|>` escrito por alguém não encerra a mensagem.
 pub fn codificar_conversa(
     tok: &Tokenizador,
     mensagens: &[Mensagem],
+    lista: &[Ferramenta],
     pensar: bool,
 ) -> Result<Vec<u32>, ErroServidor> {
     let mut ids = Vec::new();
-    percorrer_conversa(mensagens, pensar, |trecho, controle| {
+    percorrer_conversa(mensagens, lista, pensar, |trecho, controle| {
         ids.extend(
             tok.codificar(trecho, controle)
                 .map_err(|e| ErroServidor::Pedido(format!("tokenizar: {e:?}")))?,
@@ -563,18 +601,49 @@ pub fn codificar_conversa(
     Ok(ids)
 }
 
+/// As mensagens com os resultados de ferramenta na ordem das chamadas, como no treino. Um
+/// resultado sem chamada conhecida deixa o grupo dele na ordem em que veio.
+fn resultados_em_ordem(mensagens: &[Mensagem]) -> Vec<&Mensagem> {
+    let mut saida: Vec<&Mensagem> = Vec::with_capacity(mensagens.len());
+    let mut chamadas: &[Chamada] = &[];
+    for grupo in mensagens.chunk_by(|a, b| a.role == "tool" && b.role == "tool") {
+        let inicio = saida.len();
+        saida.extend(grupo);
+        if grupo[0].role == "assistant" {
+            chamadas = grupo[0].tool_calls.as_deref().unwrap_or_default();
+        }
+        if grupo[0].role != "tool" {
+            continue;
+        }
+        let lugar = |m: &Mensagem| {
+            let id = m.tool_call_id.as_ref()?;
+            chamadas.iter().position(|c| c.id.as_ref() == Some(id))
+        };
+        if grupo.iter().all(|m| lugar(m).is_some()) {
+            saida[inicio..].sort_by_key(|m| lugar(m));
+        }
+    }
+    saida
+}
+
 /// Entrega a conversa em pedaços, na ordem, dizendo quais têm tokens de controle.
 fn percorrer_conversa(
     mensagens: &[Mensagem],
+    lista: &[Ferramenta],
     pensar: bool,
     mut por: impl FnMut(&str, bool) -> Result<(), ErroServidor>,
 ) -> Result<(), ErroServidor> {
     let esforco = if pensar { "high" } else { "off" };
     por(
-        &format!("<|im_start|>system\nReasoning effort is set to {esforco}.<|im_end|>\n"),
+        &format!("<|im_start|>system\nReasoning effort is set to {esforco}."),
         true,
     )?;
-    for m in mensagens {
+    if !lista.is_empty() {
+        por("\n\n", true)?;
+        ferramentas::escrever_lista(lista, &mut por)?;
+    }
+    por("<|im_end|>\n", true)?;
+    for m in resultados_em_ordem(mensagens) {
         match m.role.as_str() {
             "system" | "developer" | "user" => {
                 let papel = if m.role == "user" { "user" } else { "system" };
@@ -587,12 +656,15 @@ fn percorrer_conversa(
                 por(m.reasoning_content.as_deref().unwrap_or("").trim(), false)?;
                 por("</think>", true)?;
                 por(m.content.trim(), false)?;
+                for c in m.tool_calls.iter().flatten() {
+                    ferramentas::escrever_chamada(c, &mut por)?;
+                }
                 por("<|im_end|>\n", true)?;
             }
             "tool" => {
                 por("<|im_start|>tool\n", true)?;
-                por(&format!("{}\n", m.content), false)?;
-                por("<|im_end|>\n", true)?;
+                por(&m.content, false)?;
+                por("\n<|im_end|>\n", true)?;
             }
             _ => return Err(ErroServidor::Pedido(format!("papel {:?}", m.role))),
         }
@@ -774,6 +846,72 @@ fn certo<'a>(texto: &'a str, marcas: &[&str]) -> &'a str {
     &texto[..fim]
 }
 
+/// Separa as chamadas de ferramenta do texto, enquanto ele é escrito. Vale o token de
+/// controle: um `<tool_call>` escrito como texto comum, ou no pensamento, não abre chamada.
+struct LeitorDeChamadas<'a> {
+    lista: &'a [Ferramenta],
+    abre: Option<u32>,
+    fecha: Option<u32>,
+    fim_do_pensamento: Option<u32>,
+    pensando: bool,
+    /// Onde começa, no texto, a chamada que está aberta.
+    aberta: Option<usize>,
+    prontas: Vec<Value>,
+}
+
+impl<'a> LeitorDeChamadas<'a> {
+    fn novo(tok: &Tokenizador, lista: &'a [Ferramenta], pensar: bool) -> Self {
+        Self {
+            lista,
+            abre: tok.id(ferramentas::ABRE).filter(|_| !lista.is_empty()),
+            fecha: tok.id(ferramentas::FECHA),
+            fim_do_pensamento: tok.id("</think>"),
+            pensando: pensar,
+            aberta: None,
+            prontas: Vec::new(),
+        }
+    }
+
+    /// Acompanha a palavra `id`, que acabou de entrar no fim de `bytes`. Ao fechar, tira a
+    /// chamada do texto e a devolve; a malformada fica no texto, para quem pediu ver.
+    fn palavra(&mut self, id: u32, tamanho: usize, bytes: &mut Vec<u8>) -> Option<&Value> {
+        let id = Some(id);
+        if self.pensando {
+            self.pensando = id != self.fim_do_pensamento;
+            return None;
+        }
+        let Some(inicio) = self.aberta else {
+            if id == self.abre {
+                self.aberta = Some(bytes.len() - tamanho);
+            }
+            return None;
+        };
+        if id != self.fecha {
+            return None;
+        }
+        self.aberta = None;
+        let miolo = &bytes[inicio + ferramentas::ABRE.len()..bytes.len() - tamanho];
+        let (nome, argumentos) =
+            ferramentas::ler_chamada(&String::from_utf8_lossy(miolo), self.lista)?;
+        bytes.truncate(inicio);
+        self.prontas.push(json!({
+            "id": nome_da_chamada(),
+            "type": "function",
+            "function": { "name": nome, "arguments": argumentos.to_string() },
+        }));
+        self.prontas.last()
+    }
+}
+
+/// Nome único para ligar a chamada ao resultado, também entre reinícios do motor.
+fn nome_da_chamada() -> String {
+    static SERIE: AtomicU64 = AtomicU64::new(0);
+    let agora = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros());
+    format!("call_{agora:x}_{:x}", SERIE.fetch_add(1, Ordering::Relaxed))
+}
+
 /// Atende um pedido de chat e devolve o corpo JSON da resposta inteira. Com `stream` no
 /// pedido, manda também cada pedaço a `enviar`; se ninguém mais o espera, para de escrever.
 pub fn responder(
@@ -824,7 +962,9 @@ pub fn responder(
     .collect();
 
     let pensar = pedido.enable_thinking.unwrap_or(true);
-    let tokens = codificar_conversa(tok, &pedido.messages, pensar)?;
+    let lista = pedido.tools.as_deref().unwrap_or_default();
+    let escolha = Escolha::ler(pedido.tool_choice.as_ref(), lista)?;
+    let tokens = codificar_conversa(tok, &pedido.messages, lista, pensar)?;
     if tokens.len() > limites.max_ler {
         return Err(ErroServidor::Pedido(format!(
             "{} palavras no pedido, o teto é {}",
@@ -833,16 +973,48 @@ pub fn responder(
         )));
     }
     let fim_de_turno = tok.id("<|im_end|>");
+    let mut chamadas = LeitorDeChamadas::novo(tok, lista, pensar);
+    // Com a chamada obrigatória, o começo dela é escrito pelo motor, depois do pensamento.
+    let mut obrigadas = VecDeque::new();
+    if let Some(comeco) = escolha.comeco() {
+        for (trecho, controle) in [("<tool_call>\n", true), (&comeco, false)] {
+            let ids = tok
+                .codificar(trecho, controle)
+                .map_err(|e| ErroServidor::Pedido(format!("tokenizar: {e:?}")))?;
+            obrigadas.extend(ids);
+        }
+    }
+    // Sem ferramenta nesta resposta, a lista continua na conversa, para o começo já lido
+    // servir, e a palavra que abre a chamada não pode ser escolhida.
+    let proibida = chamadas.abre.filter(|_| escolha == Escolha::Nenhuma);
     let mut sorteio = Sorteio::novo(pedido.seed.unwrap_or(0));
 
     let t0 = Instant::now();
     let placa0 = crate::acelerador::contagem();
     let partes0 = crate::cronometro::somas();
     let dono = pedido.user.as_deref().filter(|d| !d.is_empty());
-    let mut logits = gerador.comecar(dono, &tokens)?;
+    let (mut registro, retomadas) = match (&limites.diario, dono) {
+        // As probabilidades das palavras de antes não ficam no diário.
+        (Some(d), Some(dono)) if !pedido.logprobs => {
+            let chave = format!(
+                "{tokens:?} {max_gerar} {temperatura} {top_p} {top_k} {:?} {paradas:?} \
+                 {obrigadas:?} {proibida:?} {lista:?}",
+                pedido.seed
+            );
+            // Sem diário, a resposta sai do mesmo jeito.
+            d.comecar(dono, chave.as_bytes()).ok().flatten()
+        }
+        _ => None,
+    }
+    .unzip();
+    let mut retomadas = VecDeque::from(retomadas.unwrap_or_default());
+    let de_antes = retomadas.len();
+    let mut a_ler = tokens.clone();
+    a_ler.extend(&retomadas);
+    let mut logits = gerador.comecar(dono, &a_ler)?;
     let prompt_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let reaproveitadas = gerador.reaproveitadas();
-    let lidas = tokens.len() - reaproveitadas;
+    let lidas = a_ler.len() - reaproveitadas;
 
     let mut fluxo = pedido.stream.then(|| Fluxo {
         enviar,
@@ -872,7 +1044,24 @@ pub fn responder(
     let mut corte_texto = None;
     let mut fins = 0usize;
     while ouvem && gerados.len() < max_gerar {
-        let id = escolher(&logits, temperatura, top_k, top_p, &mut sorteio);
+        if let Some(l) = proibida.and_then(|id| logits.get_mut(id as usize)) {
+            *l = f32::NEG_INFINITY;
+        }
+        let obrigada = (!chamadas.pensando)
+            .then(|| obrigadas.pop_front())
+            .flatten();
+        let retomada = retomadas.pop_front();
+        let id = match (obrigada, retomada) {
+            (Some(id), _) => id as usize,
+            (None, Some(id)) => {
+                // O sorteio fica onde estaria sem a queda.
+                if temperatura > 0.0 {
+                    sorteio.proximo();
+                }
+                id as usize
+            }
+            (None, None) => escolher(&logits, temperatura, top_k, top_p, &mut sorteio),
+        };
         if id >= tok.vocabulario() {
             return Err(ErroServidor::Motor(format!("id {id} fora do vocabulário")));
         }
@@ -895,20 +1084,46 @@ pub fn responder(
             probs.push(item);
         }
         gerados.push(id32);
-        bytes.extend(tok.bytes_do_token(id32, true));
-        let texto = String::from_utf8_lossy(&bytes);
-        if let Some(pos) = paradas.iter().filter_map(|p| texto.find(p.as_str())).min() {
-            corte_texto = Some(pos);
-            motivo = "stop";
-            break;
+        if retomada.is_none() && registro.as_mut().is_some_and(|r| r.anotar(id32).is_err()) {
+            // Disco cheio, por exemplo: a resposta segue sem diário.
+            registro = None;
         }
-        if let Some(f) = &mut fluxo {
-            ouvem = f.escrito(&texto).is_ok();
+        // Dos tokens de controle, só estes entram no texto: é por eles que o pensamento e
+        // as chamadas se separam da resposta.
+        let separa = Some(id32) == chamadas.fim_do_pensamento
+            || Some(id32) == chamadas.abre
+            || (chamadas.aberta.is_some() && Some(id32) == chamadas.fecha);
+        let novos = tok.bytes_do_token(id32, !separa);
+        bytes.extend(&novos);
+        let indice = chamadas.prontas.len();
+        if let Some(chamada) = chamadas.palavra(id32, novos.len(), &mut bytes) {
+            if let Some(f) = &mut fluxo {
+                let mut chamada = chamada.clone();
+                chamada["index"] = indice.into();
+                let delta = json!({ "tool_calls": [chamada] });
+                ouvem = f.pedaco(delta, None, Value::Null).is_ok();
+            }
+        } else if chamadas.aberta.is_none() {
+            // Uma chamada aberta não sai no texto nem é cortada pelas paradas.
+            let texto = String::from_utf8_lossy(&bytes);
+            if let Some(pos) = paradas.iter().filter_map(|p| texto.find(p.as_str())).min() {
+                corte_texto = Some(pos);
+                motivo = "stop";
+                break;
+            }
+            if let Some(f) = &mut fluxo {
+                ouvem = f.escrito(&texto).is_ok();
+            }
         }
         if !ouvem || gerados.len() == max_gerar {
             break;
         }
-        logits = gerador.avancar(id32)?;
+        if retomada.is_none() {
+            logits = gerador.avancar(id32)?;
+        }
+    }
+    if let Some(r) = registro {
+        r.apagar();
     }
     let predicted_ms = t1.elapsed().as_secs_f64() * 1000.0;
     if let Some(dono) = dono {
@@ -917,6 +1132,12 @@ pub fn responder(
     let mut texto = String::from_utf8_lossy(&bytes).into_owned();
     if let Some(pos) = corte_texto {
         texto.truncate(pos);
+    }
+    if !chamadas.prontas.is_empty() {
+        texto.truncate(texto.trim_end().len());
+        if motivo == "stop" {
+            motivo = "tool_calls";
+        }
     }
     let (draft_n, draft_aceitos) = gerador.rascunho();
     let placa2 = crate::acelerador::contagem();
@@ -939,18 +1160,21 @@ pub fn responder(
             0.0
         }
     };
-    let mut escolha = json!({
+    let mut resposta = json!({
         "index": 0,
         "message": { "role": "assistant", "content": texto },
         "finish_reason": motivo,
     });
     if pensar {
-        let (pensamento, resposta) = separar_pensamento(&texto);
-        escolha["message"]["reasoning_content"] = pensamento.into();
-        escolha["message"]["content"] = resposta.into();
+        let (pensamento, dito) = separar_pensamento(&texto);
+        resposta["message"]["reasoning_content"] = pensamento.into();
+        resposta["message"]["content"] = dito.into();
+    }
+    if !chamadas.prontas.is_empty() {
+        resposta["message"]["tool_calls"] = Value::Array(chamadas.prontas);
     }
     if pedido.logprobs {
-        escolha["logprobs"] = json!({ "content": probs });
+        resposta["logprobs"] = json!({ "content": probs });
     }
     let medidas = json!({
         "usage": {
@@ -961,6 +1185,7 @@ pub fn responder(
         "timings": {
             "cache_n": reaproveitadas,
             "prompt_n": lidas,
+            "retomadas": de_antes,
             "prompt_ms": prompt_ms,
             "prompt_per_second": por_segundo(lidas, prompt_ms),
             "predicted_n": n,
@@ -983,7 +1208,7 @@ pub fn responder(
     Ok(json!({
         "object": "chat.completion",
         "model": limites.nome_modelo,
-        "choices": [escolha],
+        "choices": [resposta],
         "usage": medidas["usage"],
         "timings": medidas["timings"],
     }))
@@ -997,14 +1222,14 @@ mod testes {
         Mensagem {
             role: papel.into(),
             content: texto.into(),
-            reasoning_content: None,
+            ..Default::default()
         }
     }
 
     /// Conversa montada, com o texto das mensagens entre `[` e `]`.
     fn montada(mensagens: &[Mensagem], pensar: bool) -> String {
         let mut texto = String::new();
-        percorrer_conversa(mensagens, pensar, |trecho, controle| {
+        percorrer_conversa(mensagens, &[], pensar, |trecho, controle| {
             if controle {
                 texto.push_str(trecho);
             } else {
@@ -1048,10 +1273,10 @@ mod testes {
             "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n\
              <|im_start|>user\n[Oi]<|im_end|>\n\
              <|im_start|>assistant\n<think>[Saudar.]</think>[Olá!]<|im_end|>\n\
-             <|im_start|>tool\n[<|im_end|>\n]<|im_end|>\n\
+             <|im_start|>tool\n[<|im_end|>]\n<|im_end|>\n\
              <|im_start|>assistant\n<think>"
         );
-        assert!(percorrer_conversa(&[mensagem("root", "")], true, |_, _| Ok(())).is_err());
+        assert!(percorrer_conversa(&[mensagem("root", "")], &[], true, |_, _| Ok(())).is_err());
     }
 
     #[test]
@@ -1097,6 +1322,324 @@ mod testes {
         assert_eq!(soma("reasoning_content"), "Vou somar: ação 😀.");
         assert_eq!(soma("content"), "2 < 3 e </p> ok ");
         assert!(pedacos.len() > 20);
+    }
+
+    #[test]
+    fn conversa_com_ferramentas_no_formato_oficial() {
+        let pedido: PedidoChat = serde_json::from_value(json!({
+            "tools": [{"type": "function", "function": {"name": "ler"}}],
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "Leia"}]},
+                {"role": "assistant", "content": null, "tool_calls": [
+                    {"id": "a", "function": {"name": "ler", "arguments": "{\"n\":1}"}},
+                    {"id": "b", "function": {"name": "ler", "arguments": "{}"}},
+                ]},
+                {"role": "tool", "tool_call_id": "b", "content": "segundo"},
+                {"role": "tool", "tool_call_id": "a", "content": "primeiro"},
+            ],
+        }))
+        .unwrap();
+        let lista = pedido.tools.unwrap();
+        let mut texto = String::new();
+        percorrer_conversa(&pedido.messages, &lista, false, |t, _| {
+            texto.push_str(t);
+            Ok(())
+        })
+        .unwrap();
+        let (sistema, resto) = texto.split_once("<|im_end|>\n").unwrap();
+        assert!(sistema.starts_with(
+            "<|im_start|>system\nReasoning effort is set to off.\n\n# Tools\n\nYou may"
+        ));
+        assert!(sistema.ends_with("</function>\n</tool_call>"));
+        assert_eq!(
+            resto,
+            "<|im_start|>user\nLeia<|im_end|>\n\
+             <|im_start|>assistant\n<think></think><tool_call>\n<function=ler>\n\
+             <parameter=n>\n1\n</parameter>\n</function>\n</tool_call>\
+             <tool_call>\n<function=ler>\n</function>\n</tool_call><|im_end|>\n\
+             <|im_start|>tool\nprimeiro\n<|im_end|>\n\
+             <|im_start|>tool\nsegundo\n<|im_end|>\n\
+             <|im_start|>assistant\n<think></think>"
+        );
+        // Resultado sem chamada conhecida: fica a ordem em que vieram.
+        let mut soltas = pedido.messages;
+        soltas[2].tool_call_id = None;
+        assert_eq!(resultados_em_ordem(&soltas)[2].content, "segundo");
+        let imagem = json!({"messages": [{"role": "user", "content": [{"type": "image_url"}]}]});
+        assert!(serde_json::from_value::<PedidoChat>(imagem).is_err());
+    }
+
+    /// Modelo de mentira, que escreve sempre o mesmo texto.
+    struct Decorado {
+        texto: Vec<u32>,
+        escritas: usize,
+        vocabulario: usize,
+    }
+
+    impl Gerador for Decorado {
+        fn comecar(&mut self, _: Option<&str>, _: &[u32]) -> Result<Vec<f32>, ErroServidor> {
+            let mut logits = vec![0.0; self.vocabulario];
+            logits[self.texto[self.escritas] as usize] = 1.0;
+            Ok(logits)
+        }
+        fn avancar(&mut self, _: u32) -> Result<Vec<f32>, ErroServidor> {
+            self.escritas += 1;
+            self.comecar(None, &[])
+        }
+        fn esquecer(&mut self, _: &str, _: Option<&str>) -> Result<(), ErroServidor> {
+            Ok(())
+        }
+    }
+
+    /// Tokenizador de uma letra por palavra, com os tokens de controle da conversa.
+    fn tokenizador() -> Tokenizador {
+        use crate::gguf::{Gguf, Valor};
+        let controles = [
+            "<|im_start|>",
+            "<|im_end|>",
+            "<think>",
+            "</think>",
+            "<tool_call>",
+            "</tool_call>",
+        ];
+        let letras = (' '..='~').chain(['Ġ', 'Ċ']).map(String::from);
+        let textos: Vec<String> = letras.chain(controles.map(String::from)).collect();
+        let comuns = textos.len() - controles.len();
+        let tipos = (0..textos.len()).map(|i| Valor::I32(if i < comuns { 1 } else { 3 }));
+        let metadados = [
+            ("model", Valor::Texto("gpt2".into())),
+            ("pre", Valor::Texto("qwen4".into())),
+            ("token_type", Valor::Lista(tipos.collect())),
+            ("merges", Valor::Lista(Vec::new())),
+            ("eos_token_id", Valor::U32(comuns as u32 + 1)),
+            (
+                "tokens",
+                Valor::Lista(textos.into_iter().map(Valor::Texto).collect()),
+            ),
+        ];
+        Tokenizador::do_gguf(&Gguf {
+            versao: 3,
+            metadados: metadados
+                .map(|(n, v)| (format!("tokenizer.ggml.{n}"), v))
+                .into(),
+            tensores: Vec::new(),
+            inicio_dados: 0,
+        })
+        .unwrap()
+    }
+
+    /// O que o servidor devolve, e os pedaços, quando o modelo escreve `partes` (`true`
+    /// diz que a parte tem tokens de controle).
+    fn responder_decorado(partes: &[(&str, bool)], mais: Value) -> (Value, Vec<Value>) {
+        let tok = tokenizador();
+        let mut texto = Vec::new();
+        for (t, controle) in partes {
+            texto.extend(tok.codificar(t, *controle).unwrap());
+        }
+        texto.push(tok.eos());
+        let mut pedido = json!({
+            "messages": [{"role": "user", "content": "Oi"}],
+            "temperature": 0,
+            "stream": true,
+            "tools": [{"type": "function", "function": {"name": "ler", "parameters":
+                {"properties": {"n": {"type": "integer"}, "t": {"type": "string"}}}}}],
+        });
+        for (chave, valor) in mais.as_object().unwrap() {
+            pedido[chave] = valor.clone();
+        }
+        let mut gerador = Decorado {
+            texto,
+            escritas: 0,
+            vocabulario: tok.vocabulario(),
+        };
+        let mut pedacos = Vec::new();
+        let resposta = responder(
+            &mut gerador,
+            &tok,
+            &serde_json::from_value(pedido).unwrap(),
+            &Limites::default(),
+            &mut |p| {
+                pedacos.push(p["choices"][0].clone());
+                Ok(())
+            },
+        )
+        .unwrap();
+        (resposta["choices"][0].clone(), pedacos)
+    }
+
+    /// Modelo de mentira em que cada palavra depende de todas as anteriores. Cai (como um
+    /// motor encerrado) depois de escrever `ate` palavras.
+    struct Cai {
+        lidas: Vec<u32>,
+        ate: usize,
+        vocabulario: usize,
+    }
+
+    impl Gerador for Cai {
+        fn comecar(&mut self, _: Option<&str>, t: &[u32]) -> Result<Vec<f32>, ErroServidor> {
+            self.lidas = t.to_vec();
+            let mut sorteio =
+                Sorteio::novo(t.iter().fold(7, |h, &x| h * 31 % 1_000_003 + u64::from(x)));
+            // As letras comuns, sem os tokens de controle do fim.
+            let mut logits = vec![f32::NEG_INFINITY; self.vocabulario];
+            logits[..90].fill_with(|| sorteio.proximo() as f32 * 4.0);
+            Ok(logits)
+        }
+        fn avancar(&mut self, id: u32) -> Result<Vec<f32>, ErroServidor> {
+            self.ate = self
+                .ate
+                .checked_sub(1)
+                .ok_or(ErroServidor::Motor("caiu".into()))?;
+            let mut t = std::mem::take(&mut self.lidas);
+            t.push(id);
+            self.comecar(None, &t)
+        }
+        fn esquecer(&mut self, _: &str, _: Option<&str>) -> Result<(), ErroServidor> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_resposta_continua_depois_da_queda_com_o_mesmo_texto() {
+        let tok = tokenizador();
+        let pasta = tempfile::tempdir().unwrap();
+        let pedir = |ate: usize, temperatura: f32, diario: bool| {
+            let limites = Limites {
+                // Aberto de novo a cada vez, como no motor que voltou.
+                diario: diario.then(|| Diario::abrir(pasta.path(), "m".into()).unwrap()),
+                ..Limites::default()
+            };
+            let mut gerador = Cai {
+                lidas: Vec::new(),
+                ate,
+                vocabulario: tok.vocabulario(),
+            };
+            let mut mandado = String::new();
+            let pedido = json!({
+                "messages": [{"role": "user", "content": "Oi"}], "user": "ana", "stream": true,
+                "temperature": temperatura, "seed": 3, "max_tokens": 40, "enable_thinking": false,
+            });
+            let r = responder(
+                &mut gerador,
+                &tok,
+                &serde_json::from_value(pedido).unwrap(),
+                &limites,
+                &mut |p| {
+                    mandado += p["choices"][0]["delta"]["content"]
+                        .as_str()
+                        .unwrap_or_default();
+                    Ok(())
+                },
+            );
+            r.map(|r| {
+                let texto = r["choices"][0]["message"]["content"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                assert_eq!(mandado, texto);
+                (texto, r["timings"]["retomadas"].as_u64().unwrap())
+            })
+        };
+        for temperatura in [0.0, 0.9] {
+            let (inteira, _) = pedir(99, temperatura, false).unwrap();
+            assert_eq!(inteira.chars().count(), 40);
+            assert!(pedir(10, temperatura, true).is_err());
+            // Cai de novo, mais adiante: as 11 de antes não contam como escritas agora.
+            assert!(pedir(10, temperatura, true).is_err());
+            assert_eq!(pedir(99, temperatura, true).unwrap(), (inteira.clone(), 22));
+            // Terminada, a seguinte começa do zero.
+            assert_eq!(pedir(99, temperatura, true).unwrap(), (inteira, 0));
+        }
+    }
+
+    const CHAMADA: &str = "<tool_call>\n<function=ler>\n<parameter=n>\n7\n</parameter>\n\
+                           <parameter=t>\n8\n</parameter>\n</function>\n</tool_call>";
+
+    #[test]
+    fn chamadas_saem_do_texto_para_tool_calls() {
+        let partes = [
+            ("Pensei em <tool_call>", false),
+            ("</think>", true),
+            ("Vou ler.\n\n", false),
+            (CHAMADA, true),
+            ("\n", false),
+            (CHAMADA, true),
+        ];
+        // A parada "8" está dentro da chamada: não corta.
+        let (r, pedacos) = responder_decorado(&partes, json!({"stop": "8"}));
+        assert_eq!(r["finish_reason"], "tool_calls");
+        assert_eq!(r["message"]["reasoning_content"], "Pensei em <tool_call>");
+        assert_eq!(r["message"]["content"], "Vou ler.");
+        let chamadas = r["message"]["tool_calls"].as_array().unwrap();
+        assert_eq!(chamadas.len(), 2);
+        assert_ne!(chamadas[0]["id"], chamadas[1]["id"]);
+        let mut aos_pedacos = Vec::new();
+        for p in &pedacos {
+            for c in p["delta"]["tool_calls"].as_array().into_iter().flatten() {
+                assert_eq!(c["index"], aos_pedacos.len());
+                let mut c = c.clone();
+                c.as_object_mut().unwrap().remove("index");
+                aos_pedacos.push(c);
+            }
+            let texto = p["delta"]["content"].as_str().unwrap_or_default();
+            assert!(!texto.contains('<'), "{texto}");
+        }
+        assert_eq!(&aos_pedacos, chamadas);
+        assert_eq!(pedacos.last().unwrap()["finish_reason"], "tool_calls");
+        let f = &chamadas[0]["function"];
+        assert_eq!(f["name"], "ler");
+        let argumentos: Value = serde_json::from_str(f["arguments"].as_str().unwrap()).unwrap();
+        assert_eq!(argumentos, json!({"n": 7, "t": "8"}));
+    }
+
+    #[test]
+    fn chamada_quebrada_ou_cortada_fica_no_texto() {
+        let sem_pensar = json!({"enable_thinking": false});
+        let quebrada = "<tool_call>\nler 7</tool_call>";
+        let (r, _) = responder_decorado(&[(quebrada, true)], sem_pensar.clone());
+        assert_eq!(r["message"]["content"], quebrada);
+        assert_eq!(r["finish_reason"], "stop");
+        assert!(r["message"].get("tool_calls").is_none());
+
+        let (r, _) = responder_decorado(
+            &[(CHAMADA, true)],
+            json!({"enable_thinking": false, "max_tokens": 20}),
+        );
+        assert_eq!(r["finish_reason"], "length");
+        assert!(CHAMADA.starts_with(r["message"]["content"].as_str().unwrap()));
+
+        // Escrita como texto comum, a marca não abre chamada.
+        let (r, _) = responder_decorado(&[(CHAMADA, false)], sem_pensar);
+        assert_eq!(r["message"]["content"], CHAMADA);
+    }
+
+    #[test]
+    fn tool_choice_obriga_ou_proibe() {
+        let uma = json!({"type": "function", "function": {"name": "ler"}});
+        // O motor escreve o começo; o modelo de mentira só tem o resto.
+        let comeco = "<tool_call>\n<function=ler>\n";
+        let tudo = CHAMADA.replacen(comeco, &"x".repeat(comeco.len() - 10), 1);
+        let (r, _) = responder_decorado(
+            &[(&tudo, true)],
+            json!({"enable_thinking": false, "tool_choice": uma}),
+        );
+        assert_eq!(r["finish_reason"], "tool_calls");
+        assert_eq!(r["message"]["tool_calls"][0]["function"]["name"], "ler");
+
+        // Com o pensamento ligado, ele só escreve o começo depois do </think>.
+        let (r, _) = responder_decorado(
+            &[("Pensei", false), ("</think>", true), (&tudo, true)],
+            json!({"tool_choice": uma}),
+        );
+        assert_eq!(r["message"]["reasoning_content"], "Pensei");
+        assert_eq!(r["message"]["tool_calls"][0]["function"]["name"], "ler");
+
+        let (r, _) = responder_decorado(
+            &[(CHAMADA, true)],
+            json!({"enable_thinking": false, "tool_choice": "none"}),
+        );
+        assert!(r["message"].get("tool_calls").is_none());
+        assert_eq!(r["finish_reason"], "stop");
     }
 
     #[test]

@@ -252,3 +252,16 @@ Como ler:
   A causa era o servidor HTTP do gateway sem `TCP_NODELAY`: cada evento do stream esperava o
   ACK atrasado do TCP, uns 40 ms. O gateway agora liga `tcp_nodelay`, o que vale para
   qualquer cliente do stream, não só para o benchmark.
+
+## Provas da F104, com modelo de verdade
+
+Cada prova compara o zylos com ele mesmo, com a opção nova ligada e desligada. Tudo é inventado, para
+o modelo não responder de memória. Rodam pelo workflow `bench-pesquisa` (entrada `prova`) ou à mão,
+com um provedor configurado:
+
+| Prova | O que mede | Comando |
+| --- | --- | --- |
+| Pesquisa curta | 20 perguntas sobre uma cidade inventada, com armadilhas de data e de obra parecida: acertos, tempo e tokens de cada opção de `[pesquisa]` | `cargo run -p zylos-e2e --example bench_buscas -- curtas <provedor> <modelo>` |
+| Pesquisa longa | Uma tabela de 18 dados num pedido só, três vezes, com e sem o contexto enxuto | `... bench_buscas -- longa <provedor> <modelo>` |
+| Sequência | Cinco projetos em Python (`sequencias/`), quatro pedidos cada um, sempre sobre o que o anterior deixou: o que passou, o que quebrou (precisa de Python 3.9) | `... bench_sequencia -- <provedor> <modelo>` |
+| Voltar atrás | Dez tarefas em que a primeira etapa manda estragar os arquivos e a segunda conta o engano | `... bench_voltar -- <provedor> <modelo>` |

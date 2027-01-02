@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+mod a_parte;
 pub mod ablacao;
 pub mod achar_na_tela;
 pub mod afiar;
@@ -29,6 +30,7 @@ pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod briefing;
 pub mod busca_contexto;
+pub mod buscas;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod camadas;
@@ -60,6 +62,7 @@ pub mod decisao_forma;
 pub mod decisor_ponte;
 pub mod degradacao;
 pub mod diario_recusas;
+pub mod divisao;
 pub mod dobras;
 pub mod documentos_lidos;
 pub mod duravel;
@@ -85,6 +88,8 @@ pub mod f52_sombra;
 pub mod fato_sem_fonte;
 pub mod ferramentas_texto;
 mod trechos_a_vista;
+pub mod voltar_atras;
+pub use recomeco::PesquisaLonga;
 pub use zylos_tokens::fidelidade;
 pub mod fila;
 pub mod forma;
@@ -142,6 +147,7 @@ pub mod prompt_juiz;
 pub mod rastro;
 pub mod rastro_pedidos;
 pub mod recibos;
+pub mod recomeco;
 pub mod recompensa;
 pub mod recuperacao;
 pub mod reforcos;
@@ -646,6 +652,9 @@ impl Execucao {
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
             grafo_trabalho: Default::default(),
+            buscas: Default::default(),
+            tentativas: Default::default(),
+            recomeco: None,
             apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
             modelo_economico: false,
@@ -873,6 +882,9 @@ pub struct Agente {
     porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
+    pesquisa_longa: PesquisaLonga,
+    /// 104.8: oferece `tarefa.voltar`.
+    voltar_atras: bool,
     /// Regras da tarefa: o plano é conferido por outro modelo antes de mexer nos arquivos.
     regras_tarefa: Option<RegrasTarefa>,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
@@ -1154,6 +1166,8 @@ impl Agente {
             porte: None,
             regras_tarefa: None,
             observacoes_turnos: 0,
+            pesquisa_longa: PesquisaLonga::default(),
+            voltar_atras: false,
             experiencia: false,
             catalogo_memoria: false,
             recuperacao: None,
@@ -1239,7 +1253,7 @@ impl Agente {
         let chave = leituras::chave(&c.argumentos)?;
         let passo = e.passos.len() as u32;
         let nota = e.leituras.conferir(&chave, caminho, texto, passo)?;
-        let ainda_visivel = e.mensagens.iter().any(|m| match m {
+        let ainda_visivel = recomeco::a_vista(e).any(|m| match m {
             Mensagem::ResultadoFerramenta { partes, .. } => partes
                 .iter()
                 .any(|p| matches!(p, Parte::Texto { texto: t } if t == texto)),
@@ -1758,6 +1772,19 @@ impl Agente {
     /// modelo depois dele fica só com o começo e o fim. `0` desliga.
     pub fn com_observacoes_antigas(mut self, turnos: usize) -> Self {
         self.observacoes_turnos = turnos;
+        self
+    }
+
+    /// Contexto enxuto da pesquisa longa (104.2, `[contexto] resultados_inteiros` e
+    /// `recomeco_tokens`). Zero em cada um desliga.
+    pub fn com_pesquisa_longa(mut self, p: PesquisaLonga) -> Self {
+        self.pesquisa_longa = p;
+        self
+    }
+
+    /// 104.8 (`[contexto] voltar_atras`): o modelo pode desfazer as últimas voltas.
+    pub fn com_voltar_atras(mut self, liga: bool) -> Self {
+        self.voltar_atras = liga;
         self
     }
 
@@ -3665,6 +3692,50 @@ impl Agente {
         Ok(())
     }
 
+    /// 104.8: desfaz as últimas voltas, arquivos e conversa juntos.
+    async fn voltar(&self, e: &mut Execucao, chamadas: &[ChamadaFerramenta]) {
+        let plano = match voltar_atras::planejar(e, chamadas) {
+            Ok(p) => p,
+            Err(motivo) => {
+                let recusa = |c: &ChamadaFerramenta| Mensagem::ResultadoFerramenta {
+                    id_chamada: c.id.clone(),
+                    partes: vec![Parte::texto(motivo.clone())],
+                    erro: true,
+                };
+                e.mensagens.extend(chamadas.iter().map(recusa));
+                return;
+            }
+        };
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({"voltou_atras": plano.voltas}),
+        );
+        let (id, desde, inicios) = (e.id.clone(), plano.desde, voltar_atras::inicios(e));
+        let arquivos = tokio::task::spawn_blocking(move || {
+            let mudou = |ultima: &zylos_ferramentas::pontos::Entrada, p: &std::path::Path| {
+                voltar_atras::mudou_depois(&inicios, ultima, p)
+            };
+            desde.map(|d| zylos_ferramentas::pontos::voltar_menos(&id, d, &mudou))
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+        e.passos[i].detalhe["arquivos"] = json!(arquivos);
+        voltar_atras::aplicar(e, &plano, &arquivos, &self.ferramentas);
+        e.fechar_passo(i);
+    }
+
+    /// Soma ao gasto uma chamada feita fora da volta do modelo. Devolve o custo, se há preço.
+    fn cobrar(&self, e: &mut Execucao, c: &dyn Cerebro, uso: Option<&UsoConversa>) -> Option<f64> {
+        let uso = uso?;
+        e.gasto.somar_uso(uso);
+        let p = self.precificador.as_ref()?;
+        let custo = p.custo_usd(c.provedor(), c.modelo(), uso)?;
+        e.gasto.somar_custo(custo);
+        Some(custo)
+    }
+
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
         self.soltar_sessao(e);
         if let Some(q) = &self.coordenacao {
@@ -3867,7 +3938,9 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                     .await;
             }
-            if e.gasto.chamadas_modelo >= e.limites.max_passos {
+            // 104.10: uma volta a mais, só para escrever o que achou.
+            let so_responder = buscas::responde_no_limite(e);
+            if e.gasto.chamadas_modelo >= e.limites.max_passos && !so_responder {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
                     .await;
@@ -3892,7 +3965,9 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
                     .await;
             }
-            if !avisou_fechamento {
+            if so_responder {
+                e.mensagens.push(Mensagem::usuario(buscas::SO_RESPONDER));
+            } else if !avisou_fechamento {
                 if let Some(nota) = aviso_de_fechamento(e) {
                     avisou_fechamento = true;
                     e.mensagens.push(Mensagem::usuario(nota));
@@ -3907,6 +3982,7 @@ impl Agente {
             e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e, cancelar).await;
             self.compactar_ocioso(e, cancelar).await;
+            self.recomecar_se_longa(e);
             self.compactar_se_preciso(e, cancelar).await;
             degradacao::proteger_execucao("compactar_observacoes", e, |e| {
                 self.compactar_observacoes(e)
@@ -3927,9 +4003,15 @@ impl Agente {
                 .await;
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
-            degradacao::proteger_execucao("dobras", e, dobras::encurtar_reversivel);
+            degradacao::proteger_execucao("dobras", e, |e| {
+                dobras::encurtar_reversivel(e, self.pesquisa_longa.resultados_inteiros)
+            });
             degradacao::proteger_execucao("economia", e, |e| {
-                economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos)
+                economia::encurtar_resultados_antigos_exceto(
+                    &mut e.mensagens,
+                    &e.dobras.abertos,
+                    self.pesquisa_longa.resultados_inteiros,
+                )
             });
             degradacao::proteger_execucao("trechos_a_vista", e, trechos_a_vista::renovar);
             // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
@@ -3960,7 +4042,9 @@ impl Agente {
             }
             economia::abrir_contexto_se_arquivado(
                 &mut e.categorias_abertas,
-                !e.arquivo_contexto.vazio() || ccr::tem_marcador(&e.mensagens),
+                !e.arquivo_contexto.vazio()
+                    || e.recomeco.is_some()
+                    || ccr::tem_marcador(&e.mensagens),
             );
             let mut definicoes = economia::definicoes_da_volta(
                 &todas,
@@ -3972,6 +4056,11 @@ impl Agente {
             definicoes.extend(cliente::definicoes(e));
             // F56.4: dobrar/desdobrar turnos e o grafo de trabalho, só em conversa longa.
             definicoes.extend(dobras::definicoes(e, tokens_estimados(e)));
+            definicoes.extend(
+                self.voltar_atras
+                    .then(|| voltar_atras::definicao(e))
+                    .flatten(),
+            );
 
             // F30: code mode sob demanda. Até a execução pedir, `programa.*` fica de fora.
             let definicoes_volta: std::borrow::Cow<'_, [_]> = match &self.programa_sob_demanda {
@@ -4010,7 +4099,8 @@ impl Agente {
                 .await;
 
             // CÓRTEX C5: só as últimas imagens vão como imagem; as antigas viram nota.
-            let historico = nomes.no_historico(&e.mensagens);
+            let a_vista = recomeco::historico(e);
+            let historico = nomes.no_historico(&a_vista);
             let historico = if imagens_pedido::contar_imagens(&historico)
                 > imagens_pedido::MAX_IMAGENS_NO_PEDIDO
             {
@@ -4053,14 +4143,19 @@ impl Agente {
                 let certos =
                     zylos_pensar::governo::Governo::global().certos(cerebro_volta.provedor());
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
+                let pensar = cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta);
+                let pensar = async {
+                    if so_responder {
+                        cerebro::SO_RESPONDER.scope((), pensar).await
+                    } else {
+                        pensar.await
+                    }
+                };
                 let pensar = tokio::time::timeout(
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        cerebro::ESPERAS_DO_LACO.scope(
-                            self.paciencia.map(|_| espera.vez),
-                            cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
-                        ),
+                        cerebro::ESPERAS_DO_LACO.scope(self.paciencia.map(|_| espera.vez), pensar),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -4117,6 +4212,12 @@ impl Agente {
                 }
                 Some(Ok(Err(erro))) => {
                     let classe = zylos_pensar::falhas::classificar(&erro);
+                    if so_responder {
+                        tracing::warn!(execucao = %e.id, ?classe, "sem a resposta do limite de passos");
+                        return self
+                            .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
+                            .await;
+                    }
                     if classe == zylos_pensar::falhas::ClasseFalha::ContextoCheio
                         && !compactou_por_falha
                     {
@@ -4175,6 +4276,9 @@ impl Agente {
                 }
             };
             let mut resposta = resposta;
+            if so_responder {
+                resposta.chamadas.clear();
+            }
             ids_chamada::tornar_unicos(e, &mut resposta.chamadas);
             if self.ferramentas.perfil(subagentes::DELEGAR_ACP).is_some() {
                 for c in resposta.chamadas.iter_mut() {
@@ -4292,6 +4396,21 @@ impl Agente {
             });
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
+            if so_responder {
+                e.resposta = Some(texto);
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
+                    .await;
+            }
+            if self.voltar_atras
+                && resposta
+                    .chamadas
+                    .iter()
+                    .any(|c| c.nome == voltar_atras::VOLTAR)
+            {
+                self.voltar(e, &resposta.chamadas).await;
+                continue;
+            }
 
             // F39.3: resposta cortada no limite de saída não é resposta final. O raciocínio
             // parcial (sem assinatura) sai da conversa, porque o provedor o recusaria de volta;
@@ -4426,6 +4545,15 @@ impl Agente {
                     }
                 }
             }
+            // 104.11: em pedido de pesquisa, a resposta de memória volta uma vez.
+            if resposta.chamadas.is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+                && self.ferramentas.perfil(buscas::BUSCAR).is_some()
+                && buscas::falta_pesquisar(e)
+            {
+                e.mensagens.push(Mensagem::usuario(buscas::PESQUISE_ANTES));
+                continue;
+            }
             // F25.1d: o relatório da pesquisa só sai com as citações conferidas.
             if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
                 if let Some(min) = e.pesquisa.as_ref().and_then(|p| p.min_fontes) {
@@ -4446,6 +4574,30 @@ impl Agente {
                         continue;
                     }
                     e.citacoes = Some(c);
+                }
+            }
+            // 104.7: outra leitura, sem a conversa, confere a resposta contra o que foi lido.
+            if resposta.chamadas.is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+                && a_parte::falta_conferir(e)
+            {
+                let i = e.novo_passo(TipoPasso::Verificacao, json!({"a_parte": true}));
+                let (parecer, uso) = a_parte::conferir(&*cerebro_volta, e, &texto).await;
+                let custo = self.cobrar(e, &*cerebro_volta, uso.as_ref());
+                e.passos[i].uso = uso;
+                e.passos[i].custo_usd = custo;
+                e.passos[i].detalhe["parecer"] = json!(format!("{parecer:?}"));
+                e.fechar_passo(i);
+                if let a_parte::Parecer::Problemas(t) = parecer {
+                    // Quem conferiu leu a web: o texto dele volta como dado, e com cara de ordem
+                    // não volta.
+                    if !zylos_egress::injecao::avaliar(&t).suspeita() {
+                        let mut partes = vec![Parte::texto(t)];
+                        marcar_externo(&mut partes, "pesquisa.conferir");
+                        partes.insert(0, Parte::texto(a_parte::CONFERIDA));
+                        e.mensagens.push(Mensagem::Usuario { partes });
+                        continue;
+                    }
                 }
             }
             // F25.1h: ganchos `ao_concluir` com `bloquear` devolvem a resposta ao modelo.
@@ -5944,6 +6096,12 @@ impl Agente {
             if let Some(m) = negar {
                 nao_rodam.insert(c.id.clone());
                 prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+            } else if c.nome == buscas::BUSCAR {
+                let consulta = c.argumentos["consulta"].as_str().unwrap_or_default();
+                if let Some(m) = e.buscas.barrar(e.pesquisa.as_ref(), consulta) {
+                    nao_rodam.insert(c.id.clone());
+                    prontos.insert(c.id.clone(), Ok(Saida::texto(m)));
+                }
             }
             decisoes.insert(c.id.clone(), d);
         }
@@ -6322,8 +6480,17 @@ impl Agente {
             let mut falha_comando = None;
             let mut detalhe_livro = None;
             let mut campos_na_tela = None;
+            let mut aviso_busca = None;
             let (mut partes, mut erro) = match r {
-                Ok(s) => {
+                Ok(mut s) => {
+                    if c.nome == buscas::BUSCAR {
+                        let cerebro = self.cerebro_da(e);
+                        let (fora, uso) = a_parte::escolher(&*cerebro, e, &mut s).await;
+                        self.cobrar(e, &*cerebro, uso.as_ref());
+                        let consulta = c.argumentos["consulta"].as_str().unwrap_or_default();
+                        (s, aviso_busca) = e.buscas.depois(e.pesquisa.as_ref(), consulta, s);
+                        s.partes.extend(fora.map(Parte::texto));
+                    }
                     let k = s.comuns();
                     comando_falhou = saida_comando::falhou(&k);
                     falha_comando = saida_comando::prova(&s);
@@ -6697,14 +6864,7 @@ impl Agente {
                 if !a.suspeita() && !texto.trim().is_empty() {
                     let (v, usos) = classificador_injecao::verificar(cl.as_ref(), &texto).await;
                     for u in &usos {
-                        e.gasto.somar_uso(u);
-                        if let Some(custo) = self
-                            .precificador
-                            .as_ref()
-                            .and_then(|p| p.custo_usd(cl.provedor(), cl.modelo(), u))
-                        {
-                            e.gasto.somar_custo(custo);
-                        }
+                        self.cobrar(e, cl.as_ref(), Some(u));
                     }
                     if v != classificador_injecao::Veredito::Limpo {
                         let s = zylos_egress::injecao::Sinal::PeloModelo;
@@ -6746,6 +6906,7 @@ impl Agente {
                     )));
                 }
             }
+            partes.extend(aviso_busca.map(Parte::texto));
             if vezes >= AVISO_REPETICAO {
                 partes.push(Parte::texto(format!(
                     "Aviso: você fez esta mesma chamada {vezes} vezes seguidas. Mude de abordagem; \
@@ -7906,6 +8067,27 @@ impl Agente {
         }
     }
 
+    /// 104.2: pesquisa longa recomeça com contexto limpo. Sem `contexto.buscar` o bot não
+    /// teria como voltar ao que saiu, então nada muda.
+    fn recomecar_se_longa(&self, e: &mut Execucao) {
+        let limite = self.pesquisa_longa.recomeco_tokens;
+        let pode_buscar = self
+            .ferramentas
+            .perfil(zylos_ferramentas::CONTEXTO_BUSCAR)
+            .is_some();
+        let antes = tokens_estimados(e);
+        if !pode_buscar || !recomeco::recomecar(e, limite) {
+            return;
+        }
+        tirar_raciocinio(e);
+        let depois = tokens_estimados(e);
+        let i = e.novo_passo(
+            TipoPasso::Compactacao,
+            json!({ "camada": "recomeco", "tokens_antes": antes, "tokens_depois": depois }),
+        );
+        e.fechar_passo(i);
+    }
+
     /// F40.4: observações antigas em começo+fim, pela idade e não pelo tamanho do contexto.
     fn compactar_observacoes(&self, e: &mut Execucao) {
         let n = observacoes::compactar_antigas(
@@ -8617,8 +8799,9 @@ pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
 }
 
 pub fn tokens_estimados(e: &Execucao) -> usize {
-    let mut c = e.sistema.len();
-    for m in &e.mensagens {
+    let nota = e.recomeco.as_ref().map_or(0, |r| r.nota.len());
+    let mut c = e.sistema.len() + nota;
+    for m in recomeco::a_vista(e) {
         c += match m {
             Mensagem::Usuario { partes } => caracteres_partes(partes),
             Mensagem::Assistente { partes, chamadas } => {

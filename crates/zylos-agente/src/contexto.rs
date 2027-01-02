@@ -78,7 +78,7 @@ pub fn relatorio(e: &Execucao, definicoes: &[DefinicaoFerramenta]) -> RelatorioC
         ..Default::default()
     };
     let mut grandes: Vec<ResultadoGrande> = Vec::new();
-    for m in &e.mensagens {
+    for m in crate::recomeco::historico(e).iter() {
         match m {
             Mensagem::Usuario { partes } => somar(&mut r.pessoa, partes, &mut r.raciocinio),
             Mensagem::Assistente { partes, chamadas } => {

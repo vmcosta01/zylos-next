@@ -7,6 +7,7 @@
 //!   cache condicional e o checkpoint que permite retomar.
 //! - [`adaptativo`]: seletores que se reencontram quando o site muda.
 //! - [`ferramenta`]: `web.rastrear` para o agente.
+//! - [`trechos_web`]: a busca e a leitura que trazem só o trecho da pergunta (104.9).
 //! - [`clonar`]: cópia estática de um site da própria pessoa; [`clone_pasta`] grava sem estragar
 //!   a pasta, [`clone_previa`] serve no próprio computador, [`clone_fotos`] e [`clone_igual`]
 //!   comparam com o original e ajustam, e [`ferramenta_clonar`] é o `web.clonar` do agente.
@@ -30,6 +31,7 @@ pub mod ferramenta_aprender;
 pub mod ferramenta_clonar;
 pub mod operacoes;
 pub mod rastrear;
+pub mod trechos_web;
 
 pub use catalogo::{escolher, ler, ErroCatalogo, Escolhido, Extrator};
 pub use extrair::{analisar, Documento, EsquemaSeletores};

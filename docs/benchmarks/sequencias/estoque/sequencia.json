@@ -1,0 +1,9 @@
+{
+  "modulo": "estoque.py",
+  "pedidos": [
+    "Crie `estoque.py` com a classe `Estoque`, vazia ao nascer. `adicionar(produto, quantidade)` soma ao produto. `remover(produto, quantidade)` subtrai; se o produto não existe ou falta saldo, levanta `ValueError` e nada muda. `consultar(produto)` devolve a quantidade, ou 0 se não existe. `listar()` devolve os nomes com quantidade maior que zero, em ordem alfabética.",
+    "Em `estoque.py`, acrescente `transferir(origem, destino, quantidade)`, que move a quantidade de um produto para outro (cria o destino se preciso); sem saldo na origem, levanta `ValueError` e nada muda. `adicionar`, `remover` e `transferir` passam a recusar com `ValueError` quantidade que não seja inteiro maior que zero e produto que não seja texto não vazio.",
+    "Em `estoque.py`, guarde o saldo em lotes com validade. `adicionar(produto, quantidade, validade=None)` aceita a data em texto `AAAA-MM-DD`; data inválida levanta `ValueError` e nada muda. Lote vencido antes de hoje não conta em `consultar` e `listar` e não pode ser removido nem transferido. `remover` e `transferir` gastam primeiro o lote que vence antes; os sem validade ficam por último. O lote transferido leva a validade para o destino.",
+    "Em `estoque.py`, acrescente `reservar(produto, quantidade)`, que tira do saldo como `remover`, com os mesmos erros, e `reservado(produto)`, que devolve o total reservado (0 se nada). Acrescente `desfazer()`, que volta o estado exato de antes da última operação que deu certo (`adicionar`, `remover`, `transferir` ou `reservar`), com lotes e reservas, e devolve `True`; sem nada a desfazer, devolve `False`. Pode ser chamado várias vezes seguidas. Operação que levantou erro não entra na conta."
+  ]
+}

@@ -899,6 +899,18 @@ pub struct Execucao {
     /// F56.4: objetivo, achados, hipóteses e pendências anotados pelo modelo.
     #[serde(default, skip_serializing_if = "crate::dobras::GrafoTrabalho::vazio")]
     pub grafo_trabalho: crate::dobras::GrafoTrabalho,
+    /// 104.6 e 104.12: o que já foi buscado na web e mostrado ao modelo.
+    #[serde(default, skip_serializing_if = "crate::buscas::Buscas::vazia")]
+    pub buscas: crate::buscas::Buscas,
+    /// 104.8: as tentativas que o modelo desfez com `tarefa.voltar`.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::voltar_atras::Tentativas::vazia"
+    )]
+    pub tentativas: crate::voltar_atras::Tentativas,
+    /// 104.2: onde a pesquisa longa recomeçou com contexto limpo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recomeco: Option<crate::recomeco::Recomeco>,
     /// 44.8 (aposta perdida): chaves de depósito CCR que o modelo paginou com
     /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]

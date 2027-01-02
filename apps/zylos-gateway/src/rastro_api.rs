@@ -2,7 +2,8 @@
 //!
 //! - `GET /api/v1/execucoes/:id/rastro` → spans da execução (convenções GenAI do OpenTelemetry)
 //! - `GET /api/v1/execucoes/:id/rastro/otlp` → o mesmo rastro no formato OTLP/HTTP JSON
-//! - `GET /api/v1/execucoes/:id/economia` → bytes produzidos e enviados por ferramenta (44.7)
+//! - `GET /api/v1/execucoes/:id/economia` → bytes produzidos e enviados por ferramenta (44.7) e se
+//!   dividir entre ajudantes valeu (104.3)
 //! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
 //!   desta execução, inteira e em ordem, uma página por vez (57.9)
 //! - `GET /api/v1/rastro/otlp/estado` → a fila de envio ao coletor OTLP: na fila, enviados, falhas
@@ -95,7 +96,7 @@ async fn get_trajetoria(
     Json(rastro::eventos(&e, &f)).into_response()
 }
 
-/// 44.7: economia por ferramenta e subagente.
+/// 44.7: economia por ferramenta e subagente; 104.3: se dividir entre ajudantes valeu.
 async fn get_economia(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -104,7 +105,14 @@ async fn get_economia(
     let Some(e) = copia(&st, &quem, &id) else {
         return nao_achou(&id);
     };
-    Json(zylos_agente::economia_ferramentas::relatorio(&e)).into_response()
+    let filhas: Vec<Execucao> = e
+        .passos
+        .iter()
+        .filter_map(|p| copia(&st, &quem, &p.ferramenta()?.execucao_filha?))
+        .collect();
+    let mut v = json!(zylos_agente::economia_ferramentas::relatorio(&e));
+    v["divisao"] = json!(zylos_agente::divisao::medir(&e, &filhas));
+    Json(v).into_response()
 }
 
 #[derive(Deserialize)]

@@ -516,16 +516,20 @@ pub fn ajuda_completa(d: &DefinicaoFerramenta) -> String {
 /// Encurta resultados de ferramenta grandes que ficaram duas voltas do modelo para trás.
 /// Devolve quantos encurtou.
 pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
-    encurtar_resultados_antigos_exceto(mensagens, &[])
+    encurtar_resultados_antigos_exceto(mensagens, &[], 0)
 }
 
 /// Como [`encurtar_resultados_antigos`], sem tocar nos resultados de `poupar` (ids de
 /// chamada que o modelo pediu inteiros de volta, F56.4).
-pub fn encurtar_resultados_antigos_exceto(mensagens: &mut [Mensagem], poupar: &[String]) -> usize {
+pub fn encurtar_resultados_antigos_exceto(
+    mensagens: &mut [Mensagem],
+    poupar: &[String],
+    inteiros: usize,
+) -> usize {
     if !ligada() {
         return 0;
     }
-    let Some(limite) = limite_antigo(mensagens) else {
+    let Some(limite) = limite_antigo(mensagens, inteiros) else {
         return 0;
     };
     let mut n = 0;
@@ -550,8 +554,18 @@ pub fn encurtar_resultados_antigos_exceto(mensagens: &mut [Mensagem], poupar: &[
     n
 }
 
-/// Índice da penúltima mensagem do assistente: o que vem antes dela é "antigo".
-pub fn limite_antigo(mensagens: &[Mensagem]) -> Option<usize> {
+/// O que vem antes deste índice é "antigo": a penúltima mensagem do assistente ou, com
+/// `inteiros` (104.2, `[contexto] resultados_inteiros`), o enésimo resultado de trás para a
+/// frente.
+pub fn limite_antigo(mensagens: &[Mensagem], inteiros: usize) -> Option<usize> {
+    if let Some(n) = inteiros.checked_sub(1) {
+        let e_resultado = |m: &Mensagem| matches!(m, Mensagem::ResultadoFerramenta { .. });
+        let resultados = mensagens.iter().enumerate().rev();
+        return resultados
+            .filter(|(_, m)| e_resultado(m))
+            .map(|(i, _)| i)
+            .nth(n);
+    }
     let assistentes: Vec<usize> = mensagens
         .iter()
         .enumerate()

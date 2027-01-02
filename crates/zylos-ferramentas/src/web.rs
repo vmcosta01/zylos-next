@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use url::Url;
 use zylos_search_mcp::engine::{SearchEngine, SearchEngineConfig};
 use zylos_search_mcp::SearchProvider;
+pub use zylos_search_mcp::SearchResult;
 
 use zylos_pensar::governo::{self, Desfecho, Governo};
 
@@ -887,14 +888,18 @@ impl Ferramenta for Buscar {
         if itens.is_empty() {
             return Ok(Saida::texto("nenhum resultado"));
         }
-        let texto = itens
-            .iter()
-            .enumerate()
-            .map(|(i, x)| format!("{}. {}\n   {}\n   {}", i + 1, x.title, x.url, x.snippet))
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok(Saida::texto(texto).com_dados(json!({ "resultados": itens })))
+        Ok(Saida::texto(texto_dos_resultados(&itens)).com_dados(json!({ "resultados": itens })))
     }
+}
+
+/// A lista de resultados como o modelo lê.
+pub fn texto_dos_resultados(itens: &[zylos_search_mcp::SearchResult]) -> String {
+    itens
+        .iter()
+        .enumerate()
+        .map(|(i, x)| format!("{}. {}\n   {}\n   {}", i + 1, x.title, x.url, x.snippet))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Os resultados que `web.buscar` deixou em `dados` (o mesmo tipo que ela grava).

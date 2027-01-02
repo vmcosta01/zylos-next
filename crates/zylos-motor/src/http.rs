@@ -159,10 +159,14 @@ fn atender_com(
             }
         }
         ("POST", "/esquecer") => match serde_json::from_slice::<PedidoEsquecer>(&pedido.corpo) {
-            Ok(p) => match gerador.esquecer(&p.user, p.conversa.as_deref()) {
-                Ok(()) => (200, json!({ "status": "ok" })),
-                Err(e) => erro(500, e.to_string()),
-            },
+            Ok(p) => {
+                let diario = limites.diario.as_ref().map(|d| d.esquecer(&p.user));
+                match (gerador.esquecer(&p.user, p.conversa.as_deref()), diario) {
+                    (Err(e), _) => erro(500, e.to_string()),
+                    (_, Some(Err(e))) => erro(500, format!("apagar o diário: {e}")),
+                    _ => (200, json!({ "status": "ok" })),
+                }
+            }
             Err(e) => erro(400, format!("JSON: {e}")),
         },
         ("POST", "/descansar") => {

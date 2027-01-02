@@ -72,7 +72,7 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     let mensagens = vec![Mensagem {
         role: "user".into(),
         content: "Oi, tudo bem?".into(),
-        reasoning_content: None,
+        ..Default::default()
     }];
 
     // Laço feito à mão: a mais provável a cada passo, 6 palavras.
@@ -82,7 +82,7 @@ fn conversa_por_http_da_as_mesmas_palavras_do_laco_feito_a_mao() {
     )
     .unwrap();
     let mut e = EstadoMotor::novo(&m);
-    let prompt = codificar_conversa(&tok, &mensagens, false).unwrap();
+    let prompt = codificar_conversa(&tok, &mensagens, &[], false).unwrap();
     let mut logits = Vec::new();
     for (pos, &t) in prompt.iter().enumerate() {
         logits = passo(&m, &mut e, t as usize, pos, Some(&ple))
