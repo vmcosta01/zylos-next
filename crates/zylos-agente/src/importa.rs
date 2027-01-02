@@ -12,7 +12,9 @@ const PYTHON: &[&str] = &[
     "bisect",
     "calendar",
     "cmath",
+    "codecs",
     "collections",
+    "configparser",
     "contextlib",
     "copy",
     "csv",
@@ -20,6 +22,8 @@ const PYTHON: &[&str] = &[
     "datetime",
     "decimal",
     "difflib",
+    "docx",
+    "email",
     "enum",
     "fnmatch",
     "fractions",
@@ -28,35 +32,47 @@ const PYTHON: &[&str] = &[
     "gzip",
     "hashlib",
     "heapq",
+    "html",
     "io",
     "itertools",
     "json",
     "locale",
     "logging",
     "math",
+    "matplotlib",
     "numbers",
     "numpy",
+    "openpyxl",
     "operator",
     "os",
     "pandas",
     "pathlib",
+    "PIL",
     "pprint",
+    "pptx",
     "pytest",
+    "queue",
     "random",
     "re",
+    "secrets",
     "shutil",
+    "sqlite3",
     "statistics",
     "string",
     "struct",
     "sys",
     "tempfile",
     "textwrap",
+    "threading",
     "time",
     "traceback",
     "typing",
     "unicodedata",
     "unittest",
     "uuid",
+    "warnings",
+    "xlsxwriter",
+    "zipfile",
     "zlib",
 ];
 
@@ -111,8 +127,15 @@ static INDIRETO: LazyLock<Regex> = LazyLock::new(|| {
         | \bsys\s*\.\s*modules\b | \bprocess\s*\.\s*(binding|dlopen)\b | \bglobalThis\s*\[ | \bBun\s*\.
         | \.\s*(system|popen|Popen|check_output|check_call|startfile)\b
         | \b(Socket|Datagram|HTTP|SMTP|SysLog)Handler\b    # logging.handlers fala com a rede
-        | (?s:["'](https?|ftp|s3)://.*\bread_\w+\s*\() | \bread_\w+\s*\(\s*["'](https?|ftp|s3): # pandas
+        # Estas leem endereço da internet no lugar do arquivo.
+        | (?s:\b(pandas|numpy|matplotlib)\b.*["'](https?|ftp|s3)://)
         | \bfetch\s*($|[;,)\]])                          # a = fetch
+        | \.\s*(os|sys|shutil|subprocess|socket)\b       # pathlib.os, ImageShow.subprocess
+        | \b(read_pickle|allow_pickle|f2py|ImageGrab|ImageShow|ImageMath|unsafe_eval)\b
+        | \b(ctypeslib|load_library|runstring|dictConfig|fileConfig|(ffmpeg|convert)_path)\b
+        | \blogging(\s*\.\s*|\s+import\s+)config\b
+        | \burllib\s*\.\s*(request|robotparser)\b
+        | \.\s*(enable_)?load_extension\b                # sqlite3 carrega programa
         | \]\s*\(                                        # fs["rm" + "Sync"]("a")
         | [=(\[]\s*(os|shutil|sys)\s*($|[;,)\]\#])       # o = os
         | \b_(os|shutil|sys)\b                           # tempfile._os
@@ -167,6 +190,11 @@ pub(crate) fn desconhecido(codigo: &str) -> Option<String> {
         .map(trecho)
 }
 
+/// De `urllib`, só `urllib.parse` não abre a rede.
+fn python_conhecido(modulo: &str) -> bool {
+    modulo == "urllib.parse" || PYTHON.contains(&modulo.split('.').next().unwrap_or_default())
+}
+
 fn import_conhecido(lista: &str) -> bool {
     let lista = lista.trim();
     // `import x from "m"`, `import {x} from "m"` e `import("m")`: quem confere é `JS_MODULO`.
@@ -177,19 +205,18 @@ fn import_conhecido(lista: &str) -> bool {
         let mut partes = item.split_whitespace();
         let modulo = partes.next().unwrap_or_default();
         let raiz = modulo.split('.').next().unwrap_or_default();
-        PYTHON.contains(&raiz) && !(partes.next().is_some() && SEM_APELIDO.contains(&raiz))
+        python_conhecido(modulo) && !(partes.next().is_some() && SEM_APELIDO.contains(&raiz))
     })
 }
 
 fn from_conhecido(modulo: &str, nomes: &str) -> bool {
-    let raiz = modulo.split('.').next().unwrap_or_default();
     let permitidos = match modulo {
         "os" => Some(DO_OS),
         "shutil" => Some(DO_SHUTIL),
         "sys" => Some(DO_SYS),
         _ => None,
     };
-    PYTHON.contains(&raiz)
+    python_conhecido(modulo)
         && nomes
             .trim_matches(['(', ')'])
             .split(',')
@@ -225,6 +252,11 @@ mod testes {
             "from os.path import join as j",
             "from collections import (\n  Counter,\n  deque,\n)",
             "from datetime import datetime",
+            "import zipfile, sqlite3, html",
+            "print('https://x.y')",
+            "import numpy as np\nnp.loadtxt('a.csv')",
+            "import openpyxl\nfrom docx import Document",
+            "from urllib.parse import quote",
             "import os\nos.remove('a.txt')",
             "import fs from \"fs\"",
             "import * as p from 'node:path'",
@@ -256,6 +288,16 @@ mod testes {
             "from shutil import rmtree",
             "from subprocess import run",
             "from glob import os as o",
+            "from urllib import request",
+            "import urllib.request",
+            "import urllib.parse\nurllib.request.urlopen(u)",
+            "c.load_extension('x')",
+            "import logging.config",
+            "from PIL import ImageMath",
+            "import numpy as np\nnp.loadtxt('https://x.y/a.csv')",
+            "import matplotlib.pyplot as plt\nplt.style.use('https://x.y/a')",
+            "from PIL import ImageShow\nImageShow.subprocess.run(['x'])",
+            "import numpy as np\nnp.load('a.npy', allow_pickle=True)",
             "from . import x",
             "from .m import x",
             "import importlib",

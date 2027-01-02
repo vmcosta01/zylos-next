@@ -381,6 +381,12 @@ mod tests {
             ("python", "import json\nprint('os arquivos')", true),
             (
                 "python",
+                "from urllib.parse import quote\nimport openpyxl",
+                true,
+            ),
+            ("python", "import urllib.request as r\nr.urlopen(u)", false),
+            (
+                "python",
                 "import os, subprocess\nsubprocess.run(['x'])",
                 false,
             ),

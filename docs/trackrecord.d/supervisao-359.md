@@ -1,0 +1,4 @@
+### 2027-01-02 — Supervisão à escolha: módulos comuns e provas no PC (347, 348, 355, 356, 359)
+
+- 347 ✅, 348 ✅, 355 ✅ e 356 ✅ (#719). Provado no PC com a versão b92901c6: os sete comandos perigosos pediram o sim e, com "não", nada rodou; os quatro comuns não pediram. Limite: apagar um arquivo por código depois do sim ficou sem prova, porque a sandbox travou no limite de 20 s (351).
+- 359 🟡 Sem supervisão, código comum com `zipfile`, `sqlite3`, `openpyxl`, `docx`, `html` ou `urllib.parse` pedia o sim à toa. Agora entram na lista de conhecidos de `crates/zylos-agente/src/importa.rs`, com `pptx`, `xlsxwriter`, `PIL`, `matplotlib` e outros. Continuam pedindo as portas perigosas dessas bibliotecas: `urllib.request`, `load_extension`, pickle, `logging.config`, endereço de internet no pandas, numpy ou matplotlib. Testes: `modulos_conhecidos_passam`, `modulo_desconhecido_ou_indireto_nao_passa`. aceite: rodar no PC um código que grava planilha e Word sem pedir o sim.
