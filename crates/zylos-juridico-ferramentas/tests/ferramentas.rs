@@ -130,7 +130,7 @@ async fn caso_diz_o_formato_do_lote() {
     // Documento sem data entra, e a resposta diz isso.
     let sem_data = json!({"fonte": {"id": "0"}});
     let s = chamar(&r, &ctx, caso, ingerir(sem_data)).await.unwrap();
-    assert!(s.starts_with("A fonte 0 entrou sem data."), "{s}");
+    assert!(s.starts_with("O lote da fonte 0 veio sem data."), "{s}");
 
     // O exemplo que o modelo lê tem de gravar.
     let esquema = &r.perfil(caso).unwrap().esquema;
@@ -141,7 +141,13 @@ async fn caso_diz_o_formato_do_lote() {
     let s = chamar(&r, &ctx, caso, ingerir(exemplo)).await.unwrap();
     assert!(!s.contains("ATENÇÃO") && s.contains("12345-1"), "{s}");
 
-    // Todos os campos que o caso guarda passam pelo esquema.
+    // Todos os campos que o caso guarda passam pelo esquema (299: faltava `conclusoes`).
+    let campos = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let mut guarda = campos(&serde_json::to_value(zylos_juridico::caso::Lote::default()).unwrap());
+    let mut aceita = campos(&esquema["properties"]["lote"]["properties"]);
+    guarda.sort();
+    aceita.sort();
+    assert_eq!(guarda, aceita);
     let cheio = json!({
         "fonte": {"id": "2", "descricao": null, "data": "2026-03-11"},
         "pessoas": [{"id": "ana", "nome": "Ana Exemplo", "papel": null}],
@@ -151,6 +157,7 @@ async fn caso_diz_o_formato_do_lote() {
             "refere_se_a": "reuniao", "trecho": "disse que eram R$ 2.000,00", "pagina": null}],
         "sabia_de": [{"pessoa_id": "ana", "declaracao_id": "2-1", "desde": "2026-01-05",
             "trecho": "Ana Exemplo ouviu o valor na reunião"}],
+        "conclusoes": [{"id": "c1", "texto": "O preço é discutido.", "apoios": ["2-1"]}],
     });
     let s = chamar(&r, &ctx, caso, ingerir(cheio)).await.unwrap();
     assert!(!s.contains("ATENÇÃO") && s.contains("sabia:ana:2-1"), "{s}");

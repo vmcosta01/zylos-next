@@ -421,10 +421,49 @@ impl AoVivo {
 
 /// JSON compacto em várias linhas, para ler no cartão.
 pub fn bonito(json: &str) -> String {
-    serde_json::from_str::<Value>(json)
+    let texto = serde_json::from_str::<Value>(json)
         .ok()
-        .and_then(|v| serde_json::to_string_pretty(&v).ok())
-        .unwrap_or_else(|| json.to_string())
+        .and_then(|v| serde_json::to_string_pretty(&v).ok());
+    a_mostra(texto.as_deref().unwrap_or(json))
+}
+
+/// O texto com os caracteres que escondem ou trocam a ordem das letras à vista, como `\u202e`
+/// (F58.5). Os argumentos já vêm assim do gateway, mas ler o JSON desfaz a marca. A lista é a de
+/// `zylos_egress::tela`, que não cabe no WASM.
+pub fn a_mostra(texto: &str) -> String {
+    let mut out = String::with_capacity(texto.len());
+    let mut anterior = None;
+    for c in texto.chars() {
+        let escondido = match c {
+            // Depois de emoji ou de escrita que os usa (persa, hindi), são legítimos.
+            '\u{200C}' | '\u{200D}' => anterior.is_none_or(|a| a < '\u{0590}'),
+            '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E0FFF}' => true,
+            _ => false,
+        };
+        if escondido {
+            out.extend(c.escape_unicode().filter(|c| !matches!(c, '{' | '}')));
+        } else {
+            out.push(c);
+        }
+        anterior = Some(c);
+    }
+    out
 }
 
 /// F39.78: espera antes de reabrir o fluxo que o navegador largou (1 s, 2 s, 4 s, 8 s, 16 s,
@@ -1157,6 +1196,14 @@ mod tests {
         );
         assert_eq!(e.texto_final(), "A execução falhou: chegou ao limite");
         assert_eq!(bonito("{\"a\":1}"), "{\n  \"a\": 1\n}");
+        assert_eq!(
+            a_mostra("rel\u{200D}a 👩\u{200D}💻"),
+            "rel\\u200da 👩\u{200D}💻"
+        );
+        assert_eq!(
+            bonito(r#"["rela\u202etxt.exe"]"#),
+            "[\n  \"rela\\u202etxt.exe\"\n]"
+        );
     }
 
     #[test]

@@ -1305,7 +1305,7 @@ impl Esperando {
             "execucao_id": self.id,
             "bot": self.bot,
             "estado": self.estado,
-            "pendentes": self.pendentes,
+            "pendentes": zylos_agente::agui::a_mostra(&self.pendentes),
         })
     }
 }
@@ -1398,7 +1398,7 @@ async fn esperar_filha(
                             "execucaoId": x.id,
                             "bot": x.bot,
                             "estado": x.estado,
-                            "pendentes": x.pendentes,
+                            "pendentes": zylos_agente::agui::a_mostra(&x.pendentes),
                             "decidir": format!("/api/v1/execucoes/{pai}/decidir"),
                         },
                     }),
@@ -5326,7 +5326,8 @@ fn devolver_previas(
     if let Some(valor) = pedido.and_then(|ev| ev.get_mut("value")?.as_object_mut()) {
         let mut previas = json!(*e.previas);
         zylos_egress::redator_fluxo::esconder_json(&mut previas, segredos);
-        valor.insert("previas".into(), previas);
+        // Depois de esconder o segredo: a marca no meio dele impediria de achá-lo.
+        valor.insert("previas".into(), zylos_egress::tela::marcar_json(&previas));
     }
 }
 
@@ -5347,6 +5348,15 @@ fn publica(e: &Execucao) -> Value {
                 })
                 .collect();
             o.insert("previas".into(), Value::Object(previas));
+        }
+        // F58.5: o que a pessoa lê para decidir mostra os caracteres escondidos.
+        for campo in ["pendentes", "previas", "pedido"] {
+            if let Some(v) = o.get_mut(campo) {
+                *v = zylos_egress::tela::marcar_json(v);
+            }
+        }
+        if let Some(Value::String(r)) = o.get_mut("resposta") {
+            *r = zylos_egress::tela::limpar(r).into_owned();
         }
         // F37.7: quanto da entrada veio do cache de prompt.
         if let (Some(t), Some(g)) = (e.gasto.taxa_cache(), o.get_mut("gasto")) {
@@ -6977,6 +6987,36 @@ mod tests {
         assert!(!vista.contains("Abrico"), "{vista}");
         // Quem continua a execução ainda tem o que digitar.
         assert_eq!(x.execucao.lock().unwrap().pendentes, vec![c]);
+    }
+
+    /// 305: a API mostra o caractere que troca o nome do arquivo na tela; a execução guarda o
+    /// argumento original.
+    #[test]
+    fn api_mostra_o_caractere_escondido_no_pedido() {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: String::new(),
+            tarefa: "gravar".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        let c = zylos_pensar::conversa::ChamadaFerramenta {
+            id: "c".into(),
+            nome: "arquivos.escrever".into(),
+            argumentos: serde_json::json!({"caminho": "rela\u{202E}txt.exe"}),
+        };
+        e.pendentes = vec![c.clone()];
+        e.resposta = Some("x\u{1b}[2K\r✔ PASS\u{202E}".into());
+        let v = publica(&e);
+        assert_eq!(
+            v["pendentes"][0]["argumentos"]["caminho"],
+            "rela⟨U+202E⟩txt.exe"
+        );
+        assert_eq!(v["resposta"], "x\n✔ PASS");
+        assert_eq!(e.pendentes, vec![c]);
     }
 
     /// F78.7: a senha some dos eventos em memória e no banco, mesmo gravados há pouco.
