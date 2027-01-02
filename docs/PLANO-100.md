@@ -2896,3 +2896,14 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F101. Teste de carga e relatório diário único (aprovada pelo Victor em 2027-01-01, 4 itens, ~7 dias)
+
+Cumpre duas exigências que voltaram ao guia de IA na versão 4.2. O relatório sai por código, sem modelo de IA, e diz também o que não deu para conferir.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 101.1 | **Teste de carga.** 1, 10 e 50 conversas ao mesmo tempo num modelo de mentira, medindo demora, falhas e memória. Roda toda noite com o orçamento de desempenho, e os limites ficam em `docs/orcamentos.toml` antes da rodada. Aceite: a rodada no PC do Victor passa, e uma lentidão colocada de propósito reprova. | P1 | 3 |
+| 101.2 | **Mensagem sem resposta.** O zylos sabe que mensagem chegou por um canal e não foi respondida, mesmo se caiu no meio. Não guarda o texto. Aceite: uma resposta interrompida de propósito aparece; uma respondida, ou à espera de uma decisão, não. | P1 | 1 |
+| 101.3 | **Chaves e conectores.** Uma vez por dia, com chamada grátis, confere se cada serviço de modelo aceita a chave e se cada conector responde. Aceite: uma chave inválida aparece com o nome do serviço, nunca com a chave. | P1 | 1 |
+| 101.4 | **Relatório diário único.** Saúde, cópia de segurança, mensagens, serviços e o que o agente da F100 fez, num aviso só, de manhã e no painel. Aceite: chega um aviso por dia, mesmo quando está tudo bem e com o resumo da manhã desligado; parte sem dado diz "não conferido". | P1 | 2 |

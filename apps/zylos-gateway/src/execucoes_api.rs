@@ -1557,6 +1557,11 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
             "/resumo-da-manha",
             get(crate::resumo_manha::get_resumo_da_manha),
         )
+        .route(
+            "/relatorio-diario",
+            get(crate::relatorio_diario::get_relatorio_diario)
+                .post(crate::relatorio_diario::post_relatorio_diario),
+        )
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))

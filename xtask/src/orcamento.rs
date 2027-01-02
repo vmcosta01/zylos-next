@@ -6,10 +6,15 @@
 //! por outros programas antes ou depois da rodada, a rodada não vale e é repetida sozinha.
 //! Roda toda noite no runner do PC (`noturno.yml`, job "Orçamento de desempenho").
 //!
+//! 101.1: a mesma rodada faz o teste de carga, com 1, 10 e 50 conversas ao mesmo tempo num
+//! modelo de mentira ([`carga`]). `--carga-atraso-ms N` deixa cada conversa mais lenta, para
+//! provar que a lentidão reprova.
+//!
 //! F62.8: com `--antes PASTA --depois PASTA` (cada uma com `zylos-gateway` e `zylos-daemon`)
 //! não confere o orçamento: mede as duas versões alternadas e mostra a diferença de cada
 //! métrica contra o ruído da própria máquina ([`comparar`]).
 
+mod carga;
 mod comparar;
 mod medir;
 mod regras;
@@ -45,6 +50,16 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
         daemon: daemon.unwrap_or_else(|| exe(&binarios, "zylos-daemon")),
         rapido: crate::chave(&mut args, "--rapido"),
     };
+    let carga = carga::Opcoes {
+        gateway: op.gateway.clone(),
+        atraso: Duration::from_millis(
+            crate::opcao(&mut args, "--carga-atraso-ms")?
+                .map(|n| n.parse())
+                .transpose()
+                .context("--carga-atraso-ms N")?
+                .unwrap_or(0),
+        ),
+    };
     if let Some(a) = args.first() {
         bail!("argumento desconhecido: {a}");
     }
@@ -65,7 +80,8 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
         let medidas = if carga_antes > orc.carga_maxima {
             None
         } else {
-            let medidas = medir::rodada(&op).await?;
+            let mut medidas = medir::rodada(&op).await?;
+            medidas.extend(carga::rodada(&carga).await?);
             // Uns segundos para o rastro dos processos medidos sair da conta da CPU.
             tokio::time::sleep(Duration::from_secs(5)).await;
             (medir::carga_da_maquina() <= orc.carga_maxima).then_some(medidas)

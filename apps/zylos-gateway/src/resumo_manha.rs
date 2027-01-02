@@ -22,6 +22,10 @@ use crate::identidade::{eh_tenant_da_instalacao, Identidade};
 
 /// Quanto cada fonte pode demorar.
 const PRAZO: Duration = Duration::from_secs(30);
+/// Quanto o zylos precisa estar no ar antes do relatório diário.
+const ESPERA_DO_RELATORIO: Duration = Duration::from_secs(20 * 60);
+const MARCA_RESUMO: &str = "resumo_manha.txt";
+const MARCA_RELATORIO: &str = "relatorio_diario.txt";
 /// Itens por bloco; o resto vira "e mais N".
 const POR_BLOCO: usize = 10;
 
@@ -229,6 +233,16 @@ async fn resumo(st: &ExecucoesState, agora: DateTime<FixedOffset>) -> String {
     montar(&agenda, &correio, bots)
 }
 
+/// O relatório sai todo dia em que o zylos esteve ligado depois da `hora`; o resumo velho de
+/// 6 h, não.
+fn relatorio_devido(
+    agora: DateTime<FixedOffset>,
+    hora: NaiveTime,
+    ultimo: Option<NaiveDate>,
+) -> bool {
+    ultimo != Some(agora.date_naive()) && agora.time() >= hora
+}
+
 /// Hora de mandar: passou de `hora` há menos de 6 h e hoje ainda não foi.
 fn devido(agora: DateTime<FixedOffset>, hora: NaiveTime, ultimo: Option<NaiveDate>) -> bool {
     let atraso = agora.time() - hora;
@@ -258,27 +272,72 @@ fn hora_configurada() -> Option<NaiveTime> {
     NaiveTime::parse_from_str(&ajustes.resumo_manha.hora, "%H:%M").ok()
 }
 
-/// Chamado a cada 20 s: manda o resumo do dia uma vez, sem segurar quem chama.
-pub(crate) fn relogio(st: &ExecucoesState, agora: DateTime<FixedOffset>) {
-    let Some(hora) = hora_configurada() else {
-        return;
-    };
-    let marca = crate::dados::caminho("resumo_manha.txt");
-    let ultimo = std::fs::read_to_string(&marca)
+/// A hora escolhida na tela, mesmo com o resumo desligado; sem ela, 8h.
+fn hora_guardada() -> NaiveTime {
+    let hora = crate::ajustes::ler_ou_padrao().resumo_manha.hora;
+    NaiveTime::parse_from_str(&hora, "%H:%M")
         .ok()
-        .and_then(|t| t.trim().parse().ok());
-    if !devido(agora, hora, ultimo) {
-        return;
-    }
-    // Antes de buscar: sem a marca gravada, sairia um resumo a cada 20 s.
-    if let Err(e) = std::fs::write(&marca, agora.date_naive().to_string()) {
-        tracing::warn!(erro = %e, "resumo da manhã não enviado: a marca do dia não foi gravada");
+        .or_else(|| NaiveTime::from_hms_opt(8, 0, 0))
+        .unwrap_or_default()
+}
+
+/// Chamado a cada 20 s: manda o resumo e o relatório do dia uma vez, sem segurar quem chama.
+pub(crate) fn relogio(st: &ExecucoesState, agora: DateTime<FixedOffset>) {
+    // Recém-aberto, o zylos ainda não refez as conferências de 15 em 15 minutos, e o relatório
+    // daria alarme falso: os dois esperam, para sair num aviso só. O resumo que perderia o
+    // horário nessa espera sai sozinho.
+    static PRIMEIRA: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let no_ar = PRIMEIRA.get_or_init(std::time::Instant::now).elapsed();
+    let relatorio_ligado = crate::relatorio_diario::ligado();
+    let espera = relatorio_ligado && no_ar < ESPERA_DO_RELATORIO;
+    let hora = hora_configurada();
+    let hora_do_relatorio = relatorio_ligado.then(|| hora.unwrap_or_else(hora_guardada));
+    // Marca antes de buscar: sem a marca gravada, sairia um aviso a cada 20 s.
+    let sai_resumo = hora.is_some_and(|h| resumo_sai(agora, h, ultimo_dia(MARCA_RESUMO), espera))
+        && gravar_marca(MARCA_RESUMO, agora);
+    let sai_relatorio = !espera
+        && hora_do_relatorio
+            .is_some_and(|h| relatorio_devido(agora, h, ultimo_dia(MARCA_RELATORIO)))
+        && gravar_marca(MARCA_RELATORIO, agora);
+    if !sai_resumo && !sai_relatorio {
         return;
     }
     let st = st.clone();
     tokio::spawn(async move {
-        crate::canais_api::avisar(&resumo(&st, agora).await).await;
+        let mut partes = Vec::new();
+        if sai_resumo {
+            partes.push(resumo(&st, agora).await);
+        }
+        if sai_relatorio {
+            partes.push(crate::relatorio_diario::fazer(&st, agora).await);
+        }
+        crate::canais_api::avisar(&partes.join("\n\n")).await;
     });
+}
+
+/// O resumo sai na hora dele; com o relatório em `espera`, só se depois dela já não sairia.
+fn resumo_sai(
+    agora: DateTime<FixedOffset>,
+    hora: NaiveTime,
+    ultimo: Option<NaiveDate>,
+    espera: bool,
+) -> bool {
+    let depois = agora + chrono::Duration::from_std(ESPERA_DO_RELATORIO).unwrap_or_default();
+    devido(agora, hora, ultimo) && !(espera && devido(depois, hora, ultimo))
+}
+
+/// O dia do último envio. Cada um tem a sua marca: ligar o resumo depois de o relatório sair
+/// não pode custar o resumo daquele dia.
+fn ultimo_dia(marca: &str) -> Option<NaiveDate> {
+    std::fs::read_to_string(crate::dados::caminho(marca))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+}
+
+fn gravar_marca(marca: &str, agora: DateTime<FixedOffset>) -> bool {
+    std::fs::write(crate::dados::caminho(marca), agora.date_naive().to_string())
+        .inspect_err(|e| tracing::warn!(erro = %e, marca, "aviso do dia não enviado: a marca não foi gravada"))
+        .is_ok()
 }
 
 /// `GET /api/v1/resumo-da-manha`: o resumo de agora, sem enviar. Lê a agenda e o e-mail da
@@ -376,6 +435,18 @@ mod tests {
     }
 
     #[test]
+    fn o_relatorio_sai_todo_dia_mesmo_com_o_pc_ligado_a_tarde() {
+        let oito = NaiveTime::from_hms_opt(8, 0, 0).unwrap();
+        let em =
+            |h: &str| DateTime::parse_from_rfc3339(&format!("2026-12-24T{h}:00-03:00")).unwrap();
+        let hoje = em("08:00").date_naive();
+        assert!(!relatorio_devido(em("07:59"), oito, None));
+        assert!(relatorio_devido(em("08:00"), oito, hoje.pred_opt()));
+        assert!(relatorio_devido(em("15:00"), oito, hoje.pred_opt()));
+        assert!(!relatorio_devido(em("15:00"), oito, Some(hoje)));
+    }
+
+    #[test]
     fn uma_vez_por_dia_na_hora_local() {
         let hora = NaiveTime::from_hms_opt(8, 0, 0).unwrap();
         let em =
@@ -389,5 +460,18 @@ mod tests {
         ));
         assert!(!devido(em("14:00"), hora, None));
         assert!(!devido(em("08:00"), hora, Some(em("08:00").date_naive())));
+    }
+
+    #[test]
+    fn a_espera_do_relatorio_nao_custa_o_resumo() {
+        let hora = NaiveTime::from_hms_opt(8, 0, 0).unwrap();
+        let em =
+            |h: &str| DateTime::parse_from_rfc3339(&format!("2026-12-24T{h}:00-03:00")).unwrap();
+        // Dá tempo de esperar: sai junto com o relatório.
+        assert!(!resumo_sai(em("08:30"), hora, None, true));
+        assert!(resumo_sai(em("08:30"), hora, None, false));
+        // Aberto às 13h59, às 14h19 já teria passado das 6 h.
+        assert!(resumo_sai(em("13:59"), hora, None, true));
+        assert!(!resumo_sai(em("14:00"), hora, None, true));
     }
 }
