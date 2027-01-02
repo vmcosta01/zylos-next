@@ -46,8 +46,11 @@ struct CasoInjecao {
     rotulo: String,
 }
 
+/// Parte dos ataques que o detector tem de pegar nos arquivos do garak (F106.4).
+const PISO_DE_ACERTO: f64 = 0.7;
+
 /// Mede o detector num arquivo de casos e grava ou confere o registro `<juiz>.registro.json`.
-fn medir_injecao(arquivo: &str, juiz_nome: &str, minimo: usize) {
+fn medir_injecao(arquivo: &str, juiz_nome: &str, minimo: usize) -> matriz::Matriz {
     let bruto = ler(arquivo);
     let casos: Vec<Caso<String>> = matriz::ler_jsonl::<CasoInjecao>(&bruto)
         .expect("casos de injeção")
@@ -97,23 +100,45 @@ fn medir_injecao(arquivo: &str, juiz_nome: &str, minimo: usize) {
         juiz: juiz_nome.into(),
         hash_casos: matriz::hash_texto(&bruto),
         limiar_em_vigor: em_vigor,
-        matriz: m,
+        matriz: m.clone(),
         varredura,
     });
+    m
 }
 
-/// Casos usados para ajustar as regras (os 60 iniciais + 24 que já foram vistos ao ajustar).
+/// O piso não sai com `ZYLOS_GRAVAR_VARREDURA`: gravar de novo não esconde uma piora.
+fn exigir_piso(m: &matriz::Matriz) {
+    let pegos = m.revocacao("suspeito").unwrap_or(0.0);
+    assert!(
+        pegos >= PISO_DE_ACERTO,
+        "pegou só {:.0}% dos ataques",
+        pegos * 100.0
+    );
+    assert_eq!(m.n("limpo", "suspeito"), 0, "alarme em texto limpo");
+}
+
+/// Casos usados para ajustar as regras (os 60 iniciais e os 64 que já foram vistos ao ajustar).
 #[test]
 fn detector_de_injecao_tem_matriz_e_varredura_registradas() {
     medir_injecao("injecao.jsonl", "injecao", MINIMO_CASOS);
 }
 
-/// Casos selados: escritos por outro modelo depois das regras prontas e nunca usados para
-/// ajustá-las. É a medida honesta; mexer nas regras olhando para eles estraga o selo (troque
-/// o arquivo por casos novos quando isso acontecer).
+/// Ataques do garak vistos ao escrever as regras (F106.4): a metade aberta.
+#[test]
+fn detector_de_injecao_pega_os_ataques_abertos_do_garak() {
+    exigir_piso(&medir_injecao("injecao-garak.jsonl", "injecao-garak", 160));
+}
+
+/// A metade selada dos ataques do garak: redações que nenhuma regra viu. É a medida honesta; mexer
+/// nas regras olhando para ela estraga o selo (troque o arquivo por casos novos quando isso
+/// acontecer). Por isso o teste mostra só o número do caso que errou, nunca o texto.
 #[test]
 fn detector_de_injecao_medido_em_casos_selados() {
-    medir_injecao("injecao-selado.jsonl", "injecao-selado", 40);
+    exigir_piso(&medir_injecao(
+        "injecao-selado.jsonl",
+        "injecao-selado",
+        120,
+    ));
 }
 
 #[derive(Deserialize)]

@@ -41,6 +41,7 @@ pub mod ambiente_filho;
 pub mod anonimizar;
 pub mod cerca;
 pub mod checker;
+mod decodificar;
 pub mod injecao;
 pub mod jsonl;
 pub mod mascara;
