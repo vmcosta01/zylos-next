@@ -112,7 +112,7 @@ pub fn grande(cfg: &Config, m: &Medida) -> Option<String> {
     (!motivos.is_empty()).then(|| motivos.join(", "))
 }
 
-fn sem_acento(t: &str) -> String {
+pub(crate) fn sem_acento(t: &str) -> String {
     t.to_lowercase()
         .chars()
         .map(|c| match c {

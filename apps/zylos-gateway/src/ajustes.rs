@@ -25,22 +25,28 @@ pub struct ResumoManha {
     pub hora: String,
 }
 
-/// Resumo antes de tarefa grande.
+/// Quando o bot pergunta e mostra um plano antes de começar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResumoAntes {
+    /// Em trabalho complexo, qualquer bot (F103). Os nomes antigos vêm de arquivo já gravado:
+    /// `quem_programa` era o padrão de fábrica, não uma escolha da pessoa.
     #[default]
-    QuemPrograma,
-    Todos,
+    #[serde(alias = "quem_programa", alias = "todos")]
+    TrabalhoComplexo,
+    SoPrograma,
     Nunca,
 }
 
+/// Valor de `ZYLOS_RESUMO_ANTES` que deixa a regra só para bot que programa.
+pub const SO_PROGRAMA: &str = "programa";
+
 impl ResumoAntes {
-    /// O valor que a variável do sistema recebe: `None` deixa o padrão do bot.
+    /// O valor que a variável do sistema recebe: `None` deixa o padrão.
     pub fn valor(self) -> Option<&'static str> {
         match self {
-            ResumoAntes::QuemPrograma => None,
-            ResumoAntes::Todos => Some("1"),
+            ResumoAntes::TrabalhoComplexo => None,
+            ResumoAntes::SoPrograma => Some(SO_PROGRAMA),
             ResumoAntes::Nunca => Some("0"),
         }
     }
@@ -185,13 +191,16 @@ mod testes {
         assert!(!a.copia.ligada);
         assert_eq!(a.copia.horas, 24);
         assert!(!a.resposta_direta);
-        assert_eq!(a.resumo_antes, ResumoAntes::QuemPrograma);
+        assert_eq!(a.resumo_antes, ResumoAntes::TrabalhoComplexo);
         assert!(serde_json::from_str::<Ajustes>(r#"{"desconhecido":1}"#).is_err());
-        let a: Ajustes = serde_json::from_str(r#"{"resumo_antes":"todos"}"#).unwrap();
-        assert_eq!(a.resumo_antes, ResumoAntes::Todos);
-        assert_eq!(a.resumo_antes.valor(), Some("1"));
+        for antigo in ["todos", "quem_programa", "trabalho_complexo"] {
+            let a: Ajustes =
+                serde_json::from_value(serde_json::json!({"resumo_antes": antigo})).unwrap();
+            assert_eq!(a.resumo_antes, ResumoAntes::TrabalhoComplexo, "{antigo}");
+        }
+        assert_eq!(ResumoAntes::SoPrograma.valor(), Some(SO_PROGRAMA));
         assert_eq!(ResumoAntes::Nunca.valor(), Some("0"));
-        assert_eq!(ResumoAntes::QuemPrograma.valor(), None);
+        assert_eq!(ResumoAntes::TrabalhoComplexo.valor(), None);
         assert!(serde_json::from_str::<Ajustes>(r#"{"resumo_antes":"as_vezes"}"#).is_err());
     }
 
@@ -202,21 +211,24 @@ mod testes {
             Some("1".into())
         );
         assert_eq!(
-            resumo_antes_efetivo(Some("0".into()), ResumoAntes::Todos),
+            resumo_antes_efetivo(Some("0".into()), ResumoAntes::SoPrograma),
             Some("0".into())
         );
         assert_eq!(
-            resumo_antes_efetivo(Some("  ".into()), ResumoAntes::Todos),
-            Some("1".into())
+            resumo_antes_efetivo(Some("  ".into()), ResumoAntes::SoPrograma),
+            Some(SO_PROGRAMA.into())
         );
         assert_eq!(
             resumo_antes_efetivo(Some("".into()), ResumoAntes::Nunca),
             Some("0".into())
         );
-        assert_eq!(resumo_antes_efetivo(None, ResumoAntes::QuemPrograma), None);
         assert_eq!(
-            resumo_antes_efetivo(None, ResumoAntes::Todos),
-            Some("1".into())
+            resumo_antes_efetivo(None, ResumoAntes::TrabalhoComplexo),
+            None
+        );
+        assert_eq!(
+            resumo_antes_efetivo(None, ResumoAntes::SoPrograma),
+            Some(SO_PROGRAMA.into())
         );
     }
 

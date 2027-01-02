@@ -102,8 +102,8 @@ Pare e peça ajuda se:
 
 | Variável | Para que serve |
 |---|---|
-| `ZYLOS_RESUMO_ANTES` | Manda por cima da tela: `1` exige o resumo em todos os bots, `0` desliga |
-Sem a variável, vale o que está em Preferências > Ajustes automáticos; de fábrica, só os bots que programam.
+| `ZYLOS_RESUMO_ANTES` | Manda por cima da tela: `1` exige o resumo de tarefa grande em todos os bots, também pela API; `programa` deixa a regra só nos bots que programam; `0` desliga |
+Sem a variável, vale o que está em Preferências > Ajustes automáticos; de fábrica, todo bot pergunta e mostra o plano antes de um trabalho complexo (F103). Quem chama pela API só recebe perguntas se mandar `"plateia": "pessoa"`.
 
 ### 3.3. Rotas
 

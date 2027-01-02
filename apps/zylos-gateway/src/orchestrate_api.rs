@@ -757,6 +757,11 @@ pub(crate) async fn rodar_agente(
         sistema: None,
         cliente: crate::execucoes_api::DoCliente {
             nota_sistema: (p["sozinho"] == true).then(|| AVISO_SOZINHO.to_string()),
+            plateia: if p["sozinho"] == true {
+                zylos_agente::preparo::Plateia::Ninguem
+            } else {
+                zylos_agente::preparo::Plateia::Fora
+            },
             ..Default::default()
         },
         modo: None,

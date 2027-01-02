@@ -340,6 +340,7 @@ async fn iniciar_tarefa(
         crate::auth::url_encode(bot_name)
     ))?;
     let mut body = super::anexos::corpo_executar(task, anexos);
+    body["plateia"] = serde_json::json!("pessoa");
     if let Some(e) = escolha {
         e.aplicar(&mut body);
     }

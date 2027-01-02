@@ -6410,6 +6410,15 @@ async fn com_regras(
     conferente: Option<Arc<dyn Cerebro>>,
     roteiro: &[(&str, Value)],
 ) -> (Execucao, usize) {
+    com_regras_e_plano(conferente, roteiro, None).await
+}
+
+/// `aprovado` é o plano do trabalho a que a pessoa já disse sim (F103).
+async fn com_regras_e_plano(
+    conferente: Option<Arc<dyn Cerebro>>,
+    roteiro: &[(&str, Value)],
+    aprovado: Option<&str>,
+) -> (Execucao, usize) {
     let voltas = roteiro
         .iter()
         .enumerate()
@@ -6421,6 +6430,7 @@ async fn com_regras(
     )
     .com_regras_da_tarefa(conferente);
     let mut e = Execucao::nova(pedido("Conserte a soma"));
+    e.preparo.plano = aprovado.map(str::to_string);
     a.executar_existente(&mut e, CancellationToken::new()).await;
     let gravou = format!("{:?}", e.mensagens).matches("gravado").count();
     (e, gravou)
@@ -6473,6 +6483,15 @@ async fn plano_da_tarefa_antes_de_gravar() {
     assert_eq!(gravou, 0);
     assert_eq!(e.aprovacao.modo, ModoPermissao::Plano);
     assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+
+    // F103.5: com o plano do trabalho já aprovado, a mesma recusa não pede um segundo sim; o
+    // motivo vai para o PR.
+    let roteiro = [&roteiro[..4]].concat();
+    let sim = Some("trocar a soma");
+    let (e, gravou) = com_regras_e_plano(conferente(&[corrige; 3]), &roteiro, sim).await;
+    assert_eq!(gravou, 1);
+    assert_ne!(e.aprovacao.modo, ModoPermissao::Plano);
+    assert!(e.plano_tarefa.motivo_do_sim().is_some());
 
     // Ninguém para conferir, ou só o mesmo modelo: vale, e o PR leva o motivo.
     let roteiro = [plano_da_soma(), gravar("src/soma.rs")];

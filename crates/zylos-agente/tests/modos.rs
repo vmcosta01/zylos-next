@@ -702,3 +702,250 @@ async fn sem_supervisao_apagar_liberado_apaga_o_que_o_bot_gravou() {
         assert_eq!(e.estado, estado, "{comando}");
     }
 }
+
+// F103: perguntar e planejar antes de trabalho complexo.
+
+const PEDIDO_GRANDE: &str = "crie um site para a minha padaria";
+
+fn com_plateia(tarefa: &str, modo: ModoPermissao, plateia: preparo::Plateia) -> Execucao {
+    let mut e = Execucao::nova(PedidoExecucao {
+        tarefa: tarefa.into(),
+        ..pedido(modo)
+    });
+    e.preparo.plateia = plateia;
+    e
+}
+
+fn pergunta_de_campos(id: &str) -> RespostaConversa {
+    let campos = json!([{"nome": "estilo", "rotulo": "Que estilo?", "tipo": "escolha",
+        "opcoes": ["Sóbrio", "Alegre"], "recomendada": "Alegre"}]);
+    let args = json!({"pergunta": "Sobre o site:", "campos": campos});
+    chamadas(&[(id, "humano.perguntar", args)])
+}
+
+fn respondida(resposta: &str) -> Decisao {
+    Decisao {
+        resposta: Some(resposta.into()),
+        ..decisao(true)
+    }
+}
+
+#[tokio::test]
+async fn preparo_pergunta_em_rodadas_mostra_o_plano_e_volta_ao_modo_de_antes() {
+    let (r, feitas) = registro();
+    let escrever = json!({"caminho": "index.html"});
+    let c = roteiro(vec![
+        texto("- estilo do site\n- produtos da padaria\nassunto: site"),
+        chamadas(&[("w1", "arquivos.escrever", escrever.clone())]),
+        pergunta_de_campos("p1"),
+        // Opções com recomendada: fora do preparo, o bot seguiria sem esperar.
+        chamadas(&[(
+            "p2",
+            "humano.perguntar",
+            json!({"pergunta": "Com fotos?", "opcoes": ["Sim", "Não"], "recomendada": 0}),
+        )]),
+        chamadas(&[(
+            "a1",
+            "plano.apresentar",
+            json!({"resumo": "Site alegre, com fotos."}),
+        )]),
+        chamadas(&[("w2", "arquivos.escrever", escrever)]),
+        texto("Site pronto, sem fotos."),
+        texto("- as fotos"),
+        texto("Site pronto, com fotos."),
+        texto("nenhuma"),
+    ]);
+    let a = Agente::novo(c.clone(), r).com_preparo();
+    let mut e = com_plateia(
+        PEDIDO_GRANDE,
+        ModoPermissao::Automatico,
+        preparo::Plateia::Pessoa,
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoResposta, "{:?}", e.erro);
+    assert!(feitas.lock().unwrap().is_empty());
+    assert!(e.sistema.contains("- produtos da padaria"));
+    assert!(e.sistema.contains("360 px"), "o guia do assunto foi junto");
+    a.retomar(
+        &mut e,
+        respondida(r#"{"estilo":"decida por mim"}"#),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(resultado(&e, "p1").0.contains("Alegre (a pessoa deixou"));
+    assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+    a.retomar(&mut e, respondida("Sim"), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    a.retomar(&mut e, decisao(true), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.aprovacao.modo, ModoPermissao::Automatico);
+    assert_eq!(e.preparo.plano.as_deref(), Some("Site alegre, com fotos."));
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+    // A entrega sem as fotos combinadas voltou uma vez.
+    assert_eq!(e.resposta.as_deref(), Some("Site pronto, com fotos."));
+    assert_eq!(e.preparo.conferencias, 2);
+}
+
+#[tokio::test]
+async fn preparo_avisa_a_pessoa_do_que_ficou_diferente() {
+    let c = roteiro(vec![
+        texto("- estilo"),
+        texto("Pronto."),
+        texto("- falta dizer o que assumi"),
+        texto("Pronto de novo."),
+        texto("- falta dizer o que assumi"),
+    ]);
+    let a = Agente::novo(c, registro().0).com_preparo();
+    let mut e = com_plateia(
+        PEDIDO_GRANDE,
+        ModoPermissao::AceitarEdicoes,
+        preparo::Plateia::Ninguem,
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let r = e.resposta.unwrap();
+    assert!(
+        r.starts_with("Pronto de novo.") && r.contains("- falta dizer"),
+        "{r}"
+    );
+}
+
+#[tokio::test]
+async fn preparo_cobra_a_pergunta_antes_do_plano_uma_vez() {
+    let plano = json!({"resumo": "Um site."});
+    let c = roteiro(vec![
+        texto("- estilo"),
+        chamadas(&[("a1", "plano.apresentar", plano.clone())]),
+        chamadas(&[("a2", "plano.apresentar", plano)]),
+    ]);
+    let a = Agente::novo(c, registro().0).com_preparo();
+    let mut e = com_plateia(
+        PEDIDO_GRANDE,
+        ModoPermissao::AceitarEdicoes,
+        preparo::Plateia::Pessoa,
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(
+        resultado(&e, "a1"),
+        (preparo::MSG_FALTA_PERGUNTAR.to_string(), true)
+    );
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+}
+
+#[tokio::test]
+async fn preparo_nao_deixa_entregar_no_texto_sem_o_plano() {
+    let c = roteiro(vec![
+        texto("- fatos do caso"),
+        texto("EXCELENTÍSSIMO SENHOR..."),
+        pergunta_de_campos("p1"),
+    ]);
+    let a = Agente::novo(c, registro().0).com_preparo();
+    let mut e = com_plateia(
+        "faça uma petição de alimentos",
+        ModoPermissao::AceitarEdicoes,
+        preparo::Plateia::Pessoa,
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+    assert_eq!(e.preparo.cobrancas_plano, 1);
+}
+
+#[tokio::test]
+async fn preparo_deixa_o_simples_passar_e_so_vale_com_plateia() {
+    // (pedido, plateia, respostas): em todos, o bot responde direto.
+    let casos = [
+        (PEDIDO_GRANDE, preparo::Plateia::Fora, vec![texto("ok")]),
+        (
+            "que horas são agora?",
+            preparo::Plateia::Pessoa,
+            vec![texto("ok")],
+        ),
+        (
+            "crie um site, faça direto",
+            preparo::Plateia::Pessoa,
+            vec![texto("ok")],
+        ),
+        (
+            "mande um oi para a Ana",
+            preparo::Plateia::Pessoa,
+            vec![texto("nenhuma"), texto("ok")],
+        ),
+        // Modelo que não entendeu a pergunta: o pedido curto segue como antes.
+        (
+            PEDIDO_GRANDE,
+            preparo::Plateia::Pessoa,
+            vec![texto("claro!"), texto("ok")],
+        ),
+    ];
+    for (tarefa, plateia, respostas) in casos {
+        let a = Agente::novo(roteiro(respostas), registro().0).com_preparo();
+        let mut e = com_plateia(tarefa, ModoPermissao::AceitarEdicoes, plateia);
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{tarefa}");
+        assert_eq!(e.resposta.as_deref(), Some("ok"), "{tarefa}");
+        assert_eq!(e.aprovacao.modo, ModoPermissao::AceitarEdicoes, "{tarefa}");
+    }
+}
+
+#[tokio::test]
+async fn preparo_planeje_antes_vale_ate_sem_escolhas() {
+    let c = roteiro(vec![
+        texto("nenhuma"),
+        chamadas(&[("a1", "plano.apresentar", json!({"resumo": "Aviso curto."}))]),
+    ]);
+    let a = Agente::novo(c, registro().0).com_preparo();
+    let mut e = com_plateia(
+        "planeje antes: um aviso para a porta",
+        ModoPermissao::AceitarEdicoes,
+        preparo::Plateia::Pessoa,
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+}
+
+#[tokio::test]
+async fn preparo_sem_ninguem_segue_e_conta_o_que_assumiu() {
+    for (modo, plateia) in [
+        (ModoPermissao::AceitarEdicoes, preparo::Plateia::Ninguem),
+        (ModoPermissao::SemSupervisao, preparo::Plateia::Pessoa),
+    ] {
+        let c = roteiro(vec![
+            texto("- estilo"),
+            texto("O que assumi: ..."),
+            texto("nenhuma"),
+        ]);
+        let a = Agente::novo(c, registro().0).com_preparo();
+        let mut e = com_plateia(PEDIDO_GRANDE, modo, plateia);
+        a.executar_existente(&mut e, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        assert_eq!(e.aprovacao.modo, modo);
+        assert!(e.sistema.contains("O que assumi") && e.sistema.contains("- estilo"));
+    }
+}
+
+#[tokio::test]
+async fn preparo_sair_do_modo_plano_pela_tela_vale_como_sim() {
+    let c = roteiro(vec![
+        texto("- estilo"),
+        pergunta_de_campos("p1"),
+        texto("Pronto."),
+    ]);
+    let a = Agente::novo(c, registro().0).com_preparo();
+    let mut e = com_plateia(
+        PEDIDO_GRANDE,
+        ModoPermissao::AceitarEdicoes,
+        preparo::Plateia::Pessoa,
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    e.trocar_modo(ModoPermissao::Automatico, Some("pessoa"));
+    a.retomar(&mut e, respondida("Alegre"), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("Pronto."));
+}

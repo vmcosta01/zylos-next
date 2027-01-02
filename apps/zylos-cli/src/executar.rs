@@ -123,6 +123,9 @@ pub async fn executar(
 ) -> Result<()> {
     let c = cliente()?;
     let mut corpo = json!({ "tarefa": tarefa });
+    if !sem_esperar && !json_saida && crate::pergunta::ha_tela() {
+        corpo["plateia"] = json!("pessoa");
+    }
     if let Some(m) = modo {
         corpo["modo"] = json!(m);
     }
@@ -225,9 +228,10 @@ async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Res
     } else {
         let pergunta = pend
             .iter()
-            .find_map(|c| c["argumentos"]["pergunta"].as_str())
-            .unwrap_or("O agente fez uma pergunta.");
-        eprintln!("\n{}", tela::limpar(pergunta));
+            .find(|c| c["argumentos"]["pergunta"].is_string())
+            .map(|c| zylos_ferramentas::embutidas::pergunta_em_texto(&c["argumentos"]))
+            .unwrap_or_else(|| "O agente fez uma pergunta.".to_string());
+        eprintln!("\n{}", tela::limpar(&pergunta));
         if let Some(op) = pend
             .iter()
             .find_map(|c| c["argumentos"]["opcoes"].as_array())

@@ -419,6 +419,31 @@ impl AoVivo {
     }
 }
 
+/// A ferramenta com que o bot mostra o plano e espera o sim.
+pub const PLANO: &str = "plano.apresentar";
+
+/// O texto do plano nos argumentos da chamada, ou no pedido da caixa (`chamadas`).
+pub fn plano_em(args: &str) -> String {
+    let v: Value = serde_json::from_str(args).unwrap_or_default();
+    v["resumo"]
+        .as_str()
+        .or_else(|| {
+            let c = v["chamadas"]
+                .as_array()?
+                .iter()
+                .find(|c| c["nome"] == PLANO)?;
+            c["argumentos"]["resumo"].as_str()
+        })
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// O plano como texto, com listas e negrito, e não como os argumentos da ferramenta.
+#[component]
+pub fn PlanoParaLer(plano: String) -> impl IntoView {
+    view! { <div class="chat2-md" inner_html=super::chat_panel::markdown_seguro(&plano)></div> }
+}
+
 /// JSON compacto em várias linhas, para ler no cartão.
 pub fn bonito(json: &str) -> String {
     serde_json::from_str::<Value>(json)
@@ -722,6 +747,7 @@ pub fn PainelAoVivo(
             let lista = chamadas
                 .into_iter()
                 .map(|(nome, args, diff)| match diff {
+                    _ if nome == PLANO => view! { <li class="plano-para-ler"><PlanoParaLer plano=plano_em(&args) /></li> }.into_any(),
                     Some(diff) => view! { <li><code>{nome}</code><crate::components::visao_diff::VisaoDiff diff=diff /></li> }.into_any(),
                     None => view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> }.into_any(),
                 })
@@ -895,6 +921,15 @@ pub fn PainelAoVivo(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plano_sai_da_chamada_e_do_pedido_da_caixa() {
+        let args = r#"{"resumo": "Uma página.\n\n- horário"}"#;
+        assert_eq!(plano_em(args), "Uma página.\n\n- horário");
+        let caixa = format!(r#"{{"chamadas": [{{"nome": "{PLANO}", "argumentos": {args}}}]}}"#);
+        assert_eq!(plano_em(&caixa), plano_em(args));
+        assert_eq!(plano_em("quebrado"), "");
+    }
 
     #[test]
     fn motivo_da_espera_desconhecido_aparece_cru() {

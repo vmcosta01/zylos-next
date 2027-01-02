@@ -1695,6 +1695,11 @@ pub(crate) struct PedidoExecutar {
     /// dos pedidos e arquivos daquela.
     #[serde(default)]
     a_partir_de: Option<String>,
+    /// Quem está do outro lado (F103): com `pessoa`, um trabalho complexo começa por perguntas e
+    /// por um plano a aprovar; com `ninguem`, o bot segue e conta o que assumiu. Sem isto, nada
+    /// muda para quem chama pela API.
+    #[serde(default)]
+    plateia: zylos_agente::preparo::Plateia,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1977,6 +1982,9 @@ pub(crate) struct DoCliente {
     pub(crate) aninhada: bool,
     /// A execução de origem pedida com `a_partir_de`, já resolvida em `post_executar`.
     pub(crate) origem: Option<crate::recuperacao_fonte::UltimaExecucao>,
+    /// Quem está do outro lado e o que escreveu, para o bot saber se pergunta antes (F103).
+    pub(crate) plateia: zylos_agente::preparo::Plateia,
+    pub(crate) pedido_da_pessoa: Option<String>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -2806,13 +2814,18 @@ async fn montar(
     });
     // F38.10: tarefa grande começa no modo plano e só muda algo depois de a pessoa aprovar um
     // resumo simples ("teste rápido" passa, com registro). A variável do sistema, quando não
-    // está vazia, manda; senão vale o ajuste da tela (padrão: só bot que programa).
+    // está vazia, manda; senão vale o ajuste da tela.
     let resumo = crate::ajustes::resumo_antes_efetivo(
         std::env::var("ZYLOS_RESUMO_ANTES").ok(),
         crate::ajustes::ler_ou_padrao().resumo_antes,
     );
     if let Some(cfg) = zylos_agente::porte::do_ambiente(resumo.as_deref()) {
         agente = agente.com_porte(cfg);
+        // F103: trabalho complexo, de qualquer assunto, começa por perguntas e por um plano.
+        let vale = resumo.as_deref().map(str::trim) != Some(crate::ajustes::SO_PROGRAMA);
+        if !coordenador && (vale || agente.programa()) {
+            agente = agente.com_preparo();
+        }
     }
     // Regras da tarefa: plano conferido por outro modelo antes de mexer nos arquivos.
     if std::env::var("ZYLOS_REGRAS_TAREFA").ok().as_deref() != Some("0") {
@@ -4131,6 +4144,8 @@ pub(crate) async fn iniciar_ajustado(
     execucao.ganchos.extend(prog.ganchos_pre_commit());
     execucao.estado_cliente = pedido.cliente.estado;
     execucao.aninhada = pedido.cliente.aninhada;
+    execucao.preparo.plateia = pedido.cliente.plateia;
+    execucao.preparo.pedido = pedido.cliente.pedido_da_pessoa;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
@@ -5078,6 +5093,15 @@ pub(crate) async fn post_executar(
             motivo,
         );
     }
+    // F103: comando com barra já diz o que fazer, e texto de programa não tem quem responda.
+    let de_programa =
+        pedido.texto_pronto || pedido.aninhada || pedido.tarefa.trim_start().starts_with('/');
+    let plateia = if de_programa {
+        zylos_agente::preparo::Plateia::Fora
+    } else {
+        pedido.plateia
+    };
+    let pedido_da_pessoa = Some(pedido.tarefa.clone());
     // F50.11: `/ideia`, `/rascunho`, `/revisar`, `/executar` viram o roteiro do fluxo. Roda
     // antes de qualquer expansão: só o pedido do usuário escolhe o fluxo, nunca o texto que
     // um prompt de servidor ou um comando salvo traz.
@@ -5272,6 +5296,8 @@ pub(crate) async fn post_executar(
             nota_sistema: nota_entendido,
             aninhada: pedido.aninhada,
             origem,
+            plateia,
+            pedido_da_pessoa,
             ..Default::default()
         },
         modo: pedido.modo,

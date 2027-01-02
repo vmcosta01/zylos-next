@@ -693,8 +693,9 @@ impl Zylos {
             let pergunta = e
                 .pendentes
                 .first()
-                .and_then(|c| c.argumentos["pergunta"].as_str())
-                .unwrap_or("O bot fez uma pergunta.");
+                .map(|c| zylos_ferramentas::embutidas::pergunta_em_texto(&c.argumentos))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "O bot fez uma pergunta.".to_string());
             let r = ctx
                 .canal
                 .pedir(

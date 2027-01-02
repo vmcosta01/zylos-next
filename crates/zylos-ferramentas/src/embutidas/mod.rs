@@ -8,8 +8,8 @@ mod relogio;
 use std::sync::Arc;
 
 pub use humano::{
-    opcoes_do_cartao, pedido_humano, rotulos, segue_sem_esperar, Perguntar, CONTROLE, LOGIN,
-    PEDIDOS, PERGUNTA, SEGREDO,
+    opcoes_do_cartao, pedido_humano, pergunta_em_texto, resposta_para_o_bot, rotulos,
+    segue_sem_esperar, Perguntar, CONTROLE, DECIDA, LOGIN, PEDIDOS, PERGUNTA, SEGREDO,
 };
 pub use internas::{
     interna, Interna, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA, DELEGAR,

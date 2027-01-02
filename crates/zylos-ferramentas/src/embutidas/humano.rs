@@ -64,13 +64,13 @@ impl Default for Perguntar {
                                 }
                             ]}
                         },
-                        "recomendada": {"type": "integer", "minimum": 0, "maximum": 5, "description": "A opção que você recomenda. Sem `sem_volta`, você segue nela sem esperar."},
+                        "recomendada": {"type": "integer", "minimum": 0, "maximum": 5, "description": "A opção que você recomenda."},
                         "motivo": {"type": "string", "maxLength": 200, "description": "Por que recomenda."},
                         "sem_volta": {"type": "boolean", "description": "O passo não tem volta: espere a pessoa escolher."},
                         "campos": {
                             "type": "array",
                             "maxItems": 20,
-                            "description": "Pede vários dados num formulário; a resposta chega como JSON {nome: valor}.",
+                            "description": "Perguntas num formulário; a resposta chega como JSON {nome: valor}.",
                             "items": {
                                 "type": "object",
                                 "properties": {
@@ -78,6 +78,8 @@ impl Default for Perguntar {
                                     "rotulo": {"type": "string", "maxLength": 200},
                                     "tipo": {"type": "string", "enum": ["texto", "numero", "escolha", "booleano", "data", "longo"]},
                                     "opcoes": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 30},
+                                    "recomendada": {"type": "string", "maxLength": 200},
+                                    "ajuda": {"type": "string", "maxLength": 300},
                                     "obrigatorio": {"type": "boolean"}
                                 },
                                 "required": ["nome"],
@@ -236,9 +238,113 @@ pub fn segue_sem_esperar(a: &Value) -> Option<usize> {
     ((2..=4).contains(&n) && r < n).then_some(r)
 }
 
+/// O que a tela manda no lugar da resposta quando a pessoa deixa um campo por conta do bot.
+pub const DECIDA: &str = "decida por mim";
+
+/// A resposta de um formulário como o bot a lê: "decida por mim" vira a recomendada daquele
+/// campo, dita como escolha dele. Resposta livre, ou sem nada a trocar, volta igual.
+pub fn resposta_para_o_bot(a: &Value, resposta: &str) -> String {
+    let Ok(Value::Object(mut valores)) = serde_json::from_str::<Value>(resposta) else {
+        return resposta.to_string();
+    };
+    let mut mudou = false;
+    let campos = a["campos"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // Só na pergunta com recomendada a tela avisa que o bot decide o que ficar em branco.
+    let do_bot = campos.iter().any(|c| c["recomendada"].is_string());
+    for c in campos {
+        let Some(valor) = c["nome"].as_str().and_then(|n| valores.get_mut(n)) else {
+            continue;
+        };
+        if do_bot && valor.is_null() {
+            *valor = json!("a pessoa deixou em branco: se fizer falta, escolha e diga no plano");
+            mudou = true;
+            continue;
+        }
+        if valor.as_str() != Some(DECIDA) {
+            continue;
+        }
+        *valor = json!(match c["recomendada"].as_str() {
+            Some(r) => format!("{r} (a pessoa deixou por sua conta: é a recomendada)"),
+            None => "a pessoa deixou por sua conta: escolha e diga no plano o que escolheu".into(),
+        });
+        mudou = true;
+    }
+    if mudou {
+        Value::Object(valores).to_string()
+    } else {
+        resposta.to_string()
+    }
+}
+
+/// A pergunta com os campos escritos em texto, para onde não há formulário (Telegram, terminal).
+pub fn pergunta_em_texto(a: &Value) -> String {
+    let mut s = a["pergunta"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let campos = a["campos"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for (i, c) in campos.iter().enumerate() {
+        let nome = c["nome"].as_str().unwrap_or_default();
+        s.push_str(&format!(
+            "\n\n{}. {}",
+            i + 1,
+            c["rotulo"].as_str().unwrap_or(nome)
+        ));
+        if let Some(ajuda) = c["ajuda"].as_str() {
+            s.push_str(&format!("\n{ajuda}"));
+        }
+        let opcoes = c["opcoes"].as_array().into_iter().flatten();
+        for o in opcoes.filter_map(Value::as_str) {
+            s.push_str(&format!("\n- {o}"));
+        }
+        if let Some(r) = c["recomendada"].as_str() {
+            s.push_str(&format!("\nRecomendo: {r}"));
+        }
+    }
+    if !campos.is_empty() {
+        s.push_str(
+            "\n\nResponda numa mensagem só, pelo número de cada pergunta. Onde preferir, \
+             escreva \"decida por mim\".",
+        );
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decida_por_mim_vira_a_recomendada_do_campo() {
+        let a = json!({"pergunta": "Sobre o site:", "campos": [
+            {"nome": "estilo", "rotulo": "Que estilo?", "tipo": "escolha", "opcoes": ["Sóbrio", "Alegre"],
+             "recomendada": "Sóbrio", "ajuda": "Muda as cores."},
+            {"nome": "prazo", "rotulo": "Para quando?"}]});
+        let r = resposta_para_o_bot(&a, r#"{"estilo":"decida por mim","prazo":"sexta"}"#);
+        assert!(r.contains("Sóbrio (a pessoa deixou"), "{r}");
+        assert!(r.contains("sexta"));
+        let r = resposta_para_o_bot(&a, r#"{"prazo":"decida por mim"}"#);
+        assert!(r.contains("escolha e diga no plano"), "{r}");
+        let r = resposta_para_o_bot(&a, r#"{"estilo":"Alegre","prazo":null}"#);
+        assert!(r.contains("deixou em branco"), "{r}");
+        for livre in ["decida por mim", "1. Alegre", r#"{"estilo":"Alegre"}"#] {
+            assert_eq!(resposta_para_o_bot(&a, livre), livre);
+        }
+        let t = pergunta_em_texto(&a);
+        assert!(
+            t.contains("1. Que estilo?\nMuda as cores.\n- Sóbrio\n- Alegre\nRecomendo: Sóbrio"),
+            "{t}"
+        );
+        assert!(t.contains("2. Para quando?"));
+        assert_eq!(pergunta_em_texto(&json!({"pergunta": "Qual?"})), "Qual?");
+    }
 
     #[test]
     fn so_segue_com_recomendada_e_volta() {

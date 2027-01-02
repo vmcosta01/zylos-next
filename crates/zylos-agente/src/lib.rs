@@ -135,6 +135,7 @@ mod plano;
 pub mod plano_tarefa;
 pub mod porte;
 pub mod pre_parada;
+pub mod preparo;
 pub mod previsao;
 pub mod programa;
 pub mod programa_sob_demanda;
@@ -617,6 +618,7 @@ impl Execucao {
             entrega: None,
             avisos_entrega: 0,
             porte_conferido: false,
+            preparo: Default::default(),
             plano_tarefa: plano_tarefa::Estado::default(),
             ultima_chamada_modelo: None,
             arquivo_contexto: Default::default(),
@@ -847,6 +849,8 @@ pub struct Agente {
     conferencia: conferencia::Config,
     /// F38.10: tarefa grande começa no modo plano até a pessoa aprovar um resumo (desligado = None).
     porte: Option<porte::Config>,
+    /// F103: perguntar e planejar antes de trabalho complexo.
+    preparo: bool,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
     /// Regras da tarefa: o plano é conferido por outro modelo antes de mexer nos arquivos.
@@ -1128,6 +1132,7 @@ impl Agente {
             pre_parada: pre_parada::Config::default(),
             conferencia: conferencia::Config::default(),
             porte: None,
+            preparo: false,
             regras_tarefa: None,
             observacoes_turnos: 0,
             experiencia: false,
@@ -1694,6 +1699,19 @@ impl Agente {
             self.registrar_plano();
         }
         self.porte = Some(cfg);
+        self
+    }
+
+    /// F103: trabalho complexo, de qualquer assunto, começa pelas perguntas à pessoa e por um
+    /// plano que ela aprova. Vale para a execução que diz ter plateia ([`preparo::Plateia`]).
+    /// O bot que não lista `humano.perguntar` nem `plano.*` ganha as quatro.
+    pub fn com_preparo(mut self) -> Self {
+        self.registrar_plano();
+        // `Err` aqui é só "já registrada".
+        let _ = self
+            .ferramentas
+            .registrar(zylos_ferramentas::embutidas::Perguntar::default());
+        self.preparo = true;
         self
     }
 
@@ -2406,6 +2424,9 @@ impl Agente {
             // Subagente no modo plano não para a execução esperando a pessoa: quem apresenta
             // o plano é a execução principal.
             return if modo == ModoPermissao::Plano && e.pai_id.is_none() {
+                if e.preparo.falta_perguntar() {
+                    return modos::Escolha::Negar(preparo::MSG_FALTA_PERGUNTAR.to_string());
+                }
                 modos::Escolha::Perguntar
             } else {
                 modos::Escolha::Rodar
@@ -2588,7 +2609,10 @@ impl Agente {
     /// sistema, uma vez por execução.
     fn carregar_instrucoes(&self, e: &mut Execucao) {
         self.carregar_simplicidade(e);
-        self.conferir_porte(e);
+        // Com o preparo, o tamanho entra na mesma decisão, para a pessoa aprovar um plano só.
+        if !self.preparo || e.preparo.plateia == preparo::Plateia::Fora {
+            self.conferir_porte(e);
+        }
         if self.regras_valem(e) && !e.plano_tarefa.avisado {
             e.sistema.push_str("\n\n");
             e.sistema.push_str(plano_tarefa::NOTA);
@@ -2631,9 +2655,13 @@ impl Agente {
             .as_ref()
             .and_then(|r| r.conferente.as_ref())
             .filter(|c| !zylos_ferramentas::mesmo_modelo(c.modelo(), age.modelo()));
+        let tarefa = match &e.preparo.plano {
+            Some(p) => format!("{}\n\nA pessoa já aprovou este plano:\n{p}", e.tarefa),
+            None => e.tarefa.clone(),
+        };
         let resposta = match conferente {
             None => Err("nenhum outro modelo conferiu o plano".to_string()),
-            Some(c) => plano_tarefa::conferir(c.as_ref(), &e.tarefa, &plano)
+            Some(c) => plano_tarefa::conferir(c.as_ref(), &tarefa, &plano)
                 .await
                 .map(|r| (r, c.modelo().to_string()))
                 .map_err(|m| format!("o plano não foi conferido: {m}")),
@@ -2649,12 +2677,19 @@ impl Agente {
                          plano.tarefa de novo."
                     )));
                 }
-                if matches!(
-                    e.aprovacao.modo,
-                    ModoPermissao::SemPerguntar | ModoPermissao::SemSupervisao
-                ) {
+                // F103.5: quem já aprovou o plano do trabalho não é chamado de novo por causa do
+                // plano do código; a objeção fica para o pull request.
+                if e.preparo.plano.is_some()
+                    || matches!(
+                        e.aprovacao.modo,
+                        ModoPermissao::SemPerguntar | ModoPermissao::SemSupervisao
+                    )
+                {
                     Conferencia::Pendente(format!("o outro modelo não concordou com o plano: {m}"))
                 } else {
+                    if e.aprovacao.modo != ModoPermissao::Plano {
+                        e.preparo.modo_antes = Some(e.aprovacao.modo);
+                    }
                     e.trocar_modo(ModoPermissao::Plano, Some("plano_tarefa"));
                     Conferencia::EsperaPessoa(m)
                 }
@@ -2709,7 +2744,7 @@ impl Agente {
     }
 
     /// Bot que programa: mexe em arquivos e tem `testes.rodar`.
-    fn programa(&self) -> bool {
+    pub fn programa(&self) -> bool {
         let tem = |n: &str| self.ferramentas.perfil(n).is_some();
         (tem("arquivos.editar") || tem("arquivos.escrever")) && tem(pre_parada::TESTES)
     }
@@ -2753,6 +2788,142 @@ impl Agente {
             e.sistema.push_str("\n\n");
             e.sistema.push_str(&nota);
         }
+    }
+
+    /// A execução está esperando o sim ao plano do preparo? Sair do modo plano pela tela é o sim.
+    fn preparando(e: &Execucao) -> bool {
+        e.preparo.espera_plano && e.aprovacao.modo == ModoPermissao::Plano
+    }
+
+    /// F103: uma vez por execução principal, descobre se o pedido é um trabalho complexo. Se for
+    /// e houver pessoa, começa no modo plano, com a ordem de perguntar e mostrar o plano; sem
+    /// pessoa, segue com as escolhas recomendadas e a lista do que assumiu.
+    async fn preparar(&self, e: &mut Execucao, cancelar: &CancellationToken) {
+        use preparo::{Plateia, Triagem};
+        if !self.preparo
+            || e.preparo.conferido
+            || e.preparo.plateia == Plateia::Fora
+            || e.pai_id.is_some()
+            || e.formato.is_some()
+            || e.escolha.texto_de_fora
+            || e.limites.sem_juiz_objetivo
+            || e.passos.iter().any(|p| p.tipo == TipoPasso::Pensamento)
+        {
+            return;
+        }
+        let pedido = e.preparo.pedido.clone().unwrap_or_else(|| e.tarefa.clone());
+        let triagem = preparo::triar(&pedido);
+        if matches!(triagem, Triagem::Simples | Triagem::Direto) {
+            e.preparo.conferido = true;
+            return;
+        }
+        let pergunta = preparo::pedido_ao_modelo(&pedido, &conversa_recente(&e.mensagens));
+        let Some(lidas) = self.perguntar_a_parte(e, pergunta, cancelar).await else {
+            return;
+        };
+        e.preparo.conferido = true;
+        let guia = lidas.as_deref().ok().and_then(preparo::guia);
+        let (escolhas, falha) = match lidas.and_then(|t| preparo::ler_escolhas(&t)) {
+            Ok(l) => (l, None),
+            Err(m) => (Vec::new(), Some(m)),
+        };
+        let tamanho = self
+            .porte
+            .as_ref()
+            .and_then(|cfg| porte::grande(cfg, &porte::medir(&pedido)));
+        let complexo = !escolhas.is_empty() || triagem == Triagem::Planejar || tamanho.is_some();
+        let sozinho = e.preparo.plateia == Plateia::Ninguem
+            || matches!(
+                e.aprovacao.modo,
+                ModoPermissao::SemPerguntar | ModoPermissao::SemSupervisao
+            );
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"preparo": {
+                "complexo": complexo, "escolhas": &escolhas, "tamanho": tamanho,
+                "sozinho": sozinho, "falha": falha,
+            }}),
+        );
+        e.fechar_passo(i);
+        if !complexo {
+            return;
+        }
+        e.sistema.push_str("\n\n");
+        e.preparo.assumiu = sozinho;
+        if sozinho {
+            e.sistema.push_str(&preparo::nota_sozinho(&escolhas));
+        } else {
+            e.sistema.push_str(&preparo::nota_com_pessoa(&escolhas));
+            e.preparo.espera_plano = true;
+            if e.aprovacao.modo != ModoPermissao::Plano {
+                e.preparo.modo_antes = Some(e.aprovacao.modo);
+                e.trocar_modo(ModoPermissao::Plano, Some("preparo"));
+            }
+        }
+        if let Some(g) = guia {
+            e.sistema.push_str(&preparo::guia_em_nota(g));
+        }
+        e.preparo.escolhas = escolhas;
+    }
+
+    /// Pergunta ao modelo desta execução fora da conversa dela e devolve o texto da resposta.
+    /// `None` = cancelada.
+    async fn perguntar_a_parte(
+        &self,
+        e: &mut Execucao,
+        pergunta: String,
+        cancelar: &CancellationToken,
+    ) -> Option<Result<String, String>> {
+        let c = self.cerebro_da(e);
+        let mensagens = [Mensagem::usuario(pergunta)];
+        let resposta = tokio::select! {
+            () = cancelar.cancelled() => return None,
+            r = tokio::time::timeout(TEMPO_PREPARO, c.pensar("", &mensagens, &[])) => r,
+        };
+        Some(match resposta {
+            Err(_) => Err("o modelo demorou demais".to_string()),
+            Ok(Err(erro)) => Err(zylos_pensar::erro_do_provedor(erro).to_string()),
+            Ok(Ok(r)) => {
+                if let Some(u) = &r.uso {
+                    e.gasto.somar_uso(u);
+                    let precos = self.precificador.as_deref();
+                    let custo = precos.and_then(|p| p.custo_usd(c.provedor(), c.modelo(), u));
+                    if let Some(custo) = custo {
+                        e.gasto.somar_custo(custo);
+                    }
+                }
+                Ok(r.texto())
+            }
+        })
+    }
+
+    /// F103.7: compara a entrega com o plano aprovado, as respostas e o que foi assumido.
+    /// Modelo que não respondeu não segura a entrega: fica no rastro.
+    async fn faltas_do_combinado(
+        &self,
+        e: &mut Execucao,
+        texto: &str,
+        cancelar: &CancellationToken,
+    ) -> Vec<String> {
+        let Some(combinado) = e.preparo.combinado() else {
+            return Vec::new();
+        };
+        e.preparo.conferencias += 1;
+        let feito = feito_em_texto(&e.mensagens, &self.ferramentas);
+        let pergunta = preparo::pedido_de_conferencia(&e.tarefa, &combinado, &feito, texto);
+        let Some(lidas) = self.perguntar_a_parte(e, pergunta, cancelar).await else {
+            return Vec::new();
+        };
+        let (faltas, falha) = match lidas.and_then(|t| preparo::ler_escolhas(&t)) {
+            Ok(l) => (l, None),
+            Err(m) => (Vec::new(), Some(m)),
+        };
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"combinado": {"faltas": &faltas, "falha": falha}}),
+        );
+        e.fechar_passo(i);
+        faltas
     }
 
     /// As regras do simplificador entram no começo da tarefa de código, uma vez por execução:
@@ -2893,6 +3064,7 @@ impl Agente {
         self.fotografar_espaco(e).await;
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
+            self.preparar(e, &cancelar).await;
             self.recuperar_trabalho(e).await;
             self.lembrar_experiencias(e).await;
             self.mostrar_fatos_projeto(e).await;
@@ -3001,6 +3173,7 @@ impl Agente {
         }
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
+        self.preparar(e, &cancelar).await;
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
             duravel::Retomada::Continuar => {
                 if caiu {
@@ -3221,7 +3394,18 @@ impl Agente {
                 });
             }
             if e.aprovacao.modo == ModoPermissao::Plano {
-                e.trocar_modo(ModoPermissao::AceitarEdicoes, decisao.quem.as_deref());
+                if e.preparo.espera_plano {
+                    let resumo = pendentes
+                        .iter()
+                        .find(|c| c.nome == zylos_ferramentas::PLANO_APRESENTAR)
+                        .and_then(|c| c.argumentos["resumo"].as_str());
+                    e.preparo.aprovar(resumo.unwrap_or_default());
+                }
+                let modo = e.preparo.modo_antes.take();
+                e.trocar_modo(
+                    modo.unwrap_or(ModoPermissao::AceitarEdicoes),
+                    decisao.quem.as_deref(),
+                );
             }
         }
         if decisao.aprovar {
@@ -3319,6 +3503,9 @@ impl Agente {
             }),
         );
         e.fechar_passo(i);
+        if tipo == pedidos::TipoPedido::Perguntar {
+            e.preparo.perguntas += 1;
+        }
         e.estado = EstadoExecucao::Rodando;
         self.emitir(
             &EventoAgente::Decidido {
@@ -3336,7 +3523,11 @@ impl Agente {
                 && alvo.as_deref().is_none_or(|a| a == c.id);
             let texto = if e_o_pedido {
                 ja_respondida = true;
-                texto_da_resposta(&c, &decisao, respondeu)
+                let t = texto_da_resposta(&c, &decisao, respondeu);
+                if e.preparo.espera_plano && tipo == pedidos::TipoPedido::Perguntar {
+                    e.preparo.respostas.push(t.clone());
+                }
+                t
             } else if zylos_ferramentas::pedido_humano(&c.nome) {
                 format!(
                     "Não executada ({}): só um pedido à pessoa por vez. Chame de novo se ainda precisar.",
@@ -4503,6 +4694,19 @@ impl Agente {
                         continue;
                     }
                 }
+                // F103: entrega no texto antes de a pessoa aprovar o plano volta ao modelo.
+                if !recusa && Self::preparando(e) {
+                    if let Some(nota) = e.preparo.cobrar_plano() {
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"preparo": "entrega sem plano aprovado"}),
+                        );
+                        e.fechar_passo(i);
+                        self.descartar_texto(e, &texto, "preparo").await;
+                        e.mensagens.push(Mensagem::usuario(nota));
+                        continue;
+                    }
+                }
                 // F61.2: resposta que só promete agir ("vou rodar os testes") não encerra.
                 if !recusa && self.ferramentas.nomes().next().is_some() {
                     let acao = e.promessas.decidir(&e.mensagens);
@@ -4732,6 +4936,20 @@ impl Agente {
                         match a.acao {
                             conferencia::Acao::Voltar(nota) => volta = Some(nota),
                             conferencia::Acao::Avisar(aviso) => avisos.push(aviso),
+                        }
+                    }
+                    if volta.is_none() {
+                        let faltas = self.faltas_do_combinado(e, &texto, cancelar).await;
+                        if cancelar.is_cancelled() {
+                            // O topo do laço encerra.
+                            continue;
+                        }
+                        if !faltas.is_empty() {
+                            if e.preparo.combinado().is_some() {
+                                volta = Some(preparo::nota_de_falta(&faltas));
+                            } else {
+                                avisos.push(preparo::aviso_de_falta(&faltas));
+                            }
                         }
                     }
                     if let Some(nota) = volta {
@@ -4982,8 +5200,9 @@ impl Agente {
                 .iter()
                 .find(|c| {
                     zylos_ferramentas::pedido_humano(&c.nome)
-                        // Cartão com recomendada e sem `sem_volta` não para (F31 31.5).
-                        && !(c.nome == zylos_ferramentas::PERGUNTA
+                        // Cartão com recomendada e sem `sem_volta` não para (F31 31.5), menos
+                        // nas perguntas de antes do plano: ali o bot espera (F103).
+                        && !(!Self::preparando(e) && c.nome == zylos_ferramentas::PERGUNTA
                             && zylos_ferramentas::embutidas::segue_sem_esperar(&c.argumentos)
                                 .is_some())
                 })
@@ -5918,6 +6137,9 @@ impl Agente {
                 })
             });
             if let Some(m) = negar {
+                if c.nome == zylos_ferramentas::PLANO_APRESENTAR {
+                    e.preparo.cobrou_pergunta = true;
+                }
                 nao_rodam.insert(c.id.clone());
                 prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
             }
@@ -8470,6 +8692,44 @@ mod testes_cortar_resumo {
     }
 }
 
+/// Quanto o preparo espera o modelo dizer o que falta escolher.
+const TEMPO_PREPARO: Duration = Duration::from_secs(45);
+
+/// O que as ferramentas gravaram ou fizeram neste pedido, para comparar com o combinado. Leitura
+/// fica de fora: não é entrega.
+fn feito_em_texto(mensagens: &[Mensagem], ferramentas: &Registro) -> String {
+    let feitas = objetivo::evidencias(mensagens, ferramentas);
+    let linhas: Vec<String> = feitas
+        .iter()
+        .filter(|x| !x.erro && x.efeito != Some(Efeito::Leitura))
+        .filter(|x| !zylos_ferramentas::pedido_humano(&x.ferramenta))
+        .map(|x| format!("{} {}\n=> {}", x.ferramenta, x.argumentos, x.resumo))
+        .collect();
+    linhas.join("\n\n")
+}
+
+/// As últimas falas antes do pedido atual, só o texto, para o preparo saber o que já foi dito.
+fn conversa_recente(mensagens: &[Mensagem]) -> String {
+    let antes = &mensagens[..mensagens.len().saturating_sub(1)];
+    let falas: Vec<String> = antes[antes.len().saturating_sub(8)..]
+        .iter()
+        .filter_map(|m| {
+            let (quem, partes) = match m {
+                Mensagem::Usuario { partes } => ("Pessoa", partes),
+                Mensagem::Assistente { partes, .. } => ("Assistente", partes),
+                Mensagem::ResultadoFerramenta { .. } => return None,
+            };
+            let textos = partes.iter().filter_map(|p| match p {
+                Parte::Texto { texto } => Some(texto.as_str()),
+                _ => None,
+            });
+            let t = textos.collect::<Vec<_>>().join("\n");
+            (!t.trim().is_empty()).then(|| format!("{quem}: {}", t.trim()))
+        })
+        .collect();
+    falas.join("\n")
+}
+
 /// O resultado que o modelo vê depois de uma pessoa atender um pedido `humano.*`.
 fn texto_da_resposta(c: &ChamadaFerramenta, d: &Decisao, respondeu: bool) -> String {
     let quem = d.quem.as_deref().unwrap_or("a pessoa");
@@ -8499,7 +8759,10 @@ fn texto_da_resposta(c: &ChamadaFerramenta, d: &Decisao, respondeu: bool) -> Str
         (zylos_ferramentas::CONTROLE, false) => {
             format!("{quem} pediu para parar aqui ({motivo}). Termine dizendo o que ficou feito.")
         }
-        (_, true) => decisao_forma::com_quem_respondeu(quem, resposta),
+        (_, true) => decisao_forma::com_quem_respondeu(
+            quem,
+            &zylos_ferramentas::embutidas::resposta_para_o_bot(&c.argumentos, resposta),
+        ),
         (_, false) => format!(
             "A pessoa não respondeu ({motivo}). Siga com o que tem ou termine dizendo o que falta."
         ),

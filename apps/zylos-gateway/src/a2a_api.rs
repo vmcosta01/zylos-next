@@ -181,8 +181,7 @@ pub fn tarefa_de(e: &Execucao) -> Tarefa {
             .pendentes
             .iter()
             .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
-            .and_then(|c| c.argumentos["pergunta"].as_str())
-            .map(str::to_string),
+            .map(|c| zylos_ferramentas::embutidas::pergunta_em_texto(&c.argumentos)),
         // F72.2: o motivo da trava está escrito no pedido.
         EstadoExecucao::Travada => e.pedido.as_ref().map(|p| p.detalhe.clone()),
         EstadoExecucao::AguardandoAprovacao => Some(format!(
