@@ -706,7 +706,9 @@ impl Laco {
                 .entradas
                 .iter()
                 .any(|e| e.faixa.mid == dados.mid && e.faixa.tipo == MediaKind::Audio);
-            if audio {
+            // O navegador manda pacotes só de enchimento para medir a rede; sem som dentro, eles
+            // passariam pelo aviso de saída e cortariam a fala no meio.
+            if audio && !dados.data.is_empty() {
                 let pacote = PacoteDeAudio {
                     pessoa: de.pessoa.clone(),
                     opus: dados.data.clone(),

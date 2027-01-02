@@ -2907,3 +2907,21 @@ Cumpre duas exigências que voltaram ao guia de IA na versão 4.2. O relatório 
 | 101.2 | **Mensagem sem resposta.** O zylos sabe que mensagem chegou por um canal e não foi respondida, mesmo se caiu no meio. Não guarda o texto. Aceite: uma resposta interrompida de propósito aparece; uma respondida, ou à espera de uma decisão, não. | P1 | 1 |
 | 101.3 | **Chaves e conectores.** Uma vez por dia, com chamada grátis, confere se cada serviço de modelo aceita a chave e se cada conector responde. Aceite: uma chave inválida aparece com o nome do serviço, nunca com a chave. | P1 | 1 |
 | 101.4 | **Relatório diário único.** Saúde, cópia de segurança, mensagens, serviços e o que o agente da F100 fez, num aviso só, de manhã e no painel. Aceite: chega um aviso por dia, mesmo quando está tudo bem e com o resumo da manhã desligado; parte sem dado diz "não conferido". | P1 | 2 |
+
+---
+
+## F102. Conversar por voz sem esperar a vez (aprovada pelo Victor em 2027-01-01, 7 itens, ~20 dias)
+
+Vem do estudo sobre modelos que ouvem enquanto falam. Nenhum modelo aberto que faz isso sozinho fala português e cabe no computador dele, então o zylos junta peças que já tem: o reconhecimento de fala da F97, as vozes dos bots e o cancelador de eco do navegador, o mesmo algoritmo (AEC3) medido no estudo.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 102.1 | **Microfone aberto durante a fala.** O painel de voz usa o reconhecimento do próprio zylos, com cancelador de eco. Sem o modelo baixado, continua com o do navegador e avisa que o som pode sair do computador. Aceite: o bot fala em caixa de som e não se ouve como se fosse a pessoa. | P0 | 4 |
+| 102.2 | **Baixar a voz e calar.** A voz do bot baixa assim que há voz no microfone; volta se era barulho ou "aham", e para se eram palavras. Aceite: baixa em menos de meio segundo. | P0 | 3 |
+| 102.3 | **Calar, corrigir e cancelar.** "Para" só cala e o trabalho segue; "na verdade, é o outro" corrige sem recomeçar; "cancela isso" encerra depois que o bot repete o pedido e ouve um sim. A voz não aprova passo grave: enviar, apagar, protocolar e pagar esperam o botão. Aceite: as três frases, por cima da fala, fazem cada uma só a sua parte. | P0 | 3 |
+| 102.4 | **Perceber que a pessoa terminou.** Pausa curta fecha a vez; frase parada no meio ("veja o contrato de") espera mais. Aceite: uma frase dita com pausa vira um pedido só. | P1 | 2 |
+| 102.5 | **Falar enquanto escreve.** A resposta sai frase a frase, e um aviso curto cobre a demora. Aceite: a primeira frase sai antes de a resposta terminar de ser escrita. | P1 | 3 |
+| 102.6 | **O mesmo na sala de reunião.** O agente baixa a voz e cala para todos; o segundo chamado entra na fila em vez de ser ignorado, e o da mesma pessoa corrige o primeiro. Aceite: numa reunião de dois, um interrompe e os dois param de ouvir o agente. | P1 | 3 |
+| 102.7 | **Prova com voz real.** O Victor fala por uns 30 minutos, com caixa de som e com fone. Aceite: tempo até calar, paradas por engano e palavras perdidas, medidos e escritos. Fica para o fim do projeto. | P1 | 2 |
+
+**Fora da fase.** Reconhecer de quem é a voz, treinar modelo, serviço de voz na nuvem e as mesmas regras em inglês.
