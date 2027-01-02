@@ -10,7 +10,9 @@ use zylos_ferramentas::arquivos::{raiz, resolver};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_juridico::autos::{pecas, remissoes, Confianca};
 use zylos_juridico::caso::{Caso as Grafo, Lote};
+use zylos_juridico::cobertura::{lida_da_imagem, por_ler, sem_leitura};
 use zylos_juridico::indice_autos::achar;
+use zylos_juridico::tabela_autos::texto_da_pagina;
 
 use crate::leitura::{self, Acao, Fonte};
 
@@ -147,6 +149,18 @@ impl Ferramenta for Autos {
     }
 }
 
+/// Quanto cada chamada lê das páginas em imagem; o resto fica para a próxima.
+const LEITURA: Duration = Duration::from_secs(240);
+
+/// A marca da página que veio do OCR, para ir junto da citação.
+pub(crate) fn da_imagem(paginas: &[String], pagina: usize) -> &'static str {
+    if lida_da_imagem(texto_da_pagina(paginas, pagina)) {
+        " (lida da imagem)"
+    } else {
+        ""
+    }
+}
+
 /// A lista de peças do PDF ou os lugares onde o trecho aparece.
 async fn do_pdf(
     ctx: &Contexto,
@@ -155,18 +169,24 @@ async fn do_pdf(
 ) -> Result<String, ErroFerramenta> {
     let r = raiz(ctx)?;
     let caminho = resolver(&r, arquivo)?;
-    let paginas = tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
+    let paginas = tokio::task::spawn_blocking(move || crate::pdf::paginas_lidas(&caminho, LEITURA))
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler o PDF: {e}")))?;
     let paginas = paginas.map_err(erro)?;
     let (sistema, pecas) = pecas(&paginas);
-    let em_branco = paginas.iter().filter(|p| p.trim().is_empty()).count();
+    let em_branco = paginas.iter().filter(|p| sem_leitura(p)).count();
+    let por_ler = paginas.iter().filter(|p| por_ler(p)).count();
     let mut saida = String::new();
     if paginas.is_empty() || em_branco > 0 {
         saida.push_str(&format!(
                 "ATENÇÃO: {em_branco} de {} página(s) sem texto (imagem ou digitalização); o que está nelas não foi lido.\n",
                 paginas.len()
             ));
+    }
+    if por_ler > 0 {
+        saida.push_str(&format!(
+            "{por_ler} dessas páginas são imagem e ainda estão por ler: chame de novo, com o mesmo arquivo, para continuar.\n"
+        ));
     }
     match trecho {
         Some(termo) => {
@@ -176,8 +196,12 @@ async fn do_pdf(
             } else {
                 for l in &achados {
                     saida.push_str(&format!(
-                        "página {}, linha {}, peça {}: {}\n",
-                        l.pagina, l.linha, l.peca, l.texto
+                        "página {}{}, linha {}, peça {}: {}\n",
+                        l.pagina,
+                        da_imagem(&paginas, l.pagina),
+                        l.linha,
+                        l.peca,
+                        l.texto
                     ));
                 }
             }

@@ -203,3 +203,34 @@ fn datas() {
     assert_eq!(data_ordenavel("sem data"), None);
     assert_eq!(data_ordenavel("não há às"), None);
 }
+
+#[test]
+fn pagina_lida_da_imagem_vale_e_vai_avisada() {
+    let carimbo = "Num. 12345678 - Pág. 1";
+    let lida = format!("{carimbo}\n{LIDA_DA_IMAGEM}\nRecebi R$ 18.746,90 em dinheiro.");
+    assert!(legivel(&lida) && lida_da_imagem(&lida) && !sem_leitura(&lida));
+    assert!(!sem_carimbo(&lida).contains("confira"));
+    let com = |pagina: String| PecaAutos {
+        id: "id-12345678".into(),
+        pagina_inicio: 4,
+        paginado: true,
+        paginas: vec![pagina],
+        ..Default::default()
+    };
+    let pecas = [com(lida)];
+    assert!(partes(&pecas[0])[0].contains(LIDA_DA_IMAGEM));
+    let resposta = quadro(&pecas, &[Estado::Usada]);
+    assert!(resposta.contains("lidas da imagem") && resposta.contains("pág. 4"));
+    let motivo = Estado::NaoLida("faltou".into());
+    assert!(!quadro(&pecas, &[motivo]).contains("lidas da imagem"));
+
+    for (aviso, motivo) in [
+        (IMAGEM_POR_LER, POR_LER),
+        (IMAGEM_SEM_LEITURA, SEM_TEXTO),
+        (IMAGEM_SEM_OCR, SEM_TEXTO),
+    ] {
+        let p = com(format!("{carimbo}\n{aviso}"));
+        assert!(sem_leitura(&p.paginas[0]) && !legivel(&p.paginas[0]));
+        assert_eq!(p.impedimento(), Some(motivo));
+    }
+}

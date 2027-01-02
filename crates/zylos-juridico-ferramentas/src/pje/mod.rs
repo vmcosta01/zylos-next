@@ -294,7 +294,7 @@ pub fn autos(casa: &Path, tenant: &str, numero: &str, achar: Option<&str>) -> Re
             for a in acervo::achar(&estado, &numero, g, trecho)? {
                 achou = true;
                 let lugar = if a.paginado {
-                    format!("página {}", a.pagina)
+                    format!("página {}{}", a.pagina, a.da_imagem)
                 } else {
                     "sem paginação".into()
                 };

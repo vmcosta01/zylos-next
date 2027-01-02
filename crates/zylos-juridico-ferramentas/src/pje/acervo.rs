@@ -4,12 +4,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zylos_juridico::cnj::Numero;
-use zylos_juridico::cobertura::{data_ordenavel, PecaAutos};
+use zylos_juridico::cobertura::{data_ordenavel, por_ler, sem_leitura, PecaAutos, IMAGEM_SEM_OCR};
 use zylos_juridico::{indice_autos, mni};
 
 use super::cliente::{self, Credencial, Endereco};
@@ -17,6 +18,9 @@ use super::estado::{gravar, gravar_json, ler_json, numero20, Estado};
 
 /// Pedidos de documento por chamada: o resto fica para a próxima.
 const PEDIDOS_POR_VEZ: usize = 20;
+
+/// Quanto de cada leitura do processo vai para as páginas em imagem; o resto fica para a próxima.
+const LEITURA: Duration = Duration::from_secs(480);
 
 const SEM_CONTEUDO: &str = "o tribunal não devolveu o conteúdo";
 
@@ -34,6 +38,9 @@ pub struct Entrada {
     /// Outros ids do tribunal com o mesmo conteúdo.
     #[serde(default)]
     pub iguais: Vec<String>,
+    /// As páginas em imagem já passaram pelo OCR; falso no que foi guardado antes dele (F114.3).
+    #[serde(default)]
+    pub imagens_lidas: bool,
 }
 
 impl Entrada {
@@ -77,6 +84,8 @@ pub struct Achado {
     pub documento: String,
     pub descricao: Option<String>,
     pub pagina: usize,
+    /// A marca da página que veio do OCR; vazia nas outras.
+    pub da_imagem: &'static str,
     pub linha: usize,
     pub texto: String,
     pub paginado: bool,
@@ -142,7 +151,8 @@ pub async fn atualizar(
 
     let caminho_do_indice = pasta.join("indice.json");
     let mut indice: Indice = ler_json(&caminho_do_indice)?.unwrap_or_default();
-    if reler_sem_paginas(&pasta, &mut indice).await? {
+    let prazo = Instant::now() + LEITURA;
+    if reler(&pasta, &mut indice, prazo).await? {
         gravar_json(&caminho_do_indice, &indice)?;
     }
     let mut novidades = Novidades::default();
@@ -179,7 +189,7 @@ pub async fn atualizar(
                 .into_iter()
                 .find(|x| x.id == d.id)
                 .and_then(|x| x.conteudo);
-            guardar(&pasta, &mut indice, d, conteudo).await
+            guardar(&pasta, &mut indice, d, conteudo, prazo).await
         }
         .await
         .with_context(|| {
@@ -212,6 +222,7 @@ async fn guardar(
     indice: &mut Indice,
     d: &mni::Documento,
     conteudo: Option<Vec<u8>>,
+    prazo: Instant,
 ) -> Result<Guardou> {
     let Some(conteudo) = conteudo else {
         if !indice.vazios.contains(&d.id) {
@@ -237,7 +248,7 @@ async fn guardar(
     let caminho = pasta.join(&arquivo);
     gravar(&caminho, &conteudo)?;
     let paginas = match extensao {
-        "pdf" => paginas_do_pdf(caminho).await?,
+        "pdf" => paginas_do_pdf(caminho, prazo).await?,
         "html" => vec![super::html::texto(&String::from_utf8_lossy(&conteudo))],
         "txt" => vec![String::from_utf8_lossy(&conteudo).into_owned()],
         _ => Vec::new(),
@@ -253,41 +264,49 @@ async fn guardar(
         sem_texto: sem_texto(&paginas),
         paginado,
         iguais: Vec::new(),
+        imagens_lidas: imagens_lidas(&paginas),
     });
     Ok(Guardou::Novo)
 }
 
 /// PDF que o leitor não abre fica sem página nenhuma, e o índice mostra isso.
-async fn paginas_do_pdf(caminho: PathBuf) -> Result<Vec<String>> {
-    Ok(
-        tokio::task::spawn_blocking(move || crate::pdf::paginas(&caminho))
-            .await?
-            .unwrap_or_default(),
-    )
+async fn paginas_do_pdf(caminho: PathBuf, prazo: Instant) -> Result<Vec<String>> {
+    let ler = move || {
+        let tempo = prazo.saturating_duration_since(Instant::now());
+        crate::pdf::paginas_lidas(&caminho, tempo)
+    };
+    Ok(tokio::task::spawn_blocking(ler).await?.unwrap_or_default())
 }
 
 /// Tenta de novo, do arquivo guardado, o PDF que ficou sem página (o leitor de antes podia
-/// não abri-lo). Diz se algum mudou.
-async fn reler_sem_paginas(pasta: &Path, indice: &mut Indice) -> Result<bool> {
+/// não abri-lo) ou com página em imagem por ler. Diz se algum mudou.
+async fn reler(pasta: &Path, indice: &mut Indice, prazo: Instant) -> Result<bool> {
     let mut mudou = false;
     for e in &mut indice.entradas {
-        if !e.sem_paginas() {
+        if !e.paginado || (e.imagens_lidas && !e.sem_paginas()) || Instant::now() >= prazo {
             continue;
         }
-        let paginas = paginas_do_pdf(pasta.join(&e.arquivo)).await?;
+        let paginas = paginas_do_pdf(pasta.join(&e.arquivo), prazo).await?;
         if paginas.is_empty() {
             continue;
         }
         gravar_json(&pasta.join(format!("{}.paginas.json", e.id)), &paginas)?;
         e.paginas = paginas.len();
         e.sem_texto = sem_texto(&paginas);
+        e.imagens_lidas = imagens_lidas(&paginas);
         mudou = true;
     }
     Ok(mudou)
 }
 
 fn sem_texto(paginas: &[String]) -> usize {
-    paginas.iter().filter(|p| p.trim().is_empty()).count()
+    paginas.iter().filter(|p| sem_leitura(p)).count()
+}
+
+/// Falso quando pedir de novo pode ler mais: faltou tempo, ou faltava o tesseract.
+fn imagens_lidas(paginas: &[String]) -> bool {
+    let falta = |p: &String| por_ler(p) || p.lines().any(|l| l == IMAGEM_SEM_OCR);
+    !paginas.iter().any(falta)
 }
 
 pub fn guardado(estado: &Estado, numero20: &str) -> Result<Vec<Guardado>> {
@@ -378,6 +397,7 @@ pub fn achar(estado: &Estado, numero20: &str, g: &Guardado, trecho: &str) -> Res
                     descricao: e.descricao.clone(),
                     pagina: l.pagina,
                     linha: l.linha,
+                    da_imagem: crate::caso::da_imagem(&paginas, l.pagina),
                     texto: l.texto,
                     paginado: e.paginado,
                 }),

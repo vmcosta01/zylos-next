@@ -26,6 +26,36 @@ const PALAVRAS_MINIMAS: usize = 3;
 const ALCANCE_DA_INDICACAO: usize = 80;
 
 const SEM_TEXTO: &str = "sem texto legível (imagem ou digitalização)";
+/// O motivo da peça em que falta ler a imagem de alguma página.
+pub const POR_LER: &str = "as páginas em imagem ainda não foram lidas";
+
+/// Linha antes do texto que veio do OCR (F114.3): a leitura pode trocar um número.
+pub const LIDA_DA_IMAGEM: &str = "[lida da imagem: confira valores e datas no original]";
+/// Linhas da página em imagem que ficou sem leitura.
+pub const IMAGEM_POR_LER: &str =
+    "[página em imagem ainda não lida: peça a leitura de novo para o programa continuar]";
+pub const IMAGEM_SEM_LEITURA: &str = "[página em imagem que o programa não conseguiu ler]";
+pub const IMAGEM_SEM_OCR: &str = "[página em imagem não lida: falta instalar o tesseract]";
+
+pub fn lida_da_imagem(pagina: &str) -> bool {
+    pagina.lines().any(|l| l == LIDA_DA_IMAGEM)
+}
+
+/// O aviso da página em imagem que ficou sem leitura.
+fn aviso_de_imagem(pagina: &str) -> Option<&str> {
+    let avisos = [IMAGEM_POR_LER, IMAGEM_SEM_LEITURA, IMAGEM_SEM_OCR];
+    pagina.lines().find(|l| avisos.contains(l))
+}
+
+/// O programa não leu esta página: está vazia, ou é imagem e só o carimbo foi lido.
+pub fn sem_leitura(pagina: &str) -> bool {
+    pagina.trim().is_empty() || aviso_de_imagem(pagina).is_some()
+}
+
+/// Falta ler a imagem desta página, e pedir de novo resolve.
+pub fn por_ler(pagina: &str) -> bool {
+    aviso_de_imagem(pagina) == Some(IMAGEM_POR_LER)
+}
 
 /// Uma peça com o texto dela, venha do PDF dos autos ou do PJe.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -72,9 +102,19 @@ impl PecaAutos {
     pub fn impedimento(&self) -> Option<&str> {
         match &self.falta {
             Some(m) => Some(m),
-            None if !self.paginas.iter().any(|p| legivel(p)) => Some(SEM_TEXTO),
-            None => None,
+            None if self.paginas.iter().any(|p| legivel(p)) => None,
+            None if self.paginas.iter().any(|p| por_ler(p)) => Some(POR_LER),
+            None => Some(SEM_TEXTO),
         }
+    }
+
+    /// As páginas desta peça que vieram do OCR.
+    fn paginas_da_imagem(&self) -> Vec<String> {
+        let paginas = self.paginas.iter().enumerate();
+        paginas
+            .filter(|(_, p)| lida_da_imagem(p))
+            .map(|(i, _)| (self.pagina_inicio + i).to_string())
+            .collect()
     }
 
     /// "id-123 (Contestação), págs. 4 a 9".
@@ -138,7 +178,7 @@ pub fn sem_carimbo(pagina: &str) -> String {
     let mut saida = String::with_capacity(sem_rodape.len());
     let mut linhas = sem_rodape.lines();
     while let Some(l) = linhas.next() {
-        if p.linha_do_sistema.is_match(l) {
+        if p.linha_do_sistema.is_match(l) || l == LIDA_DA_IMAGEM || aviso_de_imagem(l).is_some() {
             continue;
         }
         if let Some(m) = p.assinatura.find(l) {
@@ -322,7 +362,7 @@ pub fn partes(p: &PecaAutos) -> Vec<String> {
         let texto = if legivel(pagina) || e_separacao(pagina) {
             pagina.trim_end()
         } else {
-            "(sem texto legível: imagem ou digitalização)"
+            aviso_de_imagem(pagina).unwrap_or("(sem texto legível: imagem ou digitalização)")
         };
         for pedaco in pedacos(texto) {
             let novo = marca.chars().count() + pedaco.chars().count();
@@ -629,7 +669,32 @@ pub fn quadro(pecas: &[PecaAutos], estados: &[Estado]) -> String {
         s.push_str("\nCom páginas em imagem, que não foram lidas:\n");
         s.extend(falhas);
     }
+    s.push_str(&lidas_da_imagem(pecas, estados));
     s
+}
+
+/// Quais páginas das peças lidas vieram do OCR; vazio se nenhuma.
+pub fn lidas_da_imagem(pecas: &[PecaAutos], estados: &[Estado]) -> String {
+    let linhas: String = pecas
+        .iter()
+        .zip(estados)
+        .filter(|(_, e)| !matches!(e, Estado::NaoLida(_)))
+        .map(|(p, _)| (p, p.paginas_da_imagem()))
+        .filter(|(_, paginas)| !paginas.is_empty())
+        .map(|(p, paginas)| {
+            let (nome, paginas) = (p.nome(), paginas.join(", "));
+            // O nome já diz a página, na peça de uma só.
+            if nome.ends_with(&format!("pág. {paginas}")) {
+                format!("- {nome}\n")
+            } else {
+                format!("- {nome}: pág. {paginas}\n")
+            }
+        })
+        .collect();
+    if linhas.is_empty() {
+        return linhas;
+    }
+    format!("\nPáginas lidas da imagem (confira valores e datas no original):\n{linhas}")
 }
 
 #[cfg(test)]

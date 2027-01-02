@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use zylos_ferramentas::arquivos::{raiz, resolver};
 use zylos_ferramentas::normaliza::normalizar;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use zylos_juridico::cobertura::{lida_da_imagem, por_ler, LIDA_DA_IMAGEM};
 use zylos_juridico::contrato_assinado::{Aviso, Contrato, Dados};
 
 use crate::dia::guarda::trancar;
@@ -68,20 +69,32 @@ pub fn resolver_aviso(casa: &Path, tenant: &str, id: u64, chave: &str) -> Result
     })
 }
 
-/// O texto do contrato, sem acento nem quebra de linha, para achar os trechos.
-fn texto_do_arquivo(caminho: &Path) -> Result<String> {
+/// Quanto cada chamada lê das páginas em imagem; o resto fica para a próxima.
+const LEITURA: Duration = Duration::from_secs(40);
+
+/// O texto do contrato, sem acento nem quebra de linha, para achar os trechos, e se alguma página
+/// dele foi lida da imagem.
+fn texto_do_arquivo(caminho: &Path) -> Result<(String, bool)> {
     let extensao = caminho
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
     let texto = match extensao.as_str() {
-        "pdf" => crate::pdf::paginas(caminho)?.join("\n"),
+        "pdf" => {
+            let paginas = crate::pdf::paginas_lidas(caminho, LEITURA)?;
+            if paginas.iter().any(|p| por_ler(p)) {
+                bail!("o contrato tem muitas páginas em imagem, e a leitura ainda não acabou: chame de novo para continuar");
+            }
+            let da_imagem = paginas.iter().any(|p| lida_da_imagem(p));
+            let texto = paginas.join("\n").replace(LIDA_DA_IMAGEM, "");
+            return Ok((corrido(&texto), da_imagem));
+        }
         "docx" => zylos_word::ler_texto(&std::fs::read(caminho)?).map_err(anyhow::Error::msg)?,
         "txt" | "md" => std::fs::read_to_string(caminho)?,
         _ => bail!("leio o contrato em .docx, .pdf, .txt ou .md"),
     };
-    Ok(corrido(&texto))
+    Ok((corrido(&texto), false))
 }
 
 fn corrido(t: &str) -> String {
@@ -112,7 +125,7 @@ fn mexer(casa: &Path, ctx: &Contexto, a: Args) -> Result<String> {
             if let Some(p) = dados.problema() {
                 bail!("{p}");
             }
-            let texto = texto_do_arquivo(&resolver(&raiz(ctx)?, &arquivo)?)?;
+            let (texto, da_imagem) = texto_do_arquivo(&resolver(&raiz(ctx)?, &arquivo)?)?;
             for (nome, trecho) in dados.trechos() {
                 if !texto.contains(&corrido(trecho)) {
                     bail!("o trecho de {nome} não está no contrato: copie palavra por palavra");
@@ -144,7 +157,12 @@ fn mexer(casa: &Path, ctx: &Contexto, a: Args) -> Result<String> {
                 }
                 Ok(novo)
             })?;
-            Ok(format!("guardado\n{}", descrever(&c, hoje)))
+            let aviso = if da_imagem {
+                "ATENÇÃO: o contrato é digitalizado e foi lido da imagem; confira datas e valores no original.\n"
+            } else {
+                ""
+            };
+            Ok(format!("guardado\n{aviso}{}", descrever(&c, hoje)))
         }
         "encerrar" => {
             let id = a.contrato.context("falta o campo `contrato`")?;
