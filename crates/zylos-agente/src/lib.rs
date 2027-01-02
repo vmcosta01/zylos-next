@@ -66,6 +66,7 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+mod endereco_montado;
 pub mod entrega;
 pub mod envelope_final;
 pub mod esbocos;
@@ -1833,7 +1834,7 @@ impl Agente {
     fn governanca_de(&self, e: &Execucao) -> Arc<dyn governanca::Governanca> {
         // Sempre embrulhada: mesmo sem ganchos, o agente não escreve nos arquivos de regras.
         Arc::new(ganchos::GovernancaComGanchos {
-            interna: self.governanca.clone(),
+            interna: endereco_montado::conferir(self.governanca.clone(), e, &self.ferramentas),
             ganchos: self.ganchos.clone(),
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),

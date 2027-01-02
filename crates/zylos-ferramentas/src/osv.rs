@@ -274,11 +274,14 @@ impl Osv {
 
     /// Cada pacote existe no registro e não está marcado como malicioso?
     pub async fn instalaveis(&self, deps: &[Dependencia]) -> Instalaveis {
-        let conferidos: Vec<Result<Option<String>, String>> = stream::iter(deps)
-            .map(|dep| self.recusa(dep))
-            .buffered(CONCORRENCIA)
-            .collect()
-            .await;
+        let conferidos: Vec<Result<Option<String>, String>> = stream::iter(
+            deps.iter()
+                .cloned()
+                .map(|dep| async move { self.recusa(&dep).await }),
+        )
+        .buffered(CONCORRENCIA)
+        .collect()
+        .await;
         let mut r = Instalaveis::default();
         for c in conferidos {
             match c {
