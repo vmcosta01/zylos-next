@@ -237,6 +237,9 @@ fn conversa(conteudo: Value, ferramentas: Option<Value>, modelo: &Value) -> Valu
 /// Começo de `zylos_agente::duravel::NOTA_RETOMADA`.
 const NOTA_RETOMADA: &str = "O zylos caiu no meio desta execução";
 
+/// Trecho de `zylos_agente::preparo::pedido_ao_modelo`.
+const FALTA_ESCOLHER: &str = "quais escolhas da pessoa ele teria de inventar";
+
 fn so_imagens_do_resultado(m: &Value) -> bool {
     m["role"] == "user"
         && m["content"]
@@ -272,6 +275,10 @@ pub fn responder(pedido: &Value) -> Resposta {
         .map(texto)
         .find(|t| !t.contains(NOTA_RETOMADA))
         .unwrap_or_default();
+    // Antes de começar, o zylos pergunta se falta a pessoa escolher algo (F103).
+    if pergunta.contains(FALTA_ESCOLHER) {
+        return Resposta::Json(conversa(json!("nenhuma"), None, &modelo));
+    }
     if pergunta.to_lowercase().contains("falhe") {
         return Resposta::Erro;
     }
@@ -394,6 +401,15 @@ mod tests {
         };
         let t = v["choices"][0]["message"]["content"].as_str().unwrap();
         assert!(t.contains("\"comprovado\": true"), "{t}");
+    }
+
+    #[test]
+    fn a_pergunta_do_preparo_nao_segue_a_ordem_do_pedido() {
+        let t = format!("Escreva {FALTA_ESCOLHER}.\n<pedido>\nfalhe\n</pedido>");
+        let Resposta::Json(v) = responder(&pedido(json!([{"role": "user", "content": t}]))) else {
+            panic!("esperava JSON")
+        };
+        assert_eq!(v["choices"][0]["message"]["content"], "nenhuma");
     }
 
     #[test]

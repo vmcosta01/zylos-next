@@ -587,6 +587,8 @@ async fn rodar(st: ExecucoesState, quem: Identidade, bot: String, e: EntradaRun)
                 estado: estado_cliente,
                 nota_sistema,
                 aninhada: false,
+                plateia: Default::default(),
+                pedido_da_pessoa: None,
             },
             modo: None,
             escolha,

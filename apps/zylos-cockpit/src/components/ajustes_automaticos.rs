@@ -19,13 +19,13 @@ struct ResumoManha {
     hora: String,
 }
 
-/// Resumo antes de tarefa grande.
+/// Quando o bot pergunta e mostra um plano antes de começar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ResumoAntes {
     #[default]
-    QuemPrograma,
-    Todos,
+    TrabalhoComplexo,
+    SoPrograma,
     Nunca,
 }
 
@@ -245,10 +245,10 @@ pub fn AjustesAutomaticos() -> impl IntoView {
                             disabled=move || travado.with(|t| t.resumo_manha.is_some())
                             on:input=move |ev| resumo_hora.set(event_target_value(&ev)) />
                     </label>
-                    <h3>{crate::t!("Resumo antes de tarefa grande", "Summary before a big task")}</h3>
+                    <h3>{crate::t!("Perguntas e plano antes de começar", "Questions and a plan before starting")}</h3>
                     <p class="muted">{crate::t!(
-                        "Antes de começar uma tarefa grande, o bot mostra um resumo simples do que vai mudar e só começa depois do seu sim.",
-                        "Before starting a big task, the bot shows a simple summary of what will change and only starts after your yes."
+                        "Num trabalho complexo, o bot pergunta o que muda o resultado, mostra um plano curto e só começa depois do seu sim. Pedido simples segue direto.",
+                        "For complex work, the bot asks what changes the result, shows a short plan and only starts after your yes. Simple requests go straight through."
                     )}</p>
                     {move || travado.get().resumo_antes.map(|nome| view! {
                         <p class="muted" data-teste="resumo-antes-travado">
@@ -258,16 +258,16 @@ pub fn AjustesAutomaticos() -> impl IntoView {
                         </p>
                     })}
                     <label>
-                        {crate::t!("Resumo antes de tarefa grande", "Summary before a big task")}
+                        {crate::t!("Perguntas e plano antes de começar", "Questions and a plan before starting")}
                         <select class="input" data-teste="resumo-antes"
                             disabled=move || travado.with(|t| t.resumo_antes.is_some())
                             on:change=move |ev| resumo_antes.set(match event_target_value(&ev).as_str() {
-                                "todos" => ResumoAntes::Todos,
+                                "so_programa" => ResumoAntes::SoPrograma,
                                 "nunca" => ResumoAntes::Nunca,
-                                _ => ResumoAntes::QuemPrograma,
+                                _ => ResumoAntes::TrabalhoComplexo,
                             })>
-                            <option value="quem_programa" selected=move || resumo_antes.get() == ResumoAntes::QuemPrograma>{crate::t!("Só nos bots que programam (recomendado)", "Only on bots that program (recommended)")}</option>
-                            <option value="todos" selected=move || resumo_antes.get() == ResumoAntes::Todos>{crate::t!("Em todos os bots", "On all bots")}</option>
+                            <option value="trabalho_complexo" selected=move || resumo_antes.get() == ResumoAntes::TrabalhoComplexo>{crate::t!("Em todo trabalho complexo (recomendado)", "On all complex work (recommended)")}</option>
+                            <option value="so_programa" selected=move || resumo_antes.get() == ResumoAntes::SoPrograma>{crate::t!("Só nos bots que programam", "Only on bots that program")}</option>
                             <option value="nunca" selected=move || resumo_antes.get() == ResumoAntes::Nunca>{crate::t!("Nunca", "Never")}</option>
                         </select>
                     </label>
@@ -302,13 +302,22 @@ mod testes {
 
     #[test]
     fn envio_tem_o_formato_do_gateway() {
-        let e = montar_envio(true, " 12 ", "3", true, "07:30", ResumoAntes::Todos, true).unwrap();
+        let e = montar_envio(
+            true,
+            " 12 ",
+            "3",
+            true,
+            "07:30",
+            ResumoAntes::SoPrograma,
+            true,
+        )
+        .unwrap();
         assert_eq!(
             serde_json::to_value(e).unwrap(),
             serde_json::json!({
                 "copia": {"ligada": true, "horas": 12, "manter": 3},
                 "resumo_manha": {"ligado": true, "hora": "07:30"},
-                "resumo_antes": "todos",
+                "resumo_antes": "so_programa",
                 "resposta_direta": true,
             })
         );
@@ -343,7 +352,7 @@ mod testes {
         }))
         .unwrap();
         assert!(!r.ajustes.resposta_direta);
-        assert_eq!(r.ajustes.resumo_antes, ResumoAntes::QuemPrograma);
+        assert_eq!(r.ajustes.resumo_antes, ResumoAntes::TrabalhoComplexo);
         assert_eq!(r.ajustes.copia.manter, 7);
         assert!(r.travado_por.copia.is_some() && r.travado_por.resumo_manha.is_none());
         assert!(r.travado_por.resumo_antes.is_none());

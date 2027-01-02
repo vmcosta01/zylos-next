@@ -57,6 +57,8 @@ O modelo de mentira não pensa: ele responde o que está em `/tmp/conferencia/ro
 ]
 ```
 
+Antes de um trabalho, o zylos pergunta ao modelo se falta a pessoa escolher algo; o modelo de mentira diz "nenhuma". Para ver o bot perguntar e planejar, comece o roteiro com `{"escolhas": "- estilo do site\nassunto: site"}`; `{"faltas": "- as fotos"}` faz a conferência da entrega reclamar.
+
 O que ele recebeu fica em `pedidos.jsonl`, na mesma pasta. Ele não prova a qualidade das respostas: se a mudança depende disso, escreva "falta modelo de verdade".
 
 ## 3. Use como a pessoa usaria

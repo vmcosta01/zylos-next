@@ -10,6 +10,7 @@
 //! As funções puras são testadas fora do navegador.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use leptos::prelude::*;
 use serde_json::{json, Map, Value};
@@ -344,6 +345,23 @@ pub fn svg_grafico(spec: &Value) -> Result<String, String> {
     Ok(s)
 }
 
+/// O que vai no lugar da resposta quando a pessoa deixa o campo por conta do bot (o mesmo texto
+/// de `zylos_ferramentas::embutidas::DECIDA`).
+const DECIDA: &str = "decida por mim";
+
+/// O que o bot escolheria neste campo.
+fn recomendada(campo: &Value) -> Option<&str> {
+    campo["recomendada"]
+        .as_str()
+        .filter(|r| !r.trim().is_empty())
+}
+
+/// Formulário do bot: aceita "decida por mim" e outra resposta. O de um servidor MCP não traz
+/// recomendada e só conhece as opções dele.
+fn do_bot(campos: &[Value]) -> bool {
+    campos.iter().any(|c| recomendada(c).is_some())
+}
+
 /// Confere as entradas do formulário e monta a resposta `{nome: valor}`.
 pub fn valores_do_formulario(
     campos: &[Value],
@@ -351,12 +369,16 @@ pub fn valores_do_formulario(
 ) -> Result<Value, String> {
     let mut m = Map::new();
     let mut faltam = Vec::new();
+    let livre = do_bot(campos);
     for c in campos {
         let nome = c["nome"].as_str().unwrap_or_default();
         let rotulo = c["rotulo"].as_str().unwrap_or(nome);
         let tipo = c["tipo"].as_str().unwrap_or("texto");
         let bruto = entradas.get(nome).map(|s| s.trim()).unwrap_or("");
         let v = match tipo {
+            _ if bruto == DECIDA || (bruto.is_empty() && recomendada(c).is_some()) => {
+                json!(DECIDA)
+            }
             "booleano" => json!(bruto == "true" || bruto == "sim"),
             _ if bruto.is_empty() => {
                 if c["obrigatorio"].as_bool().unwrap_or(false) {
@@ -380,9 +402,10 @@ pub fn valores_do_formulario(
                 }
             },
             "escolha" => {
-                let ok = c["opcoes"]
-                    .as_array()
-                    .is_none_or(|o| o.iter().any(|x| x.as_str() == Some(bruto)));
+                let ok = livre
+                    || c["opcoes"]
+                        .as_array()
+                        .is_none_or(|o| o.iter().any(|x| x.as_str() == Some(bruto)));
                 if !ok {
                     return Err(crate::tf!(
                         "{rotulo}: escolha uma das opções",
@@ -451,6 +474,10 @@ pub fn FormularioGerado(campos: Vec<Value>, ao_enviar: Callback<String>) -> impl
     let entradas = RwSignal::new(BTreeMap::<String, String>::new());
     let erro = RwSignal::new(None::<String>);
     let campos2 = campos.clone();
+    let livre = do_bot(&campos);
+    static FORMULARIOS: AtomicUsize = AtomicUsize::new(0);
+    let base = FORMULARIOS.fetch_add(1, Ordering::Relaxed);
+    // Campo com recomendada em branco já vai como "decida por mim": os dois botões enviam igual.
     let enviar = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         match valores_do_formulario(&campos2, &entradas.get_untracked()) {
@@ -471,13 +498,25 @@ pub fn FormularioGerado(campos: Vec<Value>, ao_enviar: Callback<String>) -> impl
             let definir = move |v: String| entradas.update(|m| {
                 m.insert(n1.clone(), v);
             });
+            let sugerida = recomendada(&c).map(str::to_string);
+            let ajuda = c["ajuda"].as_str().map(|a| view! { <small class="muted">{a.to_string()}</small> });
+            let opcoes: Vec<String> = c["opcoes"].as_array().into_iter().flatten().map(texto_de).collect();
+            if livre && !opcoes.is_empty() {
+                return view! {
+                    <fieldset class="gen-campo gen-pergunta">
+                        <legend>{rotulo}{obrig.then_some(" *")}</legend>
+                        {ajuda}
+                        <OpcoesDaPergunta grupo=format!("pergunta-{base}-{nome}") opcoes sugerida definir=Callback::new(definir) />
+                    </fieldset>
+                }
+                .into_any();
+            }
             let campo = match c["tipo"].as_str().unwrap_or("texto") {
                 "escolha" => {
-                    let opcoes = c["opcoes"].as_array().cloned().unwrap_or_default();
                     view! {
                         <select class="input" aria-label=rotulo.clone() on:change=move |ev| definir(event_target_value(&ev))>
                             <option value="">"—"</option>
-                            {opcoes.into_iter().map(|o| { let t = texto_de(&o); let rotulo = t.clone(); view! { <option value=t>{rotulo}</option> } }).collect_view()}
+                            {opcoes.into_iter().map(|t| { let rotulo = t.clone(); view! { <option value=t>{rotulo}</option> } }).collect_view()}
                         </select>
                     }
                     .into_any()
@@ -505,17 +544,86 @@ pub fn FormularioGerado(campos: Vec<Value>, ao_enviar: Callback<String>) -> impl
             view! {
                 <label class="gen-campo">
                     <span>{rotulo.clone()}{obrig.then_some(" *")}</span>
+                    {ajuda}
                     {campo}
+                    {sugerida.map(|s| view! {
+                        <small class="muted">{crate::tf!("Sugestão: {s}. Em branco, o bot usa esta.", "Suggestion: {s}. Left blank, the bot uses it.")}</small>
+                    })}
                 </label>
             }
+            .into_any()
         })
         .collect_view();
     view! {
         <form class="gen-ui gen-formulario" on:submit=enviar>
             {linhas}
             {move || erro.get().map(|e| view! { <p class="error-banner" role="status">{e}</p> })}
-            <button class="btn btn-primary" type="submit">{crate::t!("Enviar", "Send")}</button>
+            {livre.then(|| view! {
+                <p class="muted">{crate::t!("O que ficar em branco, o bot decide e conta no plano.", "Whatever you leave blank, the bot decides and says so in the plan.")}</p>
+            })}
+            <div class="approval-actions">
+                <button class="btn btn-primary" type="submit">{crate::t!("Enviar", "Send")}</button>
+            </div>
         </form>
+    }
+}
+
+/// As opções de uma pergunta do bot, com as duas saídas de sempre: outra resposta e decida por mim.
+#[component]
+fn OpcoesDaPergunta(
+    grupo: String,
+    opcoes: Vec<String>,
+    sugerida: Option<String>,
+    definir: Callback<String>,
+) -> impl IntoView {
+    let outra = RwSignal::new(false);
+    let linha = move |rotulo: String, escolher: Callback<()>| {
+        view! {
+            <label class="gen-opcao">
+                <input type="radio" name=grupo.clone() on:change=move |_| escolher.run(()) />
+                <span>{rotulo}</span>
+            </label>
+        }
+    };
+    let fixas = opcoes
+        .into_iter()
+        .map(|t| {
+            let rotulo = if sugerida.as_deref() == Some(t.as_str()) {
+                crate::tf!("{t} (recomendada)", "{t} (recommended)")
+            } else {
+                t.clone()
+            };
+            linha(
+                rotulo,
+                Callback::new(move |()| {
+                    outra.set(false);
+                    definir.run(t.clone());
+                }),
+            )
+        })
+        .collect_view();
+    let livre = linha(
+        crate::t!("Outra resposta", "Something else").to_string(),
+        Callback::new(move |()| {
+            outra.set(true);
+            definir.run(String::new());
+        }),
+    );
+    let decida = linha(
+        crate::t!("Decida por mim", "You decide").to_string(),
+        Callback::new(move |()| {
+            outra.set(false);
+            definir.run(DECIDA.to_string());
+        }),
+    );
+    view! {
+        {fixas}
+        {livre}
+        {move || outra.get().then(|| view! {
+            <input class="input" type="text" aria-label=crate::t!("Sua resposta", "Your answer")
+                on:input=move |ev| definir.run(event_target_value(&ev)) />
+        })}
+        {decida}
     }
 }
 
@@ -549,6 +657,25 @@ mod tests {
     fn marcas_redondas() {
         assert_eq!(marcas(0.0, 10.0), vec![0.0, 5.0, 10.0]);
         assert_eq!(marcas(0.0, 7.0), vec![0.0, 2.0, 4.0, 6.0, 8.0]);
+    }
+
+    #[test]
+    fn pergunta_do_bot_aceita_decida_por_mim_e_outra_resposta() {
+        let cor = json!({"nome": "cor", "tipo": "escolha", "opcoes": ["azul", "verde"], "recomendada": "azul"});
+        let nome = json!({"nome": "nome", "rotulo": "Nome", "obrigatorio": true});
+        let entradas = |v: &[(&str, &str)]| -> BTreeMap<String, String> {
+            v.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        };
+        let campos = [cor, nome];
+        let v = valores_do_formulario(&campos, &entradas(&[("nome", "Ana")])).unwrap();
+        assert_eq!(v, json!({"cor": DECIDA, "nome": "Ana"}));
+        let v = valores_do_formulario(&campos, &entradas(&[("nome", DECIDA), ("cor", "roxo")]));
+        assert_eq!(v.unwrap(), json!({"cor": "roxo", "nome": DECIDA}));
+        assert!(valores_do_formulario(&campos, &entradas(&[("cor", "azul")])).is_err());
+        let do_mcp = [json!({"nome": "cor", "tipo": "escolha", "opcoes": ["azul"]})];
+        assert!(valores_do_formulario(&do_mcp, &entradas(&[("cor", "roxo")])).is_err());
     }
 
     #[test]

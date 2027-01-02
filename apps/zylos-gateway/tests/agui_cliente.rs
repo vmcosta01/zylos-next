@@ -82,7 +82,10 @@ async fn subir_falso() -> String {
                 }
             }
             if fala.contains("tema") {
-                if let Some(n) = nomes.iter().find(|n| n.ends_with("atualizar")) {
+                if let Some(n) = nomes
+                    .iter()
+                    .find(|n| n.contains("estado") && n.ends_with("atualizar"))
+                {
                     return chamar(n, json!({"mudancas": {"tema": "escuro"}}));
                 }
             }

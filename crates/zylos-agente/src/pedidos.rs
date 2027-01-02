@@ -202,7 +202,14 @@ pub fn de_aprovacao(
 ) -> PedidoHumano {
     let nomes: Vec<&str> = chamadas.iter().map(|c| c.nome.as_str()).collect();
     let computador = nomes.iter().any(|n| age_no_computador(n));
-    let (tipo, titulo) = if computador {
+    // Com o plano no meio, o sim é só dele: o que veio junto e mexe em algo não roda.
+    let plano = nomes.contains(&zylos_ferramentas::PLANO_APRESENTAR);
+    let (tipo, titulo) = if plano {
+        (
+            TipoPedido::Aprovar,
+            format!("O bot {bot} fez um plano e espera o seu sim"),
+        )
+    } else if computador {
         (
             TipoPedido::AcessoComputador,
             format!(
@@ -221,7 +228,9 @@ pub fn de_aprovacao(
         .filter_map(|c| motivos.get(&c.id))
         .flatten()
         .collect();
-    let detalhe = if avisos.is_empty() {
+    let detalhe = if avisos.is_empty() && plano {
+        "Ele só começa depois que você aprovar.".to_string()
+    } else if avisos.is_empty() {
         "Esta ação precisa da sua aprovação antes de rodar.".to_string()
     } else {
         format!(
@@ -311,6 +320,12 @@ mod tests {
         let p = de_aprovacao("ana", &[&b], &m);
         assert_eq!(p.tipo, TipoPedido::Aprovar);
         assert!(p.detalhe.contains("CPF"));
+        let plano = chamada("plano.apresentar", json!({"resumo": "Uma página."}));
+        for juntas in [vec![&plano], vec![&a, &plano]] {
+            let p = de_aprovacao("ana", &juntas, &Default::default());
+            assert_eq!(p.titulo, "O bot ana fez um plano e espera o seu sim");
+            assert!(p.detalhe.contains("depois que você aprovar"));
+        }
         assert!(!p.tipo.e_resposta());
     }
 }

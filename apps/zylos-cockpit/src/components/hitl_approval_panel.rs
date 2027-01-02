@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
+use super::execucao_ao_vivo::{plano_em, PlanoParaLer, PLANO};
 use crate::components::prs_sim::PrsEsperandoSim;
 use crate::spring::{create_spring, SpringConfig};
 
@@ -470,6 +471,7 @@ fn InlineApprovalCard(
             </div>
 
             <div class="approval-details">
+                {approval.tool_name.contains(PLANO).then(|| view! { <PlanoParaLer plano=plano_em(&approval.arguments_json) /> })}
                 <details>
                     <summary>{crate::t!("Ver argumentos", "See arguments")}</summary>
                     <pre class="approval-args">{approval.arguments_json.clone()}</pre>

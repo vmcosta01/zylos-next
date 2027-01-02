@@ -881,6 +881,9 @@ pub struct Execucao {
     /// F38.10: o tamanho da tarefa já foi conferido nesta execução.
     #[serde(default)]
     pub porte_conferido: bool,
+    /// F103: perguntas e plano antes de um trabalho complexo.
+    #[serde(default, skip_serializing_if = "crate::preparo::Estado::vazio")]
+    pub preparo: crate::preparo::Estado,
     /// Regras da tarefa (plano conferido por outro modelo): estado do plano aprovado.
     #[serde(default, skip_serializing_if = "crate::plano_tarefa::Estado::vazio")]
     pub plano_tarefa: crate::plano_tarefa::Estado,

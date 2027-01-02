@@ -434,8 +434,7 @@ impl Motor for MotorGateway {
                 id
             }
             None => {
-                let mut corpo =
-                    json!({"tarefa": self.tarefa(&historico, &s.cwd, &fala), "conversa_id": s.id});
+                let mut corpo = json!({"tarefa": self.tarefa(&historico, &s.cwd, &fala), "conversa_id": s.id, "plateia": "pessoa"});
                 if let Some(id) = ponte {
                     corpo["editor"] = json!(id);
                 }
@@ -573,8 +572,9 @@ impl Motor for MotorGateway {
                         .as_array()
                         .into_iter()
                         .flatten()
-                        .find_map(|c| c["argumentos"]["pergunta"].as_str())
-                        .unwrap_or("O bot fez uma pergunta.");
+                        .find(|c| c["argumentos"]["pergunta"].is_string())
+                        .map(|c| zylos_ferramentas::embutidas::pergunta_em_texto(&c["argumentos"]))
+                        .unwrap_or_else(|| "O bot fez uma pergunta.".to_string());
                     s.texto(&format!("\n\n{pergunta}"));
                     if let Ok(mut m) = self.sessoes.lock() {
                         if let Some(st) = m.get_mut(&s.id) {

@@ -36,6 +36,35 @@ impl Roteiro {
         self.usados += 1;
         Ok(passo.unwrap_or_else(|| json!({"texto": "Feito."})))
     }
+
+    /// O passo da vez, se ele responde à pergunta à parte `nome`: `{"escolhas": "- estilo"}`.
+    fn a_parte(&mut self, texto: &str, nome: &str) -> Result<Value> {
+        let antes = if self.texto == texto { self.usados } else { 0 };
+        let passo = self.proximo(texto)?;
+        Ok(match passo[nome].as_str() {
+            Some(resposta) => json!({"texto": resposta}),
+            None => {
+                self.usados = antes;
+                json!({"texto": "nenhuma"})
+            }
+        })
+    }
+}
+
+/// As perguntas que o agente faz à parte, antes e depois do trabalho (F103), e o passo do roteiro
+/// que responde a cada uma. Sem esse passo na vez, a resposta é "nenhuma" e o roteiro não anda.
+const PERGUNTAS_A_PARTE: [(&str, &str); 2] = [
+    ("quais escolhas da pessoa ele teria de inventar", "escolhas"),
+    ("Compare a entrega com o que foi combinado", "faltas"),
+];
+
+/// O nome do passo que responde a este pedido, se ele for uma das perguntas à parte.
+fn pergunta_a_parte(pedido: &Value) -> Option<&'static str> {
+    let ultima = pedido["messages"].as_array()?.last()?["content"].to_string();
+    let (_, passo) = PERGUNTAS_A_PARTE
+        .iter()
+        .find(|(frase, _)| ultima.contains(frase))?;
+    Some(passo)
 }
 
 struct Modelo {
@@ -52,7 +81,10 @@ impl Modelo {
             .lock()
             .map_err(|_| anyhow::anyhow!("roteiro travado"))?;
         let passo = match std::fs::read_to_string(self.pasta.join("roteiro.json")) {
-            Ok(texto) => roteiro.proximo(&texto)?,
+            Ok(texto) => match pergunta_a_parte(pedido) {
+                Some(nome) => roteiro.a_parte(&texto, nome)?,
+                None => roteiro.proximo(&texto)?,
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({"texto": "Feito."}),
             Err(e) => return Err(e).context("ler roteiro.json"),
         };
@@ -294,6 +326,25 @@ mod testes {
         assert_eq!(r.proximo(r#"[{"texto":"novo"}]"#)?["texto"], "novo");
         assert!(r.proximo("{quebrado").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn pergunta_a_parte_so_gasta_o_passo_dela() -> Result<()> {
+        let mut r = Roteiro::default();
+        let t = r#"[{"texto":"um"},{"escolhas":"- estilo"},{"texto":"dois"}]"#;
+        assert_eq!(r.a_parte(t, "escolhas")?["texto"], "nenhuma");
+        assert_eq!(r.proximo(t)?["texto"], "um");
+        assert_eq!(r.a_parte(t, "faltas")?["texto"], "nenhuma");
+        assert_eq!(r.a_parte(t, "escolhas")?["texto"], "- estilo");
+        assert_eq!(r.proximo(t)?["texto"], "dois");
+        let p = pedido_com("quais escolhas da pessoa ele teria de inventar");
+        assert_eq!(pergunta_a_parte(&p), Some("escolhas"));
+        assert_eq!(pergunta_a_parte(&pedido_com("oi")), None);
+        Ok(())
+    }
+
+    fn pedido_com(texto: &str) -> Value {
+        json!({"messages": [{"role": "user", "content": texto}]})
     }
 
     #[test]

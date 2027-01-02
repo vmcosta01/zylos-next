@@ -206,10 +206,22 @@ fn sim(t: &str) -> Option<bool> {
     }
 }
 
+/// Quanto do plano cabe no pedido de aprovação, que não é partido em várias mensagens.
+const MAX_PLANO: usize = 3500;
+
 fn resumo_chamadas(e: &zylos_agente::Execucao) -> String {
     e.pendentes
         .iter()
         .map(|c| {
+            // O plano é para ler antes do sim: vai inteiro, até onde cabe numa mensagem.
+            if c.nome == zylos_ferramentas::PLANO_APRESENTAR {
+                let plano = c.argumentos["resumo"].as_str().unwrap_or_default();
+                if plano.chars().count() > MAX_PLANO {
+                    let plano: String = plano.chars().take(MAX_PLANO).collect();
+                    return format!("{plano}…\n(o resto do plano está na conversa, no zylos)");
+                }
+                return plano.to_string();
+            }
             let a = c.argumentos.to_string();
             let a: String = a.chars().take(300).collect();
             format!("• {} {a}", c.nome)
@@ -407,7 +419,10 @@ async fn receber_com_chave(
                 anexos: Vec::new(),
                 quem: eu.clone(),
                 sistema: None,
-                cliente: Default::default(),
+                cliente: crate::execucoes_api::DoCliente {
+                    plateia: zylos_agente::preparo::Plateia::Pessoa,
+                    ..Default::default()
+                },
                 modo: None,
                 escolha: Default::default(),
                 fim: Default::default(),
@@ -544,15 +559,10 @@ async fn receber_com_chave(
                         .iter()
                         .find(|c| c.nome == zylos_ferramentas::PERGUNTA);
                     (
-                        p.and_then(|c| c.argumentos["pergunta"].as_str())
-                            .unwrap_or("Preciso de uma resposta.")
-                            .to_string(),
-                        p.and_then(|c| c.argumentos["opcoes"].as_array())
-                            .map(|l| {
-                                l.iter()
-                                    .filter_map(|o| o.as_str().map(str::to_string))
-                                    .collect()
-                            })
+                        p.map(|c| zylos_ferramentas::embutidas::pergunta_em_texto(&c.argumentos))
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or_else(|| "Preciso de uma resposta.".to_string()),
+                        p.map(|c| zylos_ferramentas::embutidas::rotulos(&c.argumentos))
                             .unwrap_or_default(),
                     )
                 }

@@ -115,6 +115,7 @@ const NOTAS_DO_LACO: &[&str] = &[
     crate::fato_sem_fonte::NOTA,
     crate::origens::NOTA,
     crate::trechos_a_vista::NOTA,
+    crate::preparo::NOTA_COMBINADO,
     "[aviso do zylos]",
     "[zylos] Você parece estar repetindo:",
 ];

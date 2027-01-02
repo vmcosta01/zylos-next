@@ -9,7 +9,7 @@
 
 ## 1. Objetivo
 
-Ligar e ajustar, pela tela, a cópia de segurança automática, o resumo da manhã, o resumo antes de tarefa grande e as respostas diretas.
+Ligar e ajustar, pela tela, a cópia de segurança automática, o resumo da manhã, as perguntas e o plano antes de começar e as respostas diretas.
 
 ## 2. Antes de começar
 
@@ -30,9 +30,9 @@ Abra Preferências > Ajustes automáticos.
 
 - [ ] Ligue o resumo da manhã e escolha a hora.
 
-### Resumo antes de tarefa grande
+### Perguntas e plano antes de começar
 
-- [ ] Escolha quando o bot precisa mostrar um resumo simples e esperar o seu sim antes de uma tarefa grande: só nos bots que programam (de fábrica), em todos os bots, ou nunca.
+- [ ] Escolha quando o bot pergunta, mostra um plano curto e espera o seu sim: em todo trabalho complexo (de fábrica), só nos bots que programam, ou nunca.
 
 ### Respostas diretas
 
@@ -53,7 +53,7 @@ Abra Preferências > Ajustes automáticos.
 ## 6. Como voltar atrás
 
 - [ ] Desligue a cópia de segurança automática, o resumo da manhã ou as respostas diretas na mesma tela.
-- [ ] Para voltar ao padrão: cópia ligada, a cada 24 horas, guardando as 7 mais novas; resumo antes de tarefa grande só nos bots que programam; respostas diretas desligadas.
+- [ ] Para voltar ao padrão: cópia ligada, a cada 24 horas, guardando as 7 mais novas; perguntas e plano em todo trabalho complexo; respostas diretas desligadas.
 
 ---
 

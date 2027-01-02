@@ -2883,3 +2883,22 @@ Um agente de AIOps: junta a saúde, as medidas e os registros, diz a causa prov�
 | 100.3 | **Causa e aviso.** Problema grave vira incidente com causa, prova e o que fazer, no Telegram e no painel; o mesmo problema não avisa de novo em 24 horas. Aceite: um problema provocado no PC do Victor chega ao Telegram dele com a causa certa. | P1 | 2 |
 | 100.4 | **Reiniciar o que travou.** Sem perguntar, no máximo 2 vezes em 24 horas, com 1 hora entre elas, e aviso depois que o zylos volta. Se reiniciar só talvez ajude, ou o limite acabou, pede o sim. Só se alguém levanta o zylos depois. Aceite: no Windows, com o app e com o daemon, um travamento provocado reinicia, avisa e as tarefas em andamento continuam; o terceiro do dia pergunta antes. | P1 | 2 |
 | 100.5 | **Documentos ligados e completos.** Runbooks, playbooks, POPs e SOAR ligados nos dois sentidos, README em todo pacote, e os que faltavam: computador novo, dados pessoais, pós-incidente e o que fazer com o aviso. Aceite: `cargo xtask links` reprova documento solto, link sem volta e pacote sem README. | P1 | 2 |
+
+## F103. Perguntar e planejar antes de qualquer trabalho complexo (aprovada pelo Victor em 2027-01-01, 8 itens)
+
+O Victor não programa e não quer citar técnica nem comando: o bot tem de perceber sozinho que o trabalho é grande, perguntar o que muda o resultado e mostrar um plano antes de fazer. Vale para documento, código, site, planilha, jogo e o que mais vier. Pedido simples segue direto. O estudo achou que o zylos media só o tamanho do texto: sete pedidos curtos e complexos passavam sem pergunta nenhuma.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 103.1 | **Reconhecer o trabalho complexo.** O modelo lista que escolhas da pessoa teria de inventar; nenhuma quer dizer simples. Vale em todo bot que fala com alguém. "Faça direto" pula; "planeje antes" força. Aceite: nos 40 pedidos da 103.8, no máximo 2 erros. | P0 | 3 |
+| 103.2 | **Perguntas em rodadas, sem número fixo.** Cada pergunta com opções, a recomendada, o que ela muda e "decida por mim"; o bot espera a resposta. No Telegram e no terminal, em texto numerado. Aceite: no PC, um site pedido em uma frase rende perguntas, e a entrega segue as respostas. | P0 | 4 |
+| 103.3 | **Plano curto aprovado antes de fazer.** O que a pessoa recebe, o que o bot escolheu por ela e uma amostra. Até o sim, o programa não deixa gravar nem entregar no texto. Aceite: nada é gravado antes do sim, e corrigir o plano muda o que é feito. | P0 | 3 |
+| 103.4 | **Guias por assunto.** Petição, contrato, programa, planilha, site, apresentação e vídeo: onde procurar dúvida, o que decidir sozinho e o que nunca esquecer. Vão dentro do programa. Jogos ficam com a F93. Aceite: numa instalação limpa, o guia certo entra no pedido. | P1 | 4 |
+| 103.5 | **Programação com um sim só.** As perguntas vêm antes do plano do código, e quem já aprovou o plano do trabalho não é chamado de novo por ele. Aceite: um programa pequeno sai com uma aprovação. | P1 | 2 |
+| 103.6 | **Sem ninguém para responder.** Em rotina e sem supervisão, segue nas recomendadas, vai até o fim e abre a entrega com "O que assumi". Dado que falta fica marcado, nunca inventado. Enviar, protocolar, apagar e pagar seguem pedindo o sim. Aceite: uma rotina à noite entrega com a lista no começo. | P1 | 2 |
+| 103.7 | **Conferir a entrega com o combinado.** Antes de entregar, compara com o plano e com as respostas; o que falta volta ao bot uma vez, e o que continuar faltando é dito à pessoa. Aceite: uma entrega sem um item do plano é apontada. | P1 | 2 |
+| 103.8 | **Ajuste, memória e medida.** Em Preferências: em todo trabalho complexo, só na programação, ou nunca. Resposta que vale para outros trabalhos fica na memória. 40 pedidos medem acerto e pergunta à toa (`evals/preparo`). Aceite: placar com modelo de verdade. | P1 | 3 |
+
+**Ordem.** 103.1, 103.2 e 103.3 juntas; depois 103.5, 103.6, 103.4, 103.7 e 103.8.
+
+**Fora da fase.** Perguntar a quem chama pela API sem dizer que há alguém do outro lado, e o coordenador de projetos, que já tem entrevista própria.
